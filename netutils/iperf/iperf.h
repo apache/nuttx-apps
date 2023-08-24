@@ -48,6 +48,8 @@ extern "C"
 #define IPERF_FLAG_UDP    (1 << 3)
 #define IPERF_FLAG_LOCAL  (1 << 4)
 #define IPERF_FLAG_RPMSG  (1 << 5)
+#define IPERF_FLAG_VSOCK  (1 << 6)
+#define IPERF_FLAG_VGUEST (1 << 7) /* Vsock guest side */
 
 /****************************************************************************
  * Public Types
@@ -62,6 +64,7 @@ struct iperf_cfg_t
   uint16_t sport;
   uint32_t interval;
   uint32_t time;
+  uint32_t cid;         /* vsock cid */
   FAR const char *host; /* host name (dip) or rpmsg cpu */
   FAR const char *path; /* local path or rpmsg name */
 };
