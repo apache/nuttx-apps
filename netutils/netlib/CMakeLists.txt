@@ -84,6 +84,10 @@ if(CONFIG_NETUTILS_NETLIB)
     endif()
   endif()
 
+  if(CONFIG_NETDB_DNSCLIENT)
+    list(APPEND SRCS netlib_cleardnsaddr.c)
+  endif()
+
   # Device support
 
   if(CONFIG_NETLINK_ROUTE)
