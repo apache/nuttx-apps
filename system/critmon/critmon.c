@@ -61,6 +61,8 @@
 #  define CONFIG_SYSTEM_CRITMONITOR_MOUNTPOINT "/proc"
 #endif
 
+#define STATE_LINELEN 128
+
 /****************************************************************************
  * Private Types
  ****************************************************************************/
@@ -70,7 +72,7 @@ struct critmon_state_s
   volatile bool started;
   volatile bool stop;
   pid_t pid;
-  char line[80];
+  char line[STATE_LINELEN];
 };
 
 /****************************************************************************
@@ -156,9 +158,9 @@ static int critmon_process_directory(FAR struct dirent *entryp)
       goto errout_with_filepath;
     }
 
-  while (fgets(g_critmon.line, 80, stream) != NULL)
+  while (fgets(g_critmon.line, STATE_LINELEN, stream) != NULL)
     {
-      g_critmon.line[79] = '\n';
+      g_critmon.line[STATE_LINELEN - 1] = '\n';
       len = strlen(g_name);
       if (strncmp(g_critmon.line, g_name, len) == 0)
         {
@@ -210,7 +212,7 @@ static int critmon_process_directory(FAR struct dirent *entryp)
 
   /* Read the line containing the Csection max durations */
 
-  if (fgets(g_critmon.line, 80, stream) == NULL)
+  if (fgets(g_critmon.line, STATE_LINELEN, stream) == NULL)
     {
       ret = -errno;
       fprintf(stderr, "Csection Monitor: Failed to read from %s: %d\n",
@@ -381,7 +383,7 @@ static void critmon_global_crit(void)
 
   /* Read the line containing the Csection max durations for each CPU */
 
-  while (fgets(g_critmon.line, 80, stream) != NULL)
+  while (fgets(g_critmon.line, STATE_LINELEN, stream) != NULL)
     {
       /* Input Format:  X,X.XXXXXXXXX,X.XXXXXXXXX
        * Output Format: X.XXXXXXXXX X.XXXXXXXXX       CPU X
