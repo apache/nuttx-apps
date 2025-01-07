@@ -134,6 +134,7 @@ static bool is_oversize(int size)
     }
 
   unsigned long threshold = g_alloc_info.mxordblk * 3 / 4;
+
   return size > threshold;
 }
 
@@ -163,6 +164,7 @@ static void do_mallocs(FAR void **mem, FAR const int *size,
     {
       j = seq[i];
       int allocsize = MM_ALIGN_UP(size[j] + MM_SIZEOF_ALLOCNODE);
+
       if (!mem[j])
         {
           printf("(%d)Allocating %d bytes\n", i, allocsize);
@@ -214,8 +216,13 @@ static void do_reallocs(FAR void **mem, FAR const int *oldsize,
   for (i = 0; i < n; i++)
     {
       j = seq[i];
-      int allocsize = MM_ALIGN_UP(newsize[j] + MM_SIZEOF_ALLOCNODE) -
-                      MM_ALIGN_UP(oldsize[j] + MM_SIZEOF_ALLOCNODE);
+      int allocsize = MM_ALIGN_UP(newsize[j] + MM_SIZEOF_ALLOCNODE);
+
+      if (mem[j])
+        {
+          allocsize -= MM_ALIGN_UP(oldsize[j] + MM_SIZEOF_ALLOCNODE);
+        }
+
       if (is_oversize(allocsize))
         {
           printf("(%d)The reallocs memory exceeds the threshold, "
@@ -276,6 +283,7 @@ static void do_memaligns(FAR void **mem,
       j = seq[i];
       int allocsize = MM_ALIGN_UP(size[j] + MM_SIZEOF_ALLOCNODE) +
                                       2 * align[i];
+
       printf("(%d)Allocating %d bytes aligned to 0x%08x\n",
              i,  size[j], align[i]);
       if (is_oversize(allocsize))
@@ -346,6 +354,7 @@ static int mm_stress_test(int delay, int prio, int maxsize)
   FAR unsigned char *tmp;
   int size;
   int i;
+
   if (prio != 0)
     {
       struct sched_param param;
