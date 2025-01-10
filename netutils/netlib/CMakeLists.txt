@@ -97,6 +97,10 @@ if(CONFIG_NETUTILS_NETLIB)
     endif()
   endif()
 
+  if(CONFIG_NETDEV_STATISTICS)
+    list(APPEND SRCS netlib_getifstatistics.c)
+  endif()
+
   # Netfilter connection support
 
   if(CONFIG_NETLINK_NETFILTER)
