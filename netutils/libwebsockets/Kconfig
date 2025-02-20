@@ -31,6 +31,10 @@ config NETUTILS_LIBWEBSOCKETS
 	---help---
 		Enables the libwebsockets library.
 
+config NETUTILS_LIBWEBSOCKETS_TEST
+	tristate "Enable libwebsockets test"
+	default n
+
 if NETUTILS_LIBWEBSOCKETS
 
 config NETUTILS_LIBWEBSOCKETS_VERSION
@@ -52,5 +56,13 @@ config NETUTILS_LIBWEBSOCKETS_TLS
 		Enable TLS in libwebsockets via the OpenSSL-mbedTLS
 		wrapper. Requires CONFIG_OPENSSL_MBEDTLS_WRAPPER.
 		When disabled, only plain ws:// connections are supported.
+
+endif
+
+if NETUTILS_LIBWEBSOCKETS_TEST
+
+config NETUTILS_LIBWEBSOCKETS_TEST_STACKSIZE
+	int "Task's stack size"
+	default 8192
 
 endif
