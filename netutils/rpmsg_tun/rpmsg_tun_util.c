@@ -38,6 +38,8 @@
 #  include <linux/rtnetlink.h>
 #endif
 #include <poll.h>
+#include <stdbool.h>
+#include <stdint.h>
 #include <string.h>
 #include <sys/ioctl.h>
 #include <sys/socket.h>
@@ -46,10 +48,15 @@
 #include "rpmsg_tun_util.h"
 
 /****************************************************************************
- * Pre-processor Definitions
+ * Private Type Definitions
  ****************************************************************************/
 
-#define RPMSG_TUN_BUFFER_SIZE     2048
+struct rpmsg_tun_buf_s
+{
+  char data[CONFIG_NETUTILS_RPMSG_TUN_BUFSIZE];
+  uint32_t len;
+  uint32_t off;
+};
 
 /****************************************************************************
  * Private Functions
@@ -76,18 +83,22 @@ static int rpmsg_tun_set_addr(const char *name, int cmd, const char *addr)
   struct ifreq ifr;
   int fd;
 
+  memset(&ifr, 0, sizeof(ifr));
+  strlcpy(ifr.ifr_name, name, sizeof(ifr.ifr_name));
+
+  sin = (struct sockaddr_in *)&ifr.ifr_addr;
+  sin->sin_family = AF_INET;
+
+  if (inet_aton(addr, &sin->sin_addr) == 0)
+    {
+      return -EINVAL;
+    }
+
   fd = socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0);
   if (fd < 0)
     {
       return -errno;
     }
-
-  memset(&ifr, 0, sizeof(ifr));
-  strncpy(ifr.ifr_name, name, sizeof(ifr.ifr_name) - 1);
-
-  sin = (struct sockaddr_in *)&ifr.ifr_addr;
-  sin->sin_family = AF_INET;
-  inet_aton(addr, &sin->sin_addr);
 
   if (ioctl(fd, cmd, &ifr) < 0)
     {
@@ -96,41 +107,6 @@ static int rpmsg_tun_set_addr(const char *name, int cmd, const char *addr)
     }
 
   close(fd);
-  return 0;
-}
-
-/****************************************************************************
- * Name: rpmsg_tun_send_all
- *
- * Description:
- *   Send all data buffer to file handle
- *
- * Parameters:
- *   fd  - file handle
- *   buf - data buffer
- *   len - data length
- *
- * Returned Value:
- *   int - 0 on success, -errno on failure.
- ****************************************************************************/
-
-static int rpmsg_tun_send_all(int fd, const void *buf_, size_t len)
-{
-  const char *buf = buf_;
-
-  while (len > 0)
-    {
-      ssize_t ret = send(fd, buf, len, 0);
-
-      if (ret < 0)
-        {
-          return -errno;
-        }
-
-      len -= ret;
-      buf += ret;
-    }
-
   return 0;
 }
 
@@ -157,9 +133,27 @@ static int rpmsg_tun_recv_all(int fd, void *buf_, size_t len)
     {
       ssize_t ret = recv(fd, buf, len, 0);
 
-      if (ret <= 0)
+      if (ret == 0)
         {
-          return ret ? -errno : -EPIPE;
+          return -EPIPE;
+        }
+      else if (ret < 0)
+        {
+          if (errno == EAGAIN)
+            {
+              struct pollfd pfd;
+
+              memset(&pfd, 0, sizeof(pfd));
+              pfd.fd = fd;
+              pfd.events = POLLIN;
+
+              if (poll(&pfd, 1, -1) >= 0)
+                {
+                  continue;
+                }
+            }
+
+          return -errno;
         }
 
       len -= ret;
@@ -179,109 +173,51 @@ static int rpmsg_tun_recv_all(int fd, void *buf_, size_t len)
  *   name - network device name
  *
  * Returned Value:
- *   1 is running and get ip address, 0 is down or not set ip addr,
- *   -errno on failure.
+ *   true is running and get ip address, false is down or not set ip addr
  ****************************************************************************/
 
-static int rpmsg_tun_is_running(const char *name)
+static bool rpmsg_tun_is_running(const char *name)
 {
+  struct sockaddr_in *addr;
   struct ifreq ifr;
+  bool running = false;
   int fd;
 
   fd = socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0);
   if (fd < 0)
     {
-      return -errno;
+      return false;
     }
 
   memset(&ifr, 0, sizeof(ifr));
-  strncpy(ifr.ifr_name, name, sizeof(ifr.ifr_name) - 1);
+  strlcpy(ifr.ifr_name, name, sizeof(ifr.ifr_name));
 
   if (ioctl(fd, SIOCGIFFLAGS, &ifr) < 0)
     {
-      close(fd);
-      return -errno;
+      goto out;
     }
 
-  if ((ifr.ifr_flags & IFF_RUNNING) != 0)
-    {
-      if (ioctl(fd, SIOCGIFADDR, &ifr) < 0)
-        {
-          close(fd);
-          return -errno;
-        }
-
-      struct sockaddr_in *addr = (struct sockaddr_in *)&ifr.ifr_addr;
-
-      if (addr->sin_addr.s_addr != INADDR_ANY)
-        {
-          close(fd);
-          return 1;
-        }
-    }
-
-  close(fd);
-  return 0;
-}
-
-/****************************************************************************
- * Public Functions
- ****************************************************************************/
-
-/****************************************************************************
- * Name: rpmsg_tun_setup
- *
- * Description:
- *   Setup tun device
- *
- * Parameters:
- *   name - tun device name
- *   ip   - tun device ip
- *   mask - tun device mask
- *
- * Returned Value:
- *   int - tun fd on success, -errno on failure.
- ****************************************************************************/
-
-int rpmsg_tun_setup(const char *name, const char *ip, const char *mask)
-{
-  struct ifreq ifr;
-  int fd;
-
-  /* Open the tun device */
-
-  fd = open("/dev/net/tun", O_RDWR | O_CLOEXEC);
-  if (fd < 0)
-    {
-      return -errno;
-    }
-
-  /* Configure the tun device */
-
-  memset(&ifr, 0, sizeof(ifr));
-  ifr.ifr_flags = IFF_TUN | IFF_NO_PI;
-  strncpy(ifr.ifr_name, name, sizeof(ifr.ifr_name) - 1);
-
-  if (ioctl(fd, TUNSETIFF, &ifr) < 0)
+  if ((ifr.ifr_flags & IFF_RUNNING) == 0)
     {
       goto out;
     }
 
-  if (rpmsg_tun_set_addr(name, SIOCSIFADDR, ip) < 0)
+  if (ioctl(fd, SIOCGIFADDR, &ifr) < 0)
     {
       goto out;
     }
 
-  if (rpmsg_tun_set_addr(name, SIOCSIFNETMASK, mask) < 0)
+  addr = (struct sockaddr_in *)&ifr.ifr_addr;
+  if (addr->sin_addr.s_addr == INADDR_ANY)
     {
       goto out;
     }
 
-  return fd;
+  running = true;
 
 out:
   close(fd);
-  return -errno;
+  return running;
 }
 
 /****************************************************************************
@@ -298,7 +234,7 @@ out:
  *   0 on success, -errno on failure.
  ****************************************************************************/
 
-int rpmsg_tun_set_running(int fd, bool running)
+static int rpmsg_tun_set_running(int fd, bool running)
 {
   struct ifreq ifr;
   int carrier = running;
@@ -362,6 +298,239 @@ out:
 }
 
 /****************************************************************************
+ * Name: rpmsg_tun_to_socket
+ *
+ * Description:
+ *   Read buffer from tun device and send to rpmsg socket
+ *
+ * Parameters:
+ *   tunfd   - tun device fd
+ *   rpmsgfd - rpmsg socket fd
+ *   buf     - buffer to store the data
+ *
+ * Returned Value:
+ *   int - 1 continue loop
+ *         0 exit loop with rpmsg failure
+ *    -errno exit loop with other failure
+ ****************************************************************************/
+
+static int rpmsg_tun_to_socket(int tunfd, int rpmsgfd,
+                               struct rpmsg_tun_buf_s *buf)
+{
+  int ret;
+
+  if (buf->len == 0)
+    {
+      /* Read from tun device */
+
+      ret = read(tunfd, buf->data + sizeof(buf->len),
+                 sizeof(buf->data) - sizeof(buf->len));
+      if (ret == 0)
+        {
+          return -EPIPE;
+        }
+      else if (ret < 0)
+        {
+          return errno == EAGAIN ? 1 : -errno;
+        }
+
+      /* Pretend the buffer length */
+
+      buf->len = ret;
+      memcpy(buf, &buf->len, sizeof(buf->len));
+      buf->len += sizeof(buf->len);
+    }
+
+  /* Send to the remote side */
+
+  ret = send(rpmsgfd, buf->data + buf->off, buf->len - buf->off, 0);
+  if (ret < 0)
+    {
+      return errno == EAGAIN;
+    }
+
+  buf->off += ret;
+  if (buf->off >= buf->len)
+    {
+      buf->off = 0;
+      buf->len = 0;
+    }
+
+  return 1;
+}
+
+/****************************************************************************
+ * Name: rpmsg_tun_from_socket
+ *
+ * Description:
+ *   Read buffer from rpmsg socket and send to tun device
+ *
+ * Parameters:
+ *   tunfd   - tun device fd
+ *   rpmsgfd - rpmsg socket fd
+ *   buf     - buffer to store the data
+ *
+ * Returned Value:
+ *   int - 1 continue loop
+ *         0 exit loop with rpmsg failure
+ *    -errno exit loop with other failure
+ ****************************************************************************/
+
+static int rpmsg_tun_from_socket(int tunfd, int rpmsgfd,
+                                 struct rpmsg_tun_buf_s *buf)
+{
+  int ret;
+
+  if (buf->len == 0)
+    {
+      ret = rpmsg_tun_recv_all(rpmsgfd, &buf->len, sizeof(buf->len));
+      if (ret < 0)
+        {
+          return 0;
+        }
+
+      if (buf->len > sizeof(buf->data))
+        {
+          return 0;
+        }
+    }
+
+  if (buf->off < buf->len)
+    {
+      ret = recv(rpmsgfd, buf->data + buf->off, buf->len - buf->off, 0);
+      if (ret <= 0)
+        {
+          return ret < 0 && errno == EAGAIN;
+        }
+
+      buf->off += ret;
+    }
+
+  if (buf->off >= buf->len)
+    {
+      ret = write(tunfd, buf->data, buf->len);
+      if (ret < 0)
+        {
+          return errno == EAGAIN ? 1 : -errno;
+        }
+      else if (ret != buf->len)
+        {
+          return -EPIPE;
+        }
+
+      buf->off = 0;
+      buf->len = 0;
+    }
+
+  return 1;
+}
+
+/****************************************************************************
+ * Name: rpmsg_tun_process_netlink
+ *
+ * Description:
+ *   Process netlink message
+ *
+ * Parameters:
+ *   fd   - netlink socket fd
+ *   name - netdev to monitor
+ *
+ * Returned Value:
+ *   1 is running and get ip address, 0 is down or not set ip addr,
+ *   -errno on failure.
+ ****************************************************************************/
+
+static int rpmsg_tun_process_netlink(int fd, const char *name)
+{
+  for (; ; )
+    {
+      char buf[256];
+      ssize_t len = read(fd, buf, sizeof(buf));
+
+      if (len > 0)
+        {
+          continue;
+        }
+      else if (len == 0)
+        {
+          return -EPIPE;
+        }
+      else if (errno == EAGAIN)
+        {
+          return rpmsg_tun_is_running(name);
+        }
+      else
+        {
+          return -errno;
+        }
+    }
+}
+
+/****************************************************************************
+ * Public Functions
+ ****************************************************************************/
+
+/****************************************************************************
+ * Name: rpmsg_tun_setup
+ *
+ * Description:
+ *   Setup tun device
+ *
+ * Parameters:
+ *   name - tun device name
+ *   ip   - tun device ip
+ *   mask - tun device mask
+ *
+ * Returned Value:
+ *   int - tun fd on success, -errno on failure.
+ ****************************************************************************/
+
+int rpmsg_tun_setup(const char *name, const char *ip, const char *mask)
+{
+  struct ifreq ifr;
+  int ret;
+  int fd;
+
+  /* Open the tun device */
+
+  fd = open("/dev/net/tun", O_RDWR | O_CLOEXEC | O_NONBLOCK);
+  if (fd < 0)
+    {
+      return -errno;
+    }
+
+  /* Configure the tun device */
+
+  memset(&ifr, 0, sizeof(ifr));
+  ifr.ifr_flags = IFF_TUN | IFF_NO_PI;
+  strlcpy(ifr.ifr_name, name, sizeof(ifr.ifr_name));
+
+  if (ioctl(fd, TUNSETIFF, &ifr) < 0)
+    {
+      ret = -errno;
+      goto out;
+    }
+
+  ret = rpmsg_tun_set_addr(name, SIOCSIFADDR, ip);
+  if (ret < 0)
+    {
+      goto out;
+    }
+
+  ret = rpmsg_tun_set_addr(name, SIOCSIFNETMASK, mask);
+  if (ret < 0)
+    {
+      goto out;
+    }
+
+  return fd;
+
+out:
+  close(fd);
+  return ret;
+}
+
+/****************************************************************************
  * Name: rpmsg_tun_connect
  *
  * Description:
@@ -378,6 +547,7 @@ out:
 int rpmsg_tun_connect(const char *cpu, const char *name)
 {
   struct sockaddr_rpmsg addr;
+  int on = 1;
   int fd;
 
   /* Create rpmsg socket */
@@ -392,8 +562,8 @@ int rpmsg_tun_connect(const char *cpu, const char *name)
 
   memset(&addr, 0, sizeof(addr));
   addr.rp_family = AF_RPMSG;
-  strncpy(addr.rp_cpu, cpu, sizeof(addr.rp_cpu) - 1);
-  strncpy(addr.rp_name, name, sizeof(addr.rp_name) - 1);
+  strlcpy(addr.rp_cpu, cpu, sizeof(addr.rp_cpu));
+  strlcpy(addr.rp_name, name, sizeof(addr.rp_name));
 
   /* Connect to remote server */
 
@@ -403,6 +573,7 @@ int rpmsg_tun_connect(const char *cpu, const char *name)
       return -errno;
     }
 
+  ioctl(fd, FIONBIO, (uintptr_t)&on);
   return fd;
 }
 
@@ -437,7 +608,7 @@ int rpmsg_tun_accept(const char *name)
 
   memset(&addr, 0, sizeof(addr));
   addr.rp_family = AF_RPMSG;
-  strncpy(addr.rp_name, name, sizeof(addr.rp_name) - 1);
+  strlcpy(addr.rp_name, name, sizeof(addr.rp_name));
 
   /* Bind to local address */
 
@@ -455,7 +626,7 @@ int rpmsg_tun_accept(const char *name)
 
   /* Accept the connection */
 
-  ret = accept4(fd, NULL, NULL, SOCK_CLOEXEC);
+  ret = accept4(fd, NULL, NULL, SOCK_CLOEXEC | SOCK_NONBLOCK);
   if (ret < 0)
     {
       goto out;
@@ -467,88 +638,6 @@ int rpmsg_tun_accept(const char *name)
 out:
   close(fd);
   return -errno;
-}
-
-/****************************************************************************
- * Name: rpmsg_tun_to_socket
- *
- * Description:
- *   Read buffer from tun device and send to rpmsg socket
- *
- * Parameters:
- *   tunfd   - tun device fd
- *   rpmsgfd - rpmsg socket fd
- *
- * Returned Value:
- *   int - 0 on success, -errno on failure.
- ****************************************************************************/
-
-int rpmsg_tun_to_socket(int tunfd, int rpmsgfd)
-{
-  char buf[RPMSG_TUN_BUFFER_SIZE];
-  int32_t ret;
-
-  /* Read from tun device */
-
-  ret = read(tunfd, buf + sizeof(ret), sizeof(buf) - sizeof(ret));
-  if (ret <= 0)
-    {
-      return ret < 0 ? -errno : -EPIPE;
-    }
-
-  /* Pretend the buffer length */
-
-  memcpy(buf, &ret, sizeof(ret));
-
-  /* Send to the remote side */
-
-  return rpmsg_tun_send_all(rpmsgfd, buf, ret + sizeof(ret));
-}
-
-/****************************************************************************
- * Name: rpmsg_tun_from_socket
- *
- * Description:
- *   Read buffer from rpmsg socket and send to tun device
- *
- * Parameters:
- *   tunfd   - tun device fd
- *   rpmsgfd - rpmsg socket fd
- *
- * Returned Value:
- *   int - 0 on success, -errno on failure.
- ****************************************************************************/
-
-int rpmsg_tun_from_socket(int tunfd, int rpmsgfd)
-{
-  char buf[RPMSG_TUN_BUFFER_SIZE];
-  int32_t len;
-  int ret;
-
-  ret = rpmsg_tun_recv_all(rpmsgfd, &len, sizeof(len));
-  if (ret < 0)
-    {
-      return ret;
-    }
-
-  if (len < 0 || len > sizeof(buf))
-    {
-      return -EINVAL;
-    }
-
-  ret = rpmsg_tun_recv_all(rpmsgfd, buf, len);
-  if (ret < 0)
-    {
-      return ret;
-    }
-
-  ret = write(tunfd, buf, len);
-  if (ret != len)
-    {
-      return ret < 0 ? -errno : -EPIPE;
-    }
-
-  return 0;
 }
 
 /****************************************************************************
@@ -571,7 +660,8 @@ int rpmsg_tun_connect_netlink(void)
 
   /* Create netlink socket */
 
-  fd = socket(AF_NETLINK, SOCK_DGRAM | SOCK_CLOEXEC, NETLINK_ROUTE);
+  fd = socket(AF_NETLINK, SOCK_DGRAM |
+              SOCK_CLOEXEC | SOCK_NONBLOCK, NETLINK_ROUTE);
   if (fd < 0)
     {
       return -errno;
@@ -595,111 +685,6 @@ int rpmsg_tun_connect_netlink(void)
 }
 
 /****************************************************************************
- * Name: rpmsg_tun_process_netlink
- *
- * Description:
- *   Process netlink message
- *
- * Parameters:
- *   fd   - netlink socket fd
- *   name - netdev to monitor
- *
- * Returned Value:
- *   1 is running/unknown or have ip addr, 0 is down and -errno on failure.
- ****************************************************************************/
-
-int rpmsg_tun_process_netlink(int fd, const char *name)
-{
-  char buf[RPMSG_TUN_BUFFER_SIZE];
-  struct nlmsghdr *hdr = (struct nlmsghdr *)buf;
-  ssize_t len;
-
-  len = read(fd, buf, sizeof(buf));
-  if (len <= 0)
-    {
-      return len < 0 ? -errno : -EPIPE;
-    }
-
-  for (; NLMSG_OK(hdr, len); hdr = NLMSG_NEXT(hdr, len))
-    {
-      struct ifinfomsg *info;
-      struct ifaddrmsg *ifaddr;
-      struct rtattr *attr;
-      size_t attrlen;
-      char devname[IFNAMSIZ];
-
-      if (hdr->nlmsg_type != RTM_NEWLINK &&
-          hdr->nlmsg_type != RTM_DELLINK &&
-          hdr->nlmsg_type != RTM_SETLINK &&
-          hdr->nlmsg_type != RTM_NEWADDR &&
-          hdr->nlmsg_type != RTM_DELADDR)
-        {
-          continue;
-        }
-
-      switch (hdr->nlmsg_type)
-        {
-          case RTM_NEWLINK:
-          case RTM_DELLINK:
-          case RTM_SETLINK:
-            info = (struct ifinfomsg *)NLMSG_DATA(hdr);
-            attr = IFLA_RTA(info);
-            attrlen = IFLA_PAYLOAD(hdr);
-
-            for (; RTA_OK(attr, attrlen); attr = RTA_NEXT(attr, attrlen))
-              {
-                if (attr->rta_type != IFLA_IFNAME)
-                  {
-                    continue;
-                  }
-
-                if (strcmp(name, RTA_DATA(attr)))
-                  {
-                    break;
-                  }
-
-                return (info->ifi_flags & IFF_RUNNING) != 0;
-              }
-
-            break;
-
-          case RTM_NEWADDR:
-          case RTM_DELADDR:
-            ifaddr = (struct ifaddrmsg *)NLMSG_DATA(hdr);
-            attr = IFA_RTA(ifaddr);
-            attrlen = IFA_PAYLOAD(hdr);
-
-            for (; RTA_OK(attr, attrlen); attr = RTA_NEXT(attr, attrlen))
-              {
-                if (attr->rta_type != IFA_LOCAL)
-                  {
-                    continue;
-                  }
-
-                if (if_indextoname(ifaddr->ifa_index, devname) == NULL)
-                  {
-                    continue;
-                  }
-
-                if (strcmp(name, devname))
-                  {
-                    break;
-                  }
-
-                return hdr->nlmsg_type == RTM_NEWADDR;
-              }
-
-            break;
-
-          default:
-            break;
-        }
-    }
-
-  return 1;
-}
-
-/****************************************************************************
  * Name: rpmsg_tun_wait_running
  *
  * Description:
@@ -719,14 +704,20 @@ int rpmsg_tun_wait_running(int fd, const char *name)
 
   for (; ; )
     {
-      ret = rpmsg_tun_is_running(name);
-      if (ret == 1)
+      struct pollfd pfd;
+
+      memset(&pfd, 0, sizeof(pfd));
+      pfd.fd = fd;
+      pfd.events = POLLIN;
+
+      if (poll(&pfd, 1, -1) < 0)
         {
+          ret = -errno;
           break;
         }
 
       ret = rpmsg_tun_process_netlink(fd, name);
-      if (ret < 0)
+      if (ret != 0)
         {
           break;
         }
@@ -739,56 +730,118 @@ int rpmsg_tun_wait_running(int fd, const char *name)
  * Name: rpmsg_tun_loop
  *
  * Description:
- *   Poll tunfd and rpmsgfd when fds return POLLIN
+ *   Poll tunfd and rpmsgfd and nlfd when fds return POLLIN
  *   then read buffer from tunfd and send to rpmsgfd
  *   or read buffer from rpmsgfd and send to tunfd
  *
  * Parameters:
  *   tunfd   - tun device fd
  *   rpmsgfd - rpmsg socket fd
+ *   nlfd    - netlink socket fd
+ *   name    - network device name
  *
  * Returned Value:
- *   None
+ *   int - 0 on success, -errno on failure.
  ****************************************************************************/
 
-void rpmsg_tun_loop(int tunfd, int rpmsgfd)
+int rpmsg_tun_loop(int tunfd, int rpmsgfd, int nlfd, const char *name)
 {
-  struct pollfd fds[2];
+  struct rpmsg_tun_buf_s buf[2];
+  struct pollfd fds[3];
+  int ret;
 
+  ret = rpmsg_tun_set_running(tunfd, true);
+  if (ret < 0)
+    {
+      return ret;
+    }
+
+  memset(buf, 0, sizeof(buf));
   memset(fds, 0, sizeof(fds));
   fds[0].fd = tunfd;
-  fds[0].events = POLLIN;
   fds[1].fd = rpmsgfd;
-  fds[1].events = POLLIN;
+  fds[2].fd = nlfd;
+  fds[2].events = POLLIN;
 
   for (; ; )
     {
-      if (poll(fds, 2, -1) < 0)
+      if (buf[0].len)
         {
+          fds[0].events &= ~POLLIN;
+          fds[1].events |= POLLOUT;
+        }
+      else
+        {
+          fds[0].events |= POLLIN;
+          fds[1].events &= ~POLLOUT;
+        }
+
+      if (buf[1].len && buf[1].off >= buf[1].len)
+        {
+          fds[0].events |= POLLOUT;
+          fds[1].events &= ~POLLIN;
+        }
+      else
+        {
+          fds[0].events &= ~POLLOUT;
+          fds[1].events |= POLLIN;
+        }
+
+      if (poll(fds, nlfd >= 0 ? 3 : 2, -1) < 0)
+        {
+          ret = -errno;
           break;
         }
 
-      if ((fds[0].revents | fds[1].revents) & POLLIN)
+      if ((fds[0].revents | fds[1].revents |
+           fds[2].revents) & (POLLIN | POLLOUT))
         {
-          if (fds[0].revents & POLLIN)
+          if ((fds[0].revents & POLLIN) || (fds[1].revents & POLLOUT))
             {
-              if (rpmsg_tun_to_socket(tunfd, rpmsgfd) < 0)
+              ret = rpmsg_tun_to_socket(tunfd, rpmsgfd, &buf[0]);
+              if (ret != 1)
                 {
                   break;
                 }
             }
 
-          if (fds[1].revents & POLLIN)
+          if ((fds[0].revents & POLLOUT) || (fds[1].revents & POLLIN))
             {
-              if (rpmsg_tun_from_socket(tunfd, rpmsgfd) < 0)
+              ret = rpmsg_tun_from_socket(tunfd, rpmsgfd, &buf[1]);
+              if (ret != 1)
+                {
+                  break;
+                }
+            }
+
+          if (fds[2].revents & POLLIN)
+            {
+              ret = rpmsg_tun_process_netlink(nlfd, name);
+              if (ret != 1)
                 {
                   break;
                 }
             }
         }
-      else if ((fds[0].revents | fds[1].revents) & (POLLHUP | POLLERR))
+      else if ((fds[0].revents | fds[2].revents) & (POLLHUP | POLLERR))
         {
+          ret = -EPIPE;
           break;
+        }
+      else if (fds[1].revents & (POLLHUP | POLLERR))
+        {
+          break; /* Exit loop but ignore rpmsg socket error */
         }
     }
+
+  if (ret < 0)
+    {
+      rpmsg_tun_set_running(tunfd, false);
+    }
+  else
+    {
+      ret = rpmsg_tun_set_running(tunfd, false);
+    }
+
+  return ret;
 }
