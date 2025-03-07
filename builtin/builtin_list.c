@@ -48,11 +48,7 @@
 const struct builtin_s g_builtins[] =
 {
 #  include "builtin_list.h"
-#ifdef CONFIG_SCHED_USER_IDENTITY
-  { NULL, 0, 0, 0, 0, 0, 0 }
-#else
-  { NULL, 0, 0, 0 }
-#endif
+  {}
 };
 
 const int g_builtin_count = nitems(g_builtins);

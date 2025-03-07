@@ -20,6 +20,11 @@
 #
 # ##############################################################################
 
+set(HELLO_HEAPSIZE_ARG)
+if(CONFIG_EXAMPLES_HELLO_HEAPSIZE)
+  set(HELLO_HEAPSIZE_ARG HEAPSIZE ${CONFIG_EXAMPLES_HELLO_HEAPSIZE})
+endif()
+
 if(CONFIG_EXAMPLES_HELLO)
   if(CONFIG_EXAMPLES_HELLO_RESTRICTED)
     nuttx_add_application(
@@ -29,6 +34,7 @@ if(CONFIG_EXAMPLES_HELLO)
       hello_main.c
       STACKSIZE
       ${CONFIG_EXAMPLES_HELLO_STACKSIZE}
+      ${HELLO_HEAPSIZE_ARG}
       PRIORITY
       ${CONFIG_EXAMPLES_HELLO_PRIORITY}
       MODULE
@@ -47,6 +53,7 @@ if(CONFIG_EXAMPLES_HELLO)
       hello_main.c
       STACKSIZE
       ${CONFIG_EXAMPLES_HELLO_STACKSIZE}
+      ${HELLO_HEAPSIZE_ARG}
       PRIORITY
       ${CONFIG_EXAMPLES_HELLO_PRIORITY}
       MODULE

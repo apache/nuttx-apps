@@ -39,7 +39,6 @@ if(CONFIG_BUILTIN)
     get_target_property(APP_NAME ${module} APP_NAME)
     get_target_property(APP_PRIORITY ${module} APP_PRIORITY)
     get_target_property(APP_STACK ${module} APP_STACK)
-
     # With SCHED_USER_IDENTITY, an entry also has uid, gid and mode: the UID,
     # GID and MODE of the application, else 0, 0 and 0555, as REGISTER in
     # Make.defs gives.
@@ -61,10 +60,18 @@ if(CONFIG_BUILTIN)
       set(APP_IDENTITY ", ${APP_UID}, ${APP_GID}, ${APP_MODE}")
     endif()
 
-    set(builtin_list_string
-        "${builtin_list_string}\{ \"${APP_NAME}\", ${APP_PRIORITY}, ${APP_STACK}, ${APP_MAIN}${APP_IDENTITY} \},  \n"
-    )
+    set(APP_HEAPSIZE)
+    if(CONFIG_MM_TASK_HEAP)
+      get_target_property(APP_HEAP ${module} APP_HEAP)
+      if(NOT APP_HEAP)
+        set(APP_HEAP 0)
+      endif()
+      set(APP_HEAPSIZE ", ${APP_HEAP}")
+    endif()
 
+    set(builtin_list_string
+        "${builtin_list_string}\{ \"${APP_NAME}\", ${APP_PRIORITY}, ${APP_STACK}, ${APP_MAIN}${APP_IDENTITY}${APP_HEAPSIZE} \},  \n"
+    )
     # builtin_proto.h Example: int hello_main(int argc, char *argv[]);
     set(builtin_proto_string
         "${builtin_proto_string}int ${APP_MAIN}(int argc, char *argv[]);\n")

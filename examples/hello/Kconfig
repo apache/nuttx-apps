@@ -57,4 +57,9 @@ config EXAMPLES_HELLO_RESTRICTED
 		``CONFIG_SYSTEM_SUDO`` to show ``sudo /bin/hello`` restoring
 		access.
 
+config EXAMPLES_HELLO_HEAPSIZE
+	int "Hello heap size"
+	depends on MM_TASK_HEAP
+	default MM_TASK_HEAP_DEFAULT_SIZE
+
 endif

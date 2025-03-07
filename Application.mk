@@ -140,6 +140,8 @@ ifneq ($(strip $(PROGNAME)),)
     $(eval UID_$(word $i,$(PROGLIST)) := $(UID_$(word $i,$(REGLIST)))) \
     $(eval GID_$(word $i,$(PROGLIST)) := $(GID_$(word $i,$(REGLIST)))) \
     $(eval MODE_$(word $i,$(PROGLIST)) := $(MODE_$(word $i,$(REGLIST)))) \
+    $(eval HEAPSIZE_$(word $i,$(REGLIST)) := \
+        $(if $(word $i,$(HEAPSIZE)),$(word $i,$(HEAPSIZE)),$(lastword $(HEAPSIZE)))) \
   )
 
   # Emit the application's configured attributes as absolute ELF symbols
@@ -386,14 +388,16 @@ context::
 
 ifeq ($(DO_REGISTRATION),y)
 
+comma := ,
 $(REGLIST): $(DEPCONFIG) Makefile
 	$(eval PROGNAME_$@ := $(basename $(notdir $@)))
 	$(eval PROGSYM_$@ := $(subst -,_,$(PROGNAME_$@)))
-ifeq ($(CONFIG_SCHED_USER_IDENTITY),y)
-	$(call REGISTER,$(PROGNAME_$@),$(PRIORITY_$@),$(STACKSIZE_$@),$(if $(BUILD_MODULE),,$(PROGSYM_$@)_main),$(UID_$@),$(GID_$@),$(MODE_$@))
-else
-	$(call REGISTER,$(PROGNAME_$@),$(PRIORITY_$@),$(STACKSIZE_$@),$(if $(BUILD_MODULE),,$(PROGSYM_$@)_main))
-endif
+	$(call REGISTER,$(PROGNAME_$@),$(PRIORITY_$@),$(STACKSIZE_$@), \
+		$(if $(BUILD_MODULE),,$(PROGNAME_$@)_main), \
+		$(if $(CONFIG_SCHED_USER_IDENTITY),$(UID_$@)), \
+		$(if $(CONFIG_SCHED_USER_IDENTITY),$(GID_$@)), \
+		$(if $(CONFIG_SCHED_USER_IDENTITY),$(MODE_$@)), \
+		$(if $(CONFIG_MM_TASK_HEAP),$(if $(HEAPSIZE_$@),$(HEAPSIZE_$@),0)))
 
 register:: $(REGLIST)
 	@:
