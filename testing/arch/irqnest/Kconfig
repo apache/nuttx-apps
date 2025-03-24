@@ -1,0 +1,66 @@
+############################################################################
+# apps/testing/arch/irqnest/Kconfig
+#
+# SPDX-License-Identifier: Apache-2.0
+#
+# Licensed to the Apache Software Foundation (ASF) under one or more
+# contributor license agreements.  See the NOTICE file distributed with
+# this work for additional information regarding copyright ownership.  The
+# ASF licenses this file to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance with the
+# License.  You may obtain a copy of the License at
+#
+#   http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS, WITHOUT
+# WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.  See the
+# License for the specific language governing permissions and limitations
+# under the License.
+#
+############################################################################
+#
+# For a description of the syntax of this configuration file,
+# see the file kconfig-language.txt in the NuttX tools repository.
+#
+
+config TESTING_IRQNEST
+	tristate "IRQ nesting test"
+	default n
+	depends on ARCH_HAVE_IRQTRIGGER && ARCH_IRQPRIO
+	---help---
+		Enable irqnest test app
+
+if TESTING_IRQNEST
+
+config TESTING_IRQNEST_PROGNAME
+	string "Program name"
+	default "irqnest"
+	---help---
+		This is name of the program when NSH is used.
+
+config TESTING_IRQNEST_PRIORITY
+	int "Task priority"
+	default 100
+
+config TESTING_IRQNEST_STACKSIZE
+	int "stack size"
+	default DEFAULT_TASK_STACKSIZE
+
+config TESTING_IRQNEST_IRQ_LO
+	int "Low prio test IRQ number"
+	default 39
+
+config TESTING_IRQNEST_PRI_LO
+	int "Low prio IRQ priority"
+	default 1
+
+config TESTING_IRQNEST_IRQ_HI
+	int "High prio test IRQ number"
+	default 40
+
+config TESTING_IRQNEST_PRI_HI
+	int "High prio IRQ priority"
+	default 2
+
+endif
