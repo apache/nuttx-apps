@@ -87,7 +87,9 @@ static size_t smp_same_core_switch_performance(void);
 static size_t smp_cross_core_switch_performance(void);
 #  endif
 #endif
+#ifdef CONFIG_BUILD_FLAT
 static size_t hpwork_performance(void);
+#endif
 static size_t poll_performance(void);
 static size_t pipe_performance(void);
 #ifndef CONFIG_DISABLE_MQUEUE
@@ -118,7 +120,9 @@ static const struct performance_entry_s g_entry_list[] =
   {"smp-cross-core-switch", smp_cross_core_switch_performance},
 #  endif
 #endif
+#ifdef CONFIG_BUILD_FLAT
   {"hpwork", hpwork_performance},
+#endif
   {"poll-write", poll_performance},
   {"pipe-rw", pipe_performance},
 #ifndef CONFIG_DISABLE_MQUEUE
@@ -418,6 +422,7 @@ static size_t smp_cross_core_switch_performance(void)
 #  endif
 #endif /* CONFIG_SMP */
 
+#ifdef CONFIG_BUILD_FLAT
 /****************************************************************************
  * wdog performance
  ****************************************************************************/
@@ -454,6 +459,7 @@ static size_t hpwork_performance(void)
   sem_wait(&sem);
   return performance_gettime(&result);
 }
+#endif
 
 /****************************************************************************
  * poll-write performance
@@ -747,12 +753,16 @@ static void performance_run(const FAR struct performance_entry_s *item,
 
   for (i = 0; i < count; i++)
     {
+#ifdef CONFIG_BUILD_FLAT
       irqstate_t flags = up_irq_save();
+#endif
       sched_lock();
       size_t time = item->entry();
 
-      up_irq_restore(flags);
       sched_unlock();
+#ifdef CONFIG_BUILD_FLAT
+      up_irq_restore(flags);
+#endif
 
       total += time;
       if (time > max)
