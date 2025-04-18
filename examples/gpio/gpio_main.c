@@ -35,6 +35,7 @@
 #include <signal.h>
 #include <errno.h>
 #include <unistd.h>
+#include <sys/poll.h>
 
 #include <nuttx/ioexpander/gpio.h>
 
@@ -52,8 +53,10 @@ static void show_usage(FAR const char *progname)
           "driver.\n");
   fprintf(stderr, "\t-t <pintype>:  Change the pin to this pintype "
           "(0-10):\n");
-  fprintf(stderr, "\t-w <signo>:    Wait for a signal if this is an "
-          "interrupt pin.\n");
+  fprintf(stderr, "\t-w <signo>:    Wait for this signal if this is an "
+          "interrupt pin.\n"
+          "\t               Without -w, wait for the interrupt with "
+          "poll().\n");
   fprintf(stderr, "\t-o <value>:    Write this value (0 or 1) if this is an "
           "output pin.\n");
   fprintf(stderr, "\t-h: Print this usage information and exit.\n");
@@ -377,23 +380,64 @@ int main(int argc, FAR char *argv[])
                       return EXIT_FAILURE;
                     }
                 }
+            }
+          else
+            {
+              struct pollfd fds;
 
-              /* Re-read the pin value */
+              /* Enable the interrupt and wait up to 5 seconds for it */
 
-              ret = ioctl(fd, GPIOC_READ,
-                          (unsigned long)((uintptr_t)&invalue));
+              ret = ioctl(fd, GPIOC_REGISTER, 0);
               if (ret < 0)
                 {
                   int errcode = errno;
+
                   fprintf(stderr,
-                          "ERROR: Failed to re-read value from %s: %d\n",
+                          "ERROR: Failed to enable interrupt on %s: %d\n",
                           devpath, errcode);
+
                   close(fd);
                   return EXIT_FAILURE;
                 }
 
-              printf("  Verify:        Value=%u\n", (unsigned int)invalue);
+              fds.fd      = fd;
+              fds.events  = POLLIN;
+              fds.revents = 0;
+
+              ret = poll(&fds, 1, 5000);
+              ioctl(fd, GPIOC_UNREGISTER, 0);
+
+              if (ret == 0)
+                {
+                  printf("  [Five second timeout with no interrupt]\n");
+                  close(fd);
+                  return EXIT_SUCCESS;
+                }
+              else if (ret < 0)
+                {
+                  int errcode = errno;
+
+                  fprintf(stderr, "ERROR: Failed to poll %s: %d\n",
+                          devpath, errcode);
+                  close(fd);
+                  return EXIT_FAILURE;
+                }
             }
+
+          /* Re-read the pin value */
+
+          ret = ioctl(fd, GPIOC_READ, (unsigned long)((uintptr_t)&invalue));
+          if (ret < 0)
+            {
+              int errcode = errno;
+              fprintf(stderr,
+                      "ERROR: Failed to re-read value from %s: %d\n",
+                      devpath, errcode);
+              close(fd);
+              return EXIT_FAILURE;
+            }
+
+          printf("  Verify:        Value=%u\n", (unsigned int)invalue);
         }
         break;
 
