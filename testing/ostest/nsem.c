@@ -75,7 +75,7 @@ static FAR void *nsem_peer(void *parameter)
 
   printf("nsem_peer: Create semaphore 2 with value == 0\n");
   sem2 = sem_open(SEM2_NAME, O_CREAT | O_EXCL, 0644, 0);
-  if (sem1 == SEM_FAILED)
+  if (sem2 == SEM_FAILED)
     {
       int errcode = errno;
 
