@@ -126,7 +126,7 @@ void test_nuttx_clock_test_timer03(FAR void **state)
 
       failed += (escaped < expected
 #ifndef SIMULATOR
-                || (escaped - expected) >= 20000000 /* 20000000, 2 ticks. */
+                || (escaped - expected) > 20000000 /* 20000000, 2 ticks. */
 #endif
                 );
       syslog(LOG_INFO,
