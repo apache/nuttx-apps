@@ -614,7 +614,7 @@ static void ps_title(FAR struct nsh_vtbl_s *vtbl, bool heap)
   nsh_output(vtbl,
              "%5s %5s %5s "
 #ifdef CONFIG_SMP
-              "%3s "
+              "%-15s "
 #endif
               "%3s %-8s %-7s %3s %-8s %-9s "
 #ifndef CONFIG_NSH_DISABLE_PSSIGMASK
@@ -635,7 +635,7 @@ static void ps_title(FAR struct nsh_vtbl_s *vtbl, bool heap)
               "%s\n"
               , "TID", "PID", "PPID"
 #ifdef CONFIG_SMP
-              , "CPU"
+              , "CPU(AFFINITY)"
 #endif
               , "PRI", "POLICY", "TYPE", "NPX", "STATE", "EVENT"
 #ifndef CONFIG_NSH_DISABLE_PSSIGMASK
@@ -681,7 +681,7 @@ static void ps_output(FAR struct nsh_vtbl_s *vtbl, bool heap,
   nsh_output(vtbl,
              "%5d %5s %5d "
 #ifdef CONFIG_SMP
-             "%3s "
+             "%15s "
 #endif
              "%3s %-8s %-7s %3s %-8s %-9s "
 #ifndef CONFIG_NSH_DISABLE_PSSIGMASK
