@@ -57,6 +57,14 @@ config NETUTILS_LIBWEBSOCKETS_TLS
 		wrapper. Requires CONFIG_OPENSSL_MBEDTLS_WRAPPER.
 		When disabled, only plain ws:// connections are supported.
 
+config NETUTILS_LIBWEBSOCKETS_CERTS
+	string "Default CA certificate path"
+	default "/etc/ssl/certs"
+	depends on NETUTILS_LIBWEBSOCKETS_TLS
+	---help---
+		File system path that libwebsockets loads trusted CA
+		certificates from when a client verifies the server.
+
 endif
 
 if NETUTILS_LIBWEBSOCKETS_TEST
