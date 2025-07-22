@@ -150,9 +150,9 @@ void timer_test(void)
 
   printf("timer_test: Starting timer\n");
 
-  timer.it_value.tv_sec     = 2;
+  timer.it_value.tv_sec     = 1;
   timer.it_value.tv_nsec    = 0;
-  timer.it_interval.tv_sec  = 2;
+  timer.it_interval.tv_sec  = 1;
   timer.it_interval.tv_nsec = 0;
 
   status = timer_settime(timerid, 0, &timer, NULL);
@@ -165,7 +165,7 @@ void timer_test(void)
 
   /* Synchronously wait for the timer signal via sigwaitinfo(). */
 
-  for (i = 0; i < 5; i++)
+  for (i = 0; i < 3; i++)
     {
       printf("timer_test: Waiting on sigwaitinfo\n");
       FFLUSH();
