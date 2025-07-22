@@ -497,7 +497,7 @@ void sighand_test(void)
   /* Wait a bit */
 
   FFLUSH();
-  sleep(2);
+  usleep(20 * 1000);
 
   /* Then signal the waiter thread. */
 
@@ -513,13 +513,13 @@ void sighand_test(void)
       pthread_cancel(waiterpid);
     }
 
-  /* Wait a bit */
+  /* Wait a bit, resuming the delay if a signal interrupts it. */
 
   FFLUSH();
-  status = sleep(2);
-  while (status)
+  status = usleep(2000);
+  while (status != 0 && errno == EINTR)
     {
-      status = sleep(status);
+      status = usleep(2000);
     }
 
   /* Then check the result */

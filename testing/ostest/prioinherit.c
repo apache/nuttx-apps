@@ -207,7 +207,7 @@ static FAR void *highpri_thread(FAR void *parameter)
 
   printf("highpri_thread-%d: Started\n", threadno);
   FFLUSH();
-  sleep(1);
+  usleep(10 * 1000);
 
   printf("highpri_thread-%d: Calling pthread_mutex_lock()\n", threadno);
   g_highstate[threadno - 1] = WAITING;
@@ -366,7 +366,7 @@ static FAR void *lowpri_thread(FAR void *parameter)
 
           printf("    I still hold the mutex\n");
           FFLUSH();
-          sleep(1);
+          usleep(10 * 1000);
         }
 
       sched_lock(); /* Needs to be atomic */
@@ -621,7 +621,7 @@ void priority_inheritance(void)
     }
 
   printf("priority_inheritance: Waiting...\n");
-  sleep(1);
+  usleep(10 * 1000);
 
   /* Start the high priority threads */
 
