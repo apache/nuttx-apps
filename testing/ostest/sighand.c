@@ -232,6 +232,11 @@ static FAR void *waiter_main(FAR void *arg)
   FFLUSH();
 
   thread1exited = true;
+
+  /* Wakeup main thread */
+
+  sem_post(&sem2);
+
   return 0;
 }
 
@@ -657,14 +662,14 @@ void sighand_test(void)
       pthread_cancel(waiterpid);
     }
 
-  /* Wait a bit, resuming the delay if a signal interrupts it. */
+  /* Wait until the waiter is done, resuming if a signal interrupts it. */
 
   FFLUSH();
-  status = usleep(2000);
-  while (status != 0 && errno == EINTR)
+  do
     {
-      status = usleep(2000);
+      status = sem_wait(&sem2);
     }
+  while (status != 0 && errno == EINTR);
 
   /* Then check the result */
 
