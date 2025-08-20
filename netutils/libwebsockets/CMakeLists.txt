@@ -89,6 +89,7 @@ if(CONFIG_NETUTILS_LIBWEBSOCKETS)
       ${LIBWEBSOCKETS_DIR}/lib/core
       ${LIBWEBSOCKETS_DIR}/lib/plat/unix
       ${LIBWEBSOCKETS_DIR}/lib/event-libs
+      ${LIBWEBSOCKETS_DIR}/lib/event-libs/libuv
       ${LIBWEBSOCKETS_DIR}/lib/system/smd
       ${LIBWEBSOCKETS_DIR}/lib/system/metrics
       ${LIBWEBSOCKETS_DIR}/lib/core-net
@@ -164,6 +165,10 @@ if(CONFIG_NETUTILS_LIBWEBSOCKETS)
       ${LIBWEBSOCKETS_DIR}/lib/roles/raw-file/ops-raw-file.c
       ${LIBWEBSOCKETS_DIR}/lib/roles/http/client/client-http.c
       ${LIBWEBSOCKETS_DIR}/lib/event-libs/poll/poll.c)
+
+  if(CONFIG_LIBUV)
+    list(APPEND CSRCS ${LIBWEBSOCKETS_DIR}/lib/event-libs/libuv/libuv.c)
+  endif()
 
   if(CONFIG_NETUTILS_LIBWEBSOCKETS_SERVER)
     list(APPEND INCDIR ${LIBWEBSOCKETS_DIR}/lib/roles/http/server)
