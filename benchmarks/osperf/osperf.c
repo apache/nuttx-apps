@@ -756,10 +756,7 @@ static void performance_run(const FAR struct performance_entry_s *item,
 #ifdef CONFIG_BUILD_FLAT
       irqstate_t flags = up_irq_save();
 #endif
-      sched_lock();
       size_t time = item->entry();
-
-      sched_unlock();
 #ifdef CONFIG_BUILD_FLAT
       up_irq_restore(flags);
 #endif
