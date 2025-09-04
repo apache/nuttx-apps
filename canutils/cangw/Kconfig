@@ -1,0 +1,21 @@
+#
+# For a description of the syntax of this configuration file,
+# see the file kconfig-language.txt in the NuttX tools repository.
+#
+
+config CANUTILS_CANGW
+	tristate "SocketCAN cangw tool"
+	default n
+	depends on NET_CAN && CANUTILS_LIBCANUTILS
+	depends on NET_NETLINK && NETLINK_ROUTE && NET_CANFORWARD
+	---help---
+		Enable the SocketCAN cangw tool ported from
+		https://github.com/linux-can/can-utils
+
+if CANUTILS_CANGW
+
+config CANUTILS_CANGW_STACKSIZE
+	int "SocketCAN cangw stack size"
+	default 16384
+
+endif
