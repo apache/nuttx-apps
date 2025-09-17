@@ -422,6 +422,7 @@ static void print_usage(char *prg)
   fprintf(stderr, "          -s <src_dev>  (source netdevice)\n");
   fprintf(stderr, "          -d <dst_dev>  (destination netdevice)\n");
   fprintf(stderr, "Options:\n");
+  fprintf(stderr, "          -N  <acf_stream> (CAN->EthACF rule)\n");
   fprintf(stderr, "          -X  (this is a CAN FD rule)\n");
   fprintf(stderr, "          -t  (preserve src_dev rx timestamp)\n");
   fprintf(stderr, "          -e  (echo sent frames - recommended"
@@ -445,6 +446,14 @@ static void print_usage(char *prg)
   fprintf(stderr, "  (CRC8 checksum profile & parameters)\n");
   fprintf(stderr, "\nValues are given and expected in hexadecimal values.");
   fprintf(stderr, " Leading 0s can be omitted.\n");
+  fprintf(stderr, "\n");
+  fprintf(stderr, "<acf_stream> instruction to set target eth ACF stream\n");
+  fprintf(stderr, "  <stream index>:<src_bus_id>:<acf_canmsg_type>\n");
+  fprintf(stderr, "  <stream index> is the target acf stream index value,"
+                  " default is 0\n");
+  fprintf(stderr, "  <src_bus_id> is the src can bus index, default is 0\n");
+  fprintf(stderr, "  <acf_canmsg_type> is one of '1'-can '2'-can brief, "
+                  "default is 2\n");
   fprintf(stderr, "\n");
   fprintf(stderr, "<filter> is a <value><mask> CAN identifier filter:\n");
   fprintf(stderr, "  <can_id>:<can_mask>  (matches when <received_can_id> & "
@@ -992,6 +1001,12 @@ int main(int argc, char **argv)
   int s;
   int err = 0;
   int opt;
+#ifdef CONFIG_NET_CANFORWARD_IEEE1722ACF
+  int gwtype = CGW_TYPE_UNSPEC;
+  uint8_t dst_stream_id = 0;
+  uint8_t src_can_bus_id = 0;
+  uint8_t acf_can_msg_type = 0;
+#endif
 
   int cmd = UNSPEC;
   int have_filter = 0;
@@ -1043,7 +1058,7 @@ int main(int argc, char **argv)
 
   memset(&req, 0, sizeof(req));
 
-  while ((opt = getopt(argc, argv, "ADFLs:d:Xteiu:l:f:c:p:x:m:M:?")) != -1)
+  while ((opt = getopt(argc, argv, "ADFL:s:d:N:Xteiu:l:f:c:p:x:m:M:?")) != -1)
     {
       switch (opt)
         {
@@ -1074,6 +1089,20 @@ int main(int argc, char **argv)
               cmd = LIST;
             }
           break;
+
+#ifdef CONFIG_NET_CANFORWARD_IEEE1722ACF
+        case 'N':
+          gwtype = CGW_TYPE_CAN_ETH1722;
+          if (sscanf(optarg, "%hhu:%hhu:%hhu",
+                     &dst_stream_id, &src_can_bus_id,
+                     &acf_can_msg_type) != 3)
+            {
+              dst_stream_id = 0;
+              src_can_bus_id = 0;
+              acf_can_msg_type = 2;
+            }
+          break;
+#endif
 
         case 's':
           src_ifindex = if_nametoindex(optarg);
@@ -1218,14 +1247,35 @@ int main(int argc, char **argv)
         }
     }
 
-  if ((argc - optind != 0) || (cmd == UNSPEC))
+  if ((argc - optind > 0) || (cmd == UNSPEC))
+    {
+      if (argc - optind != 0)
+        {
+          printf("ERROR: Too many arguments. Remaining: ");
+          for (i = optind; i < argc; i++)
+            {
+              printf("'%s' ", argv[i]);
+            }
+
+          printf("\n");
+        }
+
+      if (cmd == UNSPEC)
+        {
+          printf("ERROR: No command specified (use -A, -D, -F, or -L)\n");
+        }
+
+      print_usage(basename(argv[0]));
+      exit(1);
+    }
+
+  if ((cmd == ADD) && ((!src_ifindex) || (!dst_ifindex)))
     {
       print_usage(basename(argv[0]));
       exit(1);
     }
 
-  if ((cmd == ADD || cmd == DEL) &&
-      ((!src_ifindex) || (!dst_ifindex)))
+  if ((cmd == DEL) && (!src_ifindex))
     {
       print_usage(basename(argv[0]));
       exit(1);
@@ -1272,9 +1322,8 @@ int main(int argc, char **argv)
       req.nh.nlmsg_flags = NLM_F_REQUEST | NLM_F_ACK;
       req.nh.nlmsg_type  = RTM_DELROUTE;
 
-      /* if_index set to 0 => remove all entries */
+      /* dst_ifindex set to 0, no filter => remove all entries on src */
 
-      src_ifindex  = 0;
       dst_ifindex  = 0;
       break;
 
@@ -1293,7 +1342,18 @@ int main(int argc, char **argv)
   req.nh.nlmsg_seq = 0;
 
   req.rtcan.can_family = AF_CAN;
-  req.rtcan.gwtype = CGW_TYPE_CAN_CAN;
+
+#ifdef CONFIG_NET_CANFORWARD_IEEE1722ACF
+  if (gwtype != CGW_TYPE_UNSPEC)
+    {
+      req.rtcan.gwtype = gwtype;
+    }
+  else
+#endif
+    {
+      req.rtcan.gwtype = CGW_TYPE_CAN_CAN;
+    }
+
   req.rtcan.flags = flags;
 
   addattr_l(&req.nh, sizeof(req), CGW_SRC_IF, &src_ifindex,
@@ -1355,6 +1415,20 @@ int main(int argc, char **argv)
   nladdr.nl_family = AF_NETLINK;
   nladdr.nl_pid    = 0;
   nladdr.nl_groups = 0;
+
+#ifdef CONFIG_NET_CANFORWARD_IEEE1722ACF
+  /* CAN->ETH1722ACF definitions */
+
+  if (gwtype == CGW_TYPE_CAN_ETH1722)
+    {
+      addattr_l(&req.nh, sizeof(req), CGW1722_DST_STREAM_ID,
+                &dst_stream_id, sizeof(uint8_t));
+      addattr_l(&req.nh, sizeof(req), CGW1722_SRC_CAN_BUS_ID,
+                &src_can_bus_id, sizeof(uint8_t));
+      addattr_l(&req.nh, sizeof(req), CGW1722_ACF_CAN_MSG_TYPE,
+                &acf_can_msg_type, sizeof(uint8_t));
+    }
+#endif
 
   err = sendto(s, &req, req.nh.nlmsg_len, 0,
                (struct sockaddr *)&nladdr, sizeof(nladdr));
