@@ -413,7 +413,7 @@ static void test_nxsig_tcbdispatch(FAR void **state)
   FAR struct test_data_t *data;
   data = (FAR struct test_data_t *)*state;
 
-  int ret = nxsig_tcbdispatch(&data->tcb, &data->siginfo);
+  int ret = nxsig_tcbdispatch(&data->tcb, &data->siginfo, false, NULL, false);
   assert_int_equal(ret, OK);
 }
 
