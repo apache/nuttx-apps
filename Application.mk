@@ -142,6 +142,7 @@ ifneq ($(strip $(PROGNAME)),)
     $(eval MODE_$(word $i,$(PROGLIST)) := $(MODE_$(word $i,$(REGLIST)))) \
     $(eval HEAPSIZE_$(word $i,$(REGLIST)) := \
         $(if $(word $i,$(HEAPSIZE)),$(word $i,$(HEAPSIZE)),$(lastword $(HEAPSIZE)))) \
+    $(eval HEAPSIZE_$(word $i,$(PROGLIST)) := $(HEAPSIZE_$(word $i,$(REGLIST)))) \
   )
 
   # Emit the application's configured attributes as absolute ELF symbols
@@ -162,6 +163,11 @@ endif
   # Keep the attribute symbols through --strip-unneeded so the binary loader
   # can still read them from the stripped runtime image in bin/.
   $(PROGLIST): NX_KEEP = $(if $(STACKSIZE_$@),-K nx_stacksize) $(if $(filter-out SCHED_PRIORITY_DEFAULT,$(PRIORITY_$@)),-K nx_priority) $(if $(UID_$@),-K nx_uid) $(if $(GID_$@),-K nx_gid) $(if $(MODE_$@),-K nx_mode)
+ifeq ($(CONFIG_MM_TASK_HEAP),y)
+  $(PROGLIST): MODLDFLAGS += \
+    $(if $(HEAPSIZE_$@),$(MODDEFSYM)nx_heapsize=$(HEAPSIZE_$@),$(MODDEFSYM)nx_heapsize=$(CONFIG_MM_TASK_HEAP_DEFAULT_SIZE))
+  $(PROGLIST): NX_KEEP += -K nx_heapsize
+endif
 endif
 
 # Condition flags
