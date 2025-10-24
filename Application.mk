@@ -165,8 +165,8 @@ endif
   $(PROGLIST): NX_KEEP = $(if $(STACKSIZE_$@),-K nx_stacksize) $(if $(filter-out SCHED_PRIORITY_DEFAULT,$(PRIORITY_$@)),-K nx_priority) $(if $(UID_$@),-K nx_uid) $(if $(GID_$@),-K nx_gid) $(if $(MODE_$@),-K nx_mode)
 ifeq ($(CONFIG_MM_TASK_HEAP),y)
   $(PROGLIST): MODLDFLAGS += \
-    $(if $(HEAPSIZE_$@),$(MODDEFSYM)nx_heapsize=$(HEAPSIZE_$@),$(MODDEFSYM)nx_heapsize=$(CONFIG_MM_TASK_HEAP_DEFAULT_SIZE))
-  $(PROGLIST): NX_KEEP += -K nx_heapsize
+    $(if $(HEAPSIZE_$@),$(MODDEFSYM)nx_heapsize=$(HEAPSIZE_$@))
+  $(PROGLIST): NX_KEEP += $(if $(HEAPSIZE_$@),-K nx_heapsize)
 endif
 endif
 
