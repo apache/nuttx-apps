@@ -27,7 +27,7 @@
 config NETUTILS_LIBWEBSOCKETS
 	bool "libwebsockets library (current version)"
 	default n
-	depends on NET
+	depends on NET_TCPPROTO_OPTIONS
 	---help---
 		Enables the libwebsockets library.
 
