@@ -38,7 +38,7 @@
  * Pre-processor Definitions
  ****************************************************************************/
 
-#define MUTEX_PRIORITY (CONFIG_TESTING_OSTEST_PRIORITY - 1)
+#define MUTEX_PRIORITY (PRIORITY - 1)
 
 /****************************************************************************
  * Private Data

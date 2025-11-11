@@ -283,9 +283,6 @@ void mqueue_test(void)
   pthread_attr_t attr;
   struct sched_param sparam;
   FAR void *expected;
-  int prio_min;
-  int prio_max;
-  int prio_mid;
   int status;
   struct mq_attr mqattr;
   mqd_t mqfd;
@@ -345,11 +342,7 @@ void mqueue_test(void)
       ASSERT(false);
     }
 
-  prio_min = sched_get_priority_min(SCHED_FIFO);
-  prio_max = sched_get_priority_max(SCHED_FIFO);
-  prio_mid = (prio_min + prio_max) / 2;
-
-  sparam.sched_priority = prio_mid;
+  sparam.sched_priority = PRIORITY + 10;
   status = pthread_attr_setschedparam(&attr, &sparam);
   if (status != OK)
     {
@@ -392,7 +385,7 @@ void mqueue_test(void)
       ASSERT(false);
     }
 
-  sparam.sched_priority = (prio_min + prio_mid) / 2;
+  sparam.sched_priority = PRIORITY - 10;
   status = pthread_attr_setschedparam(&attr, &sparam);
   if (status != OK)
     {
