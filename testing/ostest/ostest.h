@@ -28,6 +28,11 @@
  ****************************************************************************/
 
 #include <nuttx/config.h>
+#include <nuttx/percpu.h>
+
+#ifndef PRIORITY
+#  define PRIORITY 100
+#endif
 #include <stdbool.h>
 #include <inttypes.h>
 #include <signal.h>
