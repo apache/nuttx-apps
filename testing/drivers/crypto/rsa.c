@@ -40,6 +40,8 @@
 #define PADDING_LEN               (MOD_1024_LEN - PLAIN_LEN)
 #define MOD_2048_LEN              256
 #define PRIME_2048_LEN            (MOD_2048_LEN / 2)
+#define MOD_512_LEN               64
+#define PRIME_512_LEN             (MOD_512_LEN / 2)
 #define SHA256_LEN                32
 #define DIGESTINFO_LEN            19
 #define EM_2048_TLEN              (DIGESTINFO_LEN + SHA256_LEN)
@@ -93,6 +95,42 @@ crypto_context_t;
 /****************************************************************************
  * Private Data
  ****************************************************************************/
+
+/* Example RSA-512 keypair, for a quick check */
+
+static const char g_rsa_n_512[] =
+"883E99178C6AE77BD396E6183A51DCDA"
+"E03BD5C3BBB8D6EE632350CAECC3E2E5"
+"93ECB808CFB25E087E8C7A675498F29D"
+"7D3BD30D2E46C99190276D40244EC58B";
+
+static const char g_rsa_e_512[] = "010001";
+
+static const char g_rsa_d_512[] =
+"03A9581A1B2F0DC4D1F8E8C0AE4C31A4"
+"8E09137229EBB8DC73F6B44782BF3EC3"
+"653A9F8203A5182C056C4CEE34116165"
+"846ECA0457812F55E5A7AE362047BED1";
+
+static const char g_rsa_p_512[] =
+"C010A09FD38DDD6FDC6B0EC03584319A"
+"7DEAD79E151E89153C4A87984F875CED";
+
+static const char g_rsa_q_512[] =
+"B599121C7EE6D24E31A9A0ABF89595C0"
+"88084B80A2DBD5A45394AA24AE51D557";
+
+static const char g_rsa_dp_512[] =
+"15CC4D4E96660D71BAA473E220B0C628"
+"708E0CB6A652F6DFF01DCD51DE04D0E9";
+
+static const char g_rsa_dq_512[] =
+"4046EEF7311FC85EAF0B6878966373FF"
+"12E744BA426AE782E3A6A2569B7111BF";
+
+static const char g_rsa_qp_512[] =
+"01495732FA39FFAECB82EBADF4DA1B1C"
+"A441E0D4588CB45CA1F7A3CEDDE7C987";
 
 /* Example RSA-1024 keypair, for test purposes */
 
@@ -225,6 +263,11 @@ static const char g_rsa_qp_2048[] =
 "5885A32D2FC4685507E7CA63CF0E7CE2"
 "ECB130EB3EC473E15504C53EFF5FB236"
 "8BF4FFE4D0E49AD75C915C2989AF2558";
+
+static const struct rsa_vector_s g_rsa_512 =
+{
+  g_rsa_n_512, g_rsa_e_512, g_rsa_d_512, MOD_512_LEN
+};
 
 static const struct rsa_vector_s g_rsa_1024 =
 {
@@ -510,6 +553,117 @@ static int cryptodev_rsa_calc(FAR crypto_context_t *ctx,
 
   cryptk.crk_param[3].crp_p = (caddr_t)output;
   cryptk.crk_param[3].crp_nbits = olen * 8;
+
+  if (ioctl(ctx->cryptodev_fd, CIOCKEY, &cryptk) == -1)
+    {
+      perror("rsa calculate failed");
+      return -1;
+    }
+
+  return cryptk.crk_status;
+}
+
+static int
+cryptodev_rsa_calc_crt(FAR crypto_context_t *ctx, FAR rsa_data_t *data,
+                       FAR const unsigned char *input, size_t ilen,
+                       FAR const unsigned char *output, size_t olen,
+                       bool decrypt)
+{
+  struct crypt_kop cryptk;
+
+  memset(&cryptk, 0, sizeof(struct crypt_kop));
+  cryptk.crk_padding = CRYPTO_RSA_PKCS1_PADDING;
+  cryptk.crk_hash = CRYPTO_RSA_SHA256;
+
+  cryptk.crk_param[0].crp_p = (caddr_t)input;
+  cryptk.crk_param[0].crp_nbits = ilen * 8;
+  if (decrypt)
+    {
+      cryptk.crk_iparams = 9;
+      cryptk.crk_oparams = 1;
+      cryptk.crk_param[1].crp_p = (caddr_t)data->n;
+      cryptk.crk_param[1].crp_nbits = data->nlen * 8;
+      cryptk.crk_param[2].crp_p = (caddr_t)data->e;
+      cryptk.crk_param[2].crp_nbits = data->elen * 8;
+      cryptk.crk_param[3].crp_p = (caddr_t)data->d;
+      cryptk.crk_param[3].crp_nbits = data->dlen * 8;
+      cryptk.crk_param[4].crp_p = (caddr_t)data->p;
+      cryptk.crk_param[4].crp_nbits = data->plen * 8;
+      cryptk.crk_param[5].crp_p = (caddr_t)data->q;
+      cryptk.crk_param[5].crp_nbits = data->qlen * 8;
+      cryptk.crk_param[6].crp_p = (caddr_t)data->dp;
+      cryptk.crk_param[6].crp_nbits = data->dplen * 8;
+      cryptk.crk_param[7].crp_p = (caddr_t)data->dq;
+      cryptk.crk_param[7].crp_nbits = data->dqlen * 8;
+      cryptk.crk_param[8].crp_p = (caddr_t)data->qp;
+      cryptk.crk_param[8].crp_nbits = data->qplen * 8;
+      cryptk.crk_param[9].crp_p = (caddr_t)output;
+      cryptk.crk_param[9].crp_nbits = olen * 8;
+      cryptk.crk_op = CRK_MOD_EXP_CRT;
+      cryptk.crk_keytype = CRYPTO_KEY_TYPE_PRIVATE;
+      cryptk.crk_optype = CRYPTO_OP_DECRYPT;
+    }
+  else
+    {
+      cryptk.crk_iparams = 3;
+      cryptk.crk_oparams = 1;
+      cryptk.crk_param[1].crp_p = (caddr_t)data->n;
+      cryptk.crk_param[1].crp_nbits = data->nlen * 8;
+      cryptk.crk_param[2].crp_p = (caddr_t)data->e;
+      cryptk.crk_param[2].crp_nbits = data->elen * 8;
+      cryptk.crk_param[3].crp_p = (caddr_t)output;
+      cryptk.crk_param[3].crp_nbits = olen * 8;
+      cryptk.crk_op = CRK_MOD_EXP;
+      cryptk.crk_keytype = CRYPTO_KEY_TYPE_PUBLIC;
+      cryptk.crk_optype = CRYPTO_OP_ENCRYPT;
+    }
+
+  if (ioctl(ctx->cryptodev_fd, CIOCKEY, &cryptk) == -1)
+    {
+      perror("rsa calculate failed");
+      return -1;
+    }
+
+  return cryptk.crk_status;
+}
+
+static int cryptodev_rsa_sign(
+            FAR crypto_context_t *ctx, FAR rsa_data_t *data,
+            FAR const unsigned char *sig, size_t sig_len,
+            FAR const unsigned char *hash, size_t hash_len,
+            FAR const unsigned char *padding, size_t pad_len)
+{
+  struct crypt_kop cryptk;
+
+  memset(&cryptk, 0, sizeof(struct crypt_kop));
+  cryptk.crk_op = CRK_RSA_PKCS15_SIGN;
+  cryptk.crk_padding = CRYPTO_RSA_PKCS1_PADDING;
+  cryptk.crk_hash = CRYPTO_RSA_SHA256;
+  cryptk.crk_iparams = 9;
+  cryptk.crk_oparams = 1;
+
+  cryptk.crk_param[0].crp_p = (caddr_t)hash;
+  cryptk.crk_param[0].crp_nbits = hash_len * 8;
+  cryptk.crk_param[1].crp_p = (caddr_t)data->n;
+  cryptk.crk_param[1].crp_nbits = data->nlen * 8;
+  cryptk.crk_param[2].crp_p = (caddr_t)data->e;
+  cryptk.crk_param[2].crp_nbits = data->elen * 8;
+  cryptk.crk_param[3].crp_p = (caddr_t)data->d;
+  cryptk.crk_param[3].crp_nbits = data->dlen * 8;
+  cryptk.crk_param[4].crp_p = (caddr_t)data->p;
+  cryptk.crk_param[4].crp_nbits = data->plen * 8;
+  cryptk.crk_param[5].crp_p = (caddr_t)data->q;
+  cryptk.crk_param[5].crp_nbits = data->qlen * 8;
+  cryptk.crk_param[6].crp_p = (caddr_t)data->dp;
+  cryptk.crk_param[6].crp_nbits = data->dplen * 8;
+  cryptk.crk_param[7].crp_p = (caddr_t)data->dq;
+  cryptk.crk_param[7].crp_nbits = data->dqlen * 8;
+  cryptk.crk_param[8].crp_p = (caddr_t)data->qp;
+  cryptk.crk_param[8].crp_nbits = data->qplen * 8;
+  cryptk.crk_param[9].crp_p = (caddr_t)sig;
+  cryptk.crk_param[9].crp_nbits = sig_len * 8;
+  cryptk.crk_keytype = CRYPTO_KEY_TYPE_PRIVATE;
+  cryptk.crk_optype = CRYPTO_OP_SIGN;
 
   if (ioctl(ctx->cryptodev_fd, CIOCKEY, &cryptk) == -1)
     {
@@ -905,6 +1059,201 @@ free:
   return ret;
 }
 
+/* Run the RSA cases on a small 512-bit key first, where a quick check
+ * matters more than strength: once through the CRT components of the
+ * key, once with the plain private exponent.
+ */
+
+static int rsa_test_512_crt(FAR crypto_context_t *ctx)
+{
+  rsa_data_t rsa_data;
+  unsigned char cipher[MOD_512_LEN];
+  unsigned char plain[SHA256_LEN];
+  unsigned char message[SHA256_LEN];
+  unsigned char hash[SHA256_LEN];
+  unsigned char sig[MOD_512_LEN];
+  int ret;
+
+  ret = rsa_data_init_crt(&rsa_data,
+                          g_rsa_e_512, strlen(g_rsa_e_512),
+                          g_rsa_d_512, MOD_512_LEN,
+                          g_rsa_n_512, MOD_512_LEN,
+                          g_rsa_p_512, PRIME_512_LEN,
+                          g_rsa_q_512, PRIME_512_LEN,
+                          g_rsa_dp_512, PRIME_512_LEN,
+                          g_rsa_dq_512, PRIME_512_LEN,
+                          g_rsa_qp_512, PRIME_512_LEN);
+  if (ret != 0)
+    {
+      return ret;
+    }
+
+  /* test 1: encrypt with public key and decrypt with private key */
+
+  memset(cipher, 0, sizeof(cipher));
+  memset(plain, 0, sizeof(plain));
+  memset(message, 0, sizeof(message));
+  hex_decode(message, g_sha256_abc, strlen(g_sha256_abc));
+
+  ret = cryptodev_rsa_calc_crt(ctx, &rsa_data, message, SHA256_LEN,
+                               cipher, MOD_512_LEN, FALSE);
+  if (ret != 0)
+    {
+      printf("rsa encrypt with public key failed\n");
+      goto free;
+    }
+
+  ret = cryptodev_rsa_calc_crt(ctx, &rsa_data, cipher, MOD_512_LEN,
+                               plain, SHA256_LEN, TRUE);
+  if (ret != 0)
+    {
+      printf("rsa decrypt with private key failed\n");
+      goto free;
+    }
+
+  ret = memcmp(message, plain, SHA256_LEN);
+  if (ret != 0)
+    {
+      printf("test_rsa_512_sha256_crt encrypt/decrypt failed\n");
+      goto free;
+    }
+
+  printf("test_rsa_512_sha256_crt encrypt/decrypt success\n");
+
+  /* test 2: rsa sign and verify */
+
+  memset(hash, 0, sizeof(hash));
+  mpi_from_string(hash, (FAR const unsigned char *)g_sha256_abc,
+                  strlen(g_sha256_abc));
+  memset(sig, 0, sizeof(sig));
+
+  ret = cryptodev_rsa_sign(ctx, &rsa_data, sig, sizeof(sig),
+                           hash, sizeof(hash), NULL, 0);
+  if (ret != 0)
+    {
+      printf("rsa sign failed\n");
+      goto free;
+    }
+
+  ret = cryptodev_rsa_verify(ctx, &rsa_data, sig, sizeof(sig),
+                             hash, sizeof(hash), NULL, 0);
+  if (ret != 0)
+    {
+      printf("rsa verify failed\n");
+      goto free;
+    }
+
+  /* a tampered signature must not verify */
+
+  sig[0] ^= 1;
+  ret = cryptodev_rsa_verify(ctx, &rsa_data, sig, sizeof(sig),
+                             hash, sizeof(hash), NULL, 0);
+  if (ret == 0)
+    {
+      printf("test_rsa_512_sha256_crt tampered signature verified\n");
+      ret = -1;
+      goto free;
+    }
+
+  printf("test_rsa_512_sha256_crt sign/verify success\n");
+  ret = 0;
+
+free:
+  rsa_data_free(&rsa_data);
+  return ret;
+}
+
+static int rsa_test_512_donly(FAR crypto_context_t *ctx)
+{
+  rsa_data_t rsa_data;
+  unsigned char cipher[MOD_512_LEN];
+  unsigned char plain[SHA256_LEN];
+  unsigned char message[SHA256_LEN];
+  unsigned char hash[SHA256_LEN];
+  unsigned char sig[MOD_512_LEN];
+  int ret;
+
+  ret = rsa_data_init(&rsa_data, &g_rsa_512);
+  if (ret != 0)
+    {
+      return ret;
+    }
+
+  /* test 1: encrypt with public key and decrypt with private key */
+
+  memset(cipher, 0, sizeof(cipher));
+  memset(plain, 0, sizeof(plain));
+  memset(message, 0, sizeof(message));
+  hex_decode(message, g_sha256_abc, strlen(g_sha256_abc));
+
+  ret = cryptodev_rsa_calc_crt(ctx, &rsa_data, message, SHA256_LEN,
+                               cipher, MOD_512_LEN, FALSE);
+  if (ret != 0)
+    {
+      printf("rsa encrypt with public key failed\n");
+      goto free;
+    }
+
+  ret = cryptodev_rsa_calc_crt(ctx, &rsa_data, cipher, MOD_512_LEN,
+                               plain, SHA256_LEN, TRUE);
+  if (ret != 0)
+    {
+      printf("rsa decrypt with private key failed\n");
+      goto free;
+    }
+
+  ret = memcmp(message, plain, SHA256_LEN);
+  if (ret != 0)
+    {
+      printf("test_rsa_512_sha256 encrypt/decrypt failed\n");
+      goto free;
+    }
+
+  printf("test_rsa_512_sha256 encrypt/decrypt success\n");
+
+  /* test 2: rsa sign and verify */
+
+  memset(hash, 0, sizeof(hash));
+  mpi_from_string(hash, (FAR const unsigned char *)g_sha256_abc,
+                  strlen(g_sha256_abc));
+  memset(sig, 0, sizeof(sig));
+
+  ret = cryptodev_rsa_sign(ctx, &rsa_data, sig, sizeof(sig),
+                           hash, sizeof(hash), NULL, 0);
+  if (ret != 0)
+    {
+      printf("rsa sign failed\n");
+      goto free;
+    }
+
+  ret = cryptodev_rsa_verify(ctx, &rsa_data, sig, sizeof(sig),
+                             hash, sizeof(hash), NULL, 0);
+  if (ret != 0)
+    {
+      printf("rsa verify failed\n");
+      goto free;
+    }
+
+  /* a tampered signature must not verify */
+
+  sig[0] ^= 1;
+  ret = cryptodev_rsa_verify(ctx, &rsa_data, sig, sizeof(sig),
+                             hash, sizeof(hash), NULL, 0);
+  if (ret == 0)
+    {
+      printf("test_rsa_512_sha256 tampered signature verified\n");
+      ret = -1;
+      goto free;
+    }
+
+  printf("test_rsa_512_sha256 sign/verify success\n");
+  ret = 0;
+
+free:
+  rsa_data_free(&rsa_data);
+  return ret;
+}
+
 static int rsa_test(void)
 {
   crypto_context_t ctx;
@@ -914,6 +1263,18 @@ static int rsa_test(void)
   if (ret != 0)
     {
       return ret;
+    }
+
+  ret = rsa_test_512_crt(&ctx);
+  if (ret != 0)
+    {
+      goto free;
+    }
+
+  ret = rsa_test_512_donly(&ctx);
+  if (ret != 0)
+    {
+      goto free;
     }
 
   ret = rsa_test_1024(&ctx);
@@ -929,6 +1290,10 @@ static int rsa_test(void)
     }
 
   ret = rsa_test_2048_pss(&ctx);
+  if (ret != 0)
+    {
+      goto free;
+    }
 
 free:
   cryptodev_free(&ctx);
