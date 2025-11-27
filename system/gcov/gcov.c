@@ -94,6 +94,9 @@ int main(int argc, FAR char *argv[])
   if (reset)
     {
       __gcov_reset();
+#ifdef CONFIG_LIB_SYSCALL
+      gcov(GCOV_OP_RESET);
+#endif
       printf("reset done\n");
       return 0;
     }
@@ -101,5 +104,8 @@ int main(int argc, FAR char *argv[])
   setenv("GCOV_PREFIX_STRIP", strip, 1);
   setenv("GCOV_PREFIX", path, 1);
   __gcov_dump();
+#ifdef CONFIG_LIB_SYSCALL
+  gcov(GCOV_OP_DUMP);
+#endif
   return 0;
 }
