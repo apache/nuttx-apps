@@ -1446,7 +1446,7 @@ static int ptp_periodic_send(FAR struct ptp_state_s *state)
       interval_s = (state->delayreq_interval > 0) ?
                     state->delayreq_interval : 1;
 
-      if (timespec_to_ms(&delta) >= interval_s * MSEC_PER_SEC)
+      if (timespec_to_ms(&delta) >= (int64_t)interval_s * MSEC_PER_SEC)
         {
           ptp_send_delay_req(state);
         }
@@ -1465,7 +1465,7 @@ static int ptp_periodic_send(FAR struct ptp_state_s *state)
       interval_s = (state->delayreq_interval > 0) ?
                     state->delayreq_interval : 1;
 
-      if (timespec_to_ms(&delta) >= interval_s * MSEC_PER_SEC)
+      if (timespec_to_ms(&delta) >= (int64_t)interval_s * MSEC_PER_SEC)
         {
           ptp_send_pdelay_req(state);
         }
@@ -1720,8 +1720,8 @@ static int ptp_update_local_clock(FAR struct ptp_state_s *state,
            * current phase error.
            */
 
-          adjustment_ns = state->drift_ppb * CONFIG_CLOCK_ADJTIME_PERIOD_MS
-                          / MSEC_PER_SEC;
+          adjustment_ns = (int64_t)state->drift_ppb *
+                          CONFIG_CLOCK_ADJTIME_PERIOD_MS / MSEC_PER_SEC;
           adjustment_ns += delta_ns;
         }
 
