@@ -307,6 +307,12 @@ static int keyid_op(FAR crypto_context_t *ctx, int op,
 
   switch (op)
     {
+      case CRK_GENERATE_SECP256R1_KEY:
+        cryptk.crk_iparams = 2;
+        cryptk.crk_oparams = 0;
+        cryptk.crk_param[1].crp_p = (caddr_t)buf;
+        cryptk.crk_param[1].crp_nbits = buflen * 8;
+        break;
       case CRK_ALLOCATE_KEY:
         cryptk.crk_iparams = 0;
         cryptk.crk_oparams = 1;
@@ -1651,6 +1657,143 @@ out:
   return ret;
 }
 
+static int
+test_keymgmt_ecc256_sign(FAR crypto_context_t *ctx, int prikeyid,
+                         FAR unsigned char *buf, size_t buflen,
+                         FAR unsigned char *r, size_t rlen,
+                         FAR unsigned char *s, size_t slen)
+{
+  struct crypt_kop cryptk;
+
+  memset(&cryptk, 0, sizeof(struct crypt_kop));
+  cryptk.crk_op = CRK_ECDSA_SECP256R1_SIGN;
+  cryptk.crk_iparams = 2;
+  cryptk.crk_oparams = 2;
+  cryptk.crk_param[0].crp_p = (caddr_t)&prikeyid;
+  cryptk.crk_param[0].crp_nbits = sizeof(prikeyid) * 8;
+  cryptk.crk_param[1].crp_p = (caddr_t)buf;
+  cryptk.crk_param[1].crp_nbits = buflen * 8;
+  cryptk.crk_param[2].crp_p = (caddr_t)r;
+  cryptk.crk_param[2].crp_nbits = rlen * 8;
+  cryptk.crk_param[3].crp_p = (caddr_t)s;
+  cryptk.crk_param[3].crp_nbits = slen * 8;
+  cryptk.crk_keytype = CRYPTO_KEY_TYPE_PRIVATE;
+  cryptk.crk_optype = CRYPTO_OP_SIGN;
+  cryptk.crk_flags |= SOP_F_KEYID;
+
+  if (ioctl(ctx->cryptodev_fd, CIOCKEY, &cryptk) == -1)
+    {
+      perror("ecc256 sign failed");
+      return -1;
+    }
+
+  return cryptk.crk_status;
+}
+
+static int
+test_keymgmt_ecc256_verify(FAR crypto_context_t *ctx, int pubkeyid,
+                          FAR unsigned char *buf, size_t buflen,
+                          FAR unsigned char *r, size_t rlen,
+                          FAR unsigned char *s, size_t slen)
+{
+  struct crypt_kop cryptk;
+
+  memset(&cryptk, 0, sizeof(struct crypt_kop));
+  cryptk.crk_op = CRK_ECDSA_SECP256R1_VERIFY;
+  cryptk.crk_iparams = 6;
+  cryptk.crk_oparams = 0;
+  cryptk.crk_param[0].crp_p = (caddr_t)&pubkeyid;
+  cryptk.crk_param[0].crp_nbits = sizeof(pubkeyid) * 8;
+  cryptk.crk_param[1].crp_p = (caddr_t)&pubkeyid;
+  cryptk.crk_param[1].crp_nbits = sizeof(pubkeyid) * 8;
+  cryptk.crk_param[2].crp_p = NULL;
+  cryptk.crk_param[2].crp_nbits = 0;
+  cryptk.crk_param[3].crp_p = (caddr_t)r;
+  cryptk.crk_param[3].crp_nbits = rlen * 8;
+  cryptk.crk_param[4].crp_p = (caddr_t)s;
+  cryptk.crk_param[4].crp_nbits = slen * 8;
+  cryptk.crk_param[5].crp_p = (caddr_t)buf;
+  cryptk.crk_param[5].crp_nbits = buflen * 8;
+  cryptk.crk_keytype = CRYPTO_KEY_TYPE_PUBLIC;
+  cryptk.crk_optype = CRYPTO_OP_VERIFY;
+  cryptk.crk_flags |= SOP_F_KEYID;
+
+  if (ioctl(ctx->cryptodev_fd, CIOCKEY, &cryptk) == -1)
+    {
+      perror("ecc256 verify failed");
+      return -1;
+    }
+
+  return cryptk.crk_status;
+}
+
+static int test_keymgmt_ecc256(FAR crypto_context_t *ctx)
+{
+  uint32_t pubkeyid = -1;
+  uint32_t prikeyid = -1;
+  int ret;
+  unsigned char r[32];
+  unsigned char s[32];
+
+  /* step 1: allocate keyid for d/(x,y) */
+
+  ret = keyid_op(ctx, CRK_ALLOCATE_KEY, &prikeyid, NULL, 0);
+  if (ret != 0)
+    {
+      goto out;
+    }
+
+  ret = keyid_op(ctx, CRK_ALLOCATE_KEY, &pubkeyid, NULL, 0);
+  if (ret != 0)
+    {
+      goto out;
+    }
+
+  /* step 2: generate ecc256 key */
+
+  ret = keyid_op(ctx, CRK_GENERATE_SECP256R1_KEY, &prikeyid,
+                 &pubkeyid, sizeof(pubkeyid));
+  if (ret != 0)
+    {
+      goto out;
+    }
+
+  /* step 3: test ecc256 sign/verify */
+
+  ret = test_keymgmt_ecc256_sign(ctx, prikeyid, g_message_sha256,
+                                 sizeof(g_message_sha256), r,
+                                 sizeof(r), s, sizeof(s));
+  if (ret != 0)
+    {
+      goto out;
+    }
+
+  ret = test_keymgmt_ecc256_verify(ctx, pubkeyid, g_message_sha256,
+                                  sizeof(g_message_sha256), r,
+                                  sizeof(r), s, sizeof(s));
+  if (ret != 0)
+    {
+      goto out;
+    }
+
+  /* step 4: remove key */
+
+  ret = keyid_op(ctx, CRK_DELETE_KEY, &prikeyid, NULL, 0);
+  if (ret != 0)
+    {
+      goto out;
+    }
+
+  ret = keyid_op(ctx, CRK_DELETE_KEY, &pubkeyid, NULL, 0);
+  if (ret != 0)
+    {
+      goto out;
+    }
+
+out:
+  return ret;
+}
+
 /****************************************************************************
  * Public Functions
  ****************************************************************************/
@@ -1705,6 +1848,12 @@ int main(int argc, FAR char *argv[])
     }
 
   ret = test_keymgmt_rsa_2048_sha256(&ctx);
+  if (ret != 0)
+    {
+      goto out;
+    }
+
+  ret = test_keymgmt_ecc256(&ctx);
 
 out:
   crypto_free(&ctx);

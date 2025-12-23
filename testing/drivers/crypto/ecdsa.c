@@ -169,6 +169,8 @@ static int ecdsa_sign(int op, FAR struct pollfd *fds,
   cryptk.crk_param[2].crp_nbits = data->rlen * 8;
   cryptk.crk_param[3].crp_p = (caddr_t)data->s;
   cryptk.crk_param[3].crp_nbits = data->slen * 8;
+  cryptk.crk_keytype = CRYPTO_KEY_TYPE_PRIVATE;
+  cryptk.crk_optype = CRYPTO_OP_SIGN;
   if (fds != NULL)
     {
       cryptk.crk_flags |= CRYPTO_F_CBIMM;
@@ -232,6 +234,8 @@ static int ecdsa_verify(int op, FAR struct pollfd *fds,
   cryptk.crk_param[4].crp_nbits = data->slen * 8;
   cryptk.crk_param[5].crp_p = (caddr_t)buf;
   cryptk.crk_param[5].crp_nbits = buflen * 8;
+  cryptk.crk_keytype = CRYPTO_KEY_TYPE_PUBLIC;
+  cryptk.crk_optype = CRYPTO_OP_VERIFY;
   if (fds != NULL)
     {
       cryptk.crk_flags |= CRYPTO_F_CBIMM;
@@ -290,6 +294,7 @@ static int ecdsa_genkey(int op, FAR struct pollfd *fds,
   cryptk.crk_param[2].crp_nbits = data->ylen * 8;
   cryptk.crk_param[3].crp_p = (caddr_t)data->z;
   cryptk.crk_param[3].crp_nbits = data->zlen * 8;
+  cryptk.crk_optype = CRYPTO_OP_GENKEY;
   if (fds != NULL)
     {
       cryptk.crk_flags |= CRYPTO_F_CBIMM;
