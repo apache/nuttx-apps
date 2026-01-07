@@ -54,7 +54,7 @@ extern "C"
  *
  ****************************************************************************/
 
-int trace_dump(FAR const char *filename, FAR FILE *out, bool binary);
+int trace_dump(int fd, FAR FILE *out, bool binary);
 
 /****************************************************************************
  * Name: trace_dump_clear
@@ -64,7 +64,7 @@ int trace_dump(FAR const char *filename, FAR FILE *out, bool binary);
  *
  ****************************************************************************/
 
-void trace_dump_clear(void);
+void trace_dump_clear(int fd);
 
 /****************************************************************************
  * Name: trace_dump_get_overwrite
@@ -74,7 +74,7 @@ void trace_dump_clear(void);
  *
  ****************************************************************************/
 
-bool trace_dump_get_overwrite(void);
+bool trace_dump_get_overwrite(int fd);
 
 /****************************************************************************
  * Name: trace_dump_set_overwrite
@@ -84,14 +84,14 @@ bool trace_dump_get_overwrite(void);
  *
  ****************************************************************************/
 
-void trace_dump_set_overwrite(bool mode);
+void trace_dump_set_overwrite(int fd, bool mode);
 
 #else /* CONFIG_DRIVERS_NOTERAM */
 
-#define trace_dump(type,out)
-#define trace_dump_clear()
-#define trace_dump_get_overwrite()      0
-#define trace_dump_set_overwrite(mode)  (void)(mode)
+#define trace_dump(fd, out, type)
+#define trace_dump_clear(fd)
+#define trace_dump_get_overwrite(fd)       0
+#define trace_dump_set_overwrite(fd, mode) (void)(mode)
 
 #endif /* CONFIG_DRIVERS_NOTERAM */
 
