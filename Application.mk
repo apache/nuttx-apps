@@ -202,18 +202,21 @@ all:: $(PREFIX).built
 define ELFASSEMBLE
 	$(ECHO_BEGIN)"AS: $1 "
 	$(Q) $(MODULECC) -c $(MODAELFFLAGS) $($(strip $1)_AELFFLAGS) $1 -o $2
+	$(if $(CONFIG_LIB_SYSCALL_WRAPPER),$(call WRAPSYMBOL,$2)) --cflags="$(MODAELFFLAGS) $($(strip $1)_AELFFLAGS)"
 	$(ECHO_END)
 endef
 
 define ELFCOMPILE
 	$(ECHO_BEGIN)"CC: $1 "
 	$(Q) $(MODULECC) -c $(MODCFLAGS) $($(strip $1)_CELFFLAGS) $1 -o $2
+	$(if $(CONFIG_LIB_SYSCALL_WRAPPER),$(call WRAPSYMBOL,$2)) --cflags="$(MODCFLAGS) $($(strip $1)_CELFFLAGS)"
 	$(ECHO_END)
 endef
 
 define ELFCOMPILEXX
 	$(ECHO_BEGIN)"CXX: $1 "
 	$(Q) $(CXX) -c $(MODCXXFLAGS) $($(strip $1)_CXXELFFLAGS) $1 -o $2
+	$(if $(CONFIG_LIB_SYSCALL_WRAPPER),$(call WRAPSYMBOL,$2)) --cflags="$(MODCXXFLAGS) $($(strip $1)_CXXELFFLAGS)"
 	$(ECHO_END)
 endef
 
