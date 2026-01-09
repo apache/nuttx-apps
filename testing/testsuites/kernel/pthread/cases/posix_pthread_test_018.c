@@ -86,6 +86,9 @@ void test_nuttx_pthread_test18(FAR void **state)
   syslog(LOG_INFO, "g_testpthreadcount: %d \n", g_testpthreadcount);
   assert_int_equal(g_testpthreadcount, 1);
 
+  ret = pthread_getschedparam(newth, &policy, &param);
+  assert_int_equal(ret, 0);
+
   ret = pthread_setschedparam(newth, -1, &param);
   syslog(LOG_INFO, "ret: %d \n", ret);
   assert_int_equal(ret, EINVAL);
