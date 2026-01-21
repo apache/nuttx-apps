@@ -260,6 +260,27 @@ ifneq ($(CONFIG_HOST_MACOS)$(CONFIG_ARCH_TOOLCHAIN_CLANG),)
 CFLAGS += -Wno-integer-overflow -Wno-absolute-value
 endif
 
+# Locate the file you want to replace,
+# starting from the ltp/ directory level,
+# and then add _CFLAGS suffix,
+# += customize the option.
+$(TESTDIR)/conformance/interfaces/clock_nanosleep/1-1.c_CFLAGS += -DCLOCK_REALTIME=CLOCK_MONOTONIC
+$(TESTDIR)/conformance/interfaces/clock_nanosleep/1-3.c_CFLAGS += -DCLOCK_REALTIME=CLOCK_MONOTONIC
+$(TESTDIR)/conformance/interfaces/clock_nanosleep/1-4.c_CFLAGS += -DCLOCK_REALTIME=CLOCK_MONOTONIC
+$(TESTDIR)/conformance/interfaces/clock_nanosleep/1-5.c_CFLAGS += -DCLOCK_REALTIME=CLOCK_MONOTONIC
+$(TESTDIR)/conformance/interfaces/clock_nanosleep/2-1.c_CFLAGS += -DCLOCK_REALTIME=CLOCK_MONOTONIC
+$(TESTDIR)/conformance/interfaces/clock_nanosleep/2-2.c_CFLAGS += -DCLOCK_REALTIME=CLOCK_MONOTONIC
+$(TESTDIR)/conformance/interfaces/clock_nanosleep/2-3.c_CFLAGS += -DCLOCK_REALTIME=CLOCK_MONOTONIC
+$(TESTDIR)/conformance/interfaces/clock_nanosleep/3-1.c_CFLAGS += -DCLOCK_REALTIME=CLOCK_MONOTONIC
+$(TESTDIR)/conformance/interfaces/clock_nanosleep/9-1.c_CFLAGS += -DCLOCK_REALTIME=CLOCK_MONOTONIC
+$(TESTDIR)/conformance/interfaces/nanosleep/1-1.c_CFLAGS       += -DCLOCK_REALTIME=CLOCK_MONOTONIC
+$(TESTDIR)/conformance/interfaces/nanosleep/1-2.c_CFLAGS       += -DCLOCK_REALTIME=CLOCK_MONOTONIC
+$(TESTDIR)/conformance/interfaces/nanosleep/1-3.c_CFLAGS       += -DCLOCK_REALTIME=CLOCK_MONOTONIC
+$(TESTDIR)/conformance/interfaces/nanosleep/10000-1.c_CFLAGS   += -DCLOCK_REALTIME=CLOCK_MONOTONIC
+$(TESTDIR)/conformance/interfaces/nanosleep/2-1.c_CFLAGS       += -DCLOCK_REALTIME=CLOCK_MONOTONIC
+$(TESTDIR)/conformance/interfaces/nanosleep/3-2.c_CFLAGS       += -DCLOCK_REALTIME=CLOCK_MONOTONIC
+$(TESTDIR)/conformance/interfaces/nanosleep/7-2.c_CFLAGS       += -DCLOCK_REALTIME=CLOCK_MONOTONIC
+
 ltp-$(LTPS_VERSION).zip:
 	$(call DOWNLOAD,$(LTP_DOWNLOAD_URL),$(LTPS_VERSION).zip, ltp.zip)
 
