@@ -222,6 +222,10 @@ int nsh_session(FAR struct console_stdio_s *pstate,
       nsh_usbtrace();
 #endif
 
+      /* Update prompt before first nsh_prompt */
+
+      nsh_update_prompt();
+
       /* Get the next line of input. readline() returns EOF
        * on end-of-file or any read failure.
        */
@@ -275,7 +279,6 @@ int nsh_session(FAR struct console_stdio_s *pstate,
       /* Parse process the command */
 
       nsh_parse(vtbl, pstate->cn_line);
-      nsh_update_prompt();
     }
 
   return ret;
