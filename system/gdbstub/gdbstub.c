@@ -158,6 +158,11 @@ static void usage(FAR const char *progname)
 
 int main(int argc, FAR char *argv[])
 {
+  struct gdb_state_init_s init =
+    {
+      0
+    };
+
 #ifdef CONFIG_NET
   FAR char *port = NULL;
   int sock = 0;
@@ -241,16 +246,22 @@ reconnect:
       usage(argv[0]);
     }
 
+  init.recv    = gdb_recv;
+  init.monitor = gdb_monitor;
+  init.priv    = &fd;
+
 #ifdef CONFIG_NET
   if (port)
     {
-      state = gdb_state_init(gdb_send, gdb_recv, gdb_monitor, &fd);
+      init.send = gdb_send;
     }
   else
 #endif
     {
-      state = gdb_state_init(gdb_write, gdb_recv, gdb_monitor, &fd);
+      init.send = gdb_write;
     }
+
+  state = gdb_state_init(&init);
 
   if (state == NULL)
     {
