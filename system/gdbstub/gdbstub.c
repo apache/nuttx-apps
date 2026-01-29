@@ -145,6 +145,9 @@ static void usage(FAR const char *progname)
   fprintf(stderr, "Net Options:\n");
   fprintf(stderr, "   -p [Port]  etc:1234\n");
   fprintf(stderr, "   -u Use UDP (default TCP when -p is used)\n");
+  fprintf(stderr, "Common Options:\n");
+  fprintf(stderr, "   -s [size]  packet buffer size (default: %d)\n",
+                  CONFIG_LIBC_GDBSTUB_PKTSIZE);
   fprintf(stderr, "   -h: show help message and exit\n");
   fprintf(stderr, "Choose one of the two modes of tty and net\n");
 
@@ -173,9 +176,9 @@ int main(int argc, FAR char *argv[])
   int fd = -1;
 
 #ifdef CONFIG_NET
-  while ((ret = getopt_long(argc, argv, "d:p:uh", NULL, NULL)) != ERROR)
+  while ((ret = getopt_long(argc, argv, "d:p:s:uh", NULL, NULL)) != ERROR)
 #else
-  while ((ret = getopt_long(argc, argv, "d:h", NULL, NULL)) != ERROR)
+  while ((ret = getopt_long(argc, argv, "d:s:h", NULL, NULL)) != ERROR)
 #endif
     {
       switch (ret)
@@ -192,6 +195,10 @@ int main(int argc, FAR char *argv[])
             packet = true;
             break;
 #endif
+          case 's':
+            init.pkt_size = strtoul(optarg, NULL, 0);
+            break;
+
           case 'h':
           case '?':
           default:
