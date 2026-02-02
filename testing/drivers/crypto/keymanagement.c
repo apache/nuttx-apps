@@ -1361,6 +1361,91 @@ static int test_keymgmt_rsa_verify(FAR crypto_context_t *ctx,
   return cryptk.crk_status;
 }
 
+static int
+test_keymgmt_rsa_pss_sign(FAR crypto_context_t *ctx,
+                          int nkeyid, int ekeyid, int dkeyid, int pkeyid,
+                          int qkeyid, int dpkeyid, int dqkeyid, int qpkeyid,
+                          FAR unsigned char *hash, size_t hashlen,
+                          FAR unsigned char *sig, size_t siglen)
+{
+  struct crypt_kop cryptk;
+
+  memset(&cryptk, 0, sizeof(struct crypt_kop));
+  cryptk.crk_op = CRK_RSA_PSS_SIGN;
+  cryptk.crk_padding = CRYPTO_RSA_OAEP_PADDING;
+  cryptk.crk_hash = CRYPTO_RSA_SHA256;
+  cryptk.crk_iparams = 9;
+  cryptk.crk_oparams = 1;
+
+  cryptk.crk_param[0].crp_p = (caddr_t)hash;
+  cryptk.crk_param[0].crp_nbits = hashlen * 8;
+  cryptk.crk_param[1].crp_p = (caddr_t)&nkeyid;
+  cryptk.crk_param[1].crp_nbits = sizeof(nkeyid) * 8;
+  cryptk.crk_param[2].crp_p = (caddr_t)&ekeyid;
+  cryptk.crk_param[2].crp_nbits = sizeof(ekeyid) * 8;
+  cryptk.crk_param[3].crp_p = (caddr_t)&dkeyid;
+  cryptk.crk_param[3].crp_nbits = sizeof(dkeyid) * 8;
+  cryptk.crk_param[4].crp_p = (caddr_t)&pkeyid;
+  cryptk.crk_param[4].crp_nbits = sizeof(pkeyid) * 8;
+  cryptk.crk_param[5].crp_p = (caddr_t)&qkeyid;
+  cryptk.crk_param[5].crp_nbits = sizeof(qkeyid) * 8;
+  cryptk.crk_param[6].crp_p = (caddr_t)&dpkeyid;
+  cryptk.crk_param[6].crp_nbits = sizeof(dpkeyid) * 8;
+  cryptk.crk_param[7].crp_p = (caddr_t)&dqkeyid;
+  cryptk.crk_param[7].crp_nbits = sizeof(dqkeyid) * 8;
+  cryptk.crk_param[8].crp_p = (caddr_t)&qpkeyid;
+  cryptk.crk_param[8].crp_nbits = sizeof(qpkeyid) * 8;
+  cryptk.crk_param[9].crp_p = (caddr_t)sig;
+  cryptk.crk_param[9].crp_nbits = siglen * 8;
+  cryptk.crk_keytype = CRYPTO_KEY_TYPE_PRIVATE;
+  cryptk.crk_optype = CRYPTO_OP_SIGN;
+  cryptk.crk_flags |= SOP_F_KEYID;
+
+  if (ioctl(ctx->cryptodev_fd, CIOCKEY, &cryptk) == -1)
+    {
+      perror("rsa pss sign failed");
+      return -1;
+    }
+
+  return cryptk.crk_status;
+}
+
+static int
+test_keymgmt_rsa_pss_verify(FAR crypto_context_t *ctx,
+                            int nkeyid, int ekeyid,
+                            FAR unsigned char *hash, size_t hashlen,
+                            FAR unsigned char *sig, size_t siglen)
+{
+  struct crypt_kop cryptk;
+
+  memset(&cryptk, 0, sizeof(struct crypt_kop));
+  cryptk.crk_op = CRK_RSA_PSS_VERIFY;
+  cryptk.crk_padding = CRYPTO_RSA_OAEP_PADDING;
+  cryptk.crk_hash = CRYPTO_RSA_SHA256;
+  cryptk.crk_iparams = 4;
+  cryptk.crk_oparams = 0;
+
+  cryptk.crk_param[0].crp_p = (caddr_t)sig;
+  cryptk.crk_param[0].crp_nbits = siglen * 8;
+  cryptk.crk_param[1].crp_p = (caddr_t)&nkeyid;
+  cryptk.crk_param[1].crp_nbits = sizeof(nkeyid) * 8;
+  cryptk.crk_param[2].crp_p = (caddr_t)&ekeyid;
+  cryptk.crk_param[2].crp_nbits = sizeof(ekeyid) * 8;
+  cryptk.crk_param[3].crp_p = (caddr_t)hash;
+  cryptk.crk_param[3].crp_nbits = hashlen * 8;
+  cryptk.crk_keytype = CRYPTO_KEY_TYPE_PUBLIC;
+  cryptk.crk_optype = CRYPTO_OP_VERIFY;
+  cryptk.crk_flags |= SOP_F_KEYID;
+
+  if (ioctl(ctx->cryptodev_fd, CIOCKEY, &cryptk) == -1)
+    {
+      perror("rsa pss verify failed");
+      return -1;
+    }
+
+  return cryptk.crk_status;
+}
+
 static int test_keymgmt_rsa_2048_sha256(FAR crypto_context_t *ctx)
 {
   unsigned char n[256];
@@ -1657,6 +1742,270 @@ out:
   return ret;
 }
 
+static int test_keymgmt_rsa_pss_2048_sha256(FAR crypto_context_t *ctx)
+{
+  unsigned char n[256];
+  unsigned char e[4];
+  unsigned char d[256];
+  unsigned char p[128];
+  unsigned char q[128];
+  unsigned char dp[128];
+  unsigned char dq[128];
+  unsigned char qp[128];
+  unsigned char sign[256];
+  uint32_t nkeyid = -1;
+  uint32_t ekeyid = -1;
+  uint32_t dkeyid = -1;
+  uint32_t pkeyid = -1;
+  uint32_t qkeyid = -1;
+  uint32_t dpkeyid = -1;
+  uint32_t dqkeyid = -1;
+  uint32_t qpkeyid = -1;
+  int ret;
+
+  memset(n, 0, sizeof(n));
+  memset(e, 0, sizeof(e));
+  memset(d, 0, sizeof(d));
+  memset(p, 0, sizeof(p));
+  memset(q, 0, sizeof(q));
+  memset(dp, 0, sizeof(dp));
+  memset(dq, 0, sizeof(dq));
+  memset(qp, 0, sizeof(qp));
+  memset(sign, 0, sizeof(sign));
+  mpi_from_string(n, g_rsa_n_2048);
+  mpi_from_string(e, g_rsa_e_2048);
+  mpi_from_string(d, g_rsa_d_2048);
+  mpi_from_string(p, g_rsa_p_2048);
+  mpi_from_string(q, g_rsa_q_2048);
+  mpi_from_string(dp, g_rsa_dp_2048);
+  mpi_from_string(dq, g_rsa_dq_2048);
+  mpi_from_string(qp, g_rsa_qp_2048);
+
+  /* step 1: allocate keyid for n/e/d/p/q/dp/dq/qp */
+
+  ret = keyid_op(ctx, CRK_ALLOCATE_KEY, &nkeyid, NULL, 0);
+  if (ret != 0)
+    {
+      goto out;
+    }
+
+  ret = keyid_op(ctx, CRK_ALLOCATE_KEY, &ekeyid, NULL, 0);
+  if (ret != 0)
+    {
+      goto out;
+    }
+
+  ret = keyid_op(ctx, CRK_ALLOCATE_KEY, &dkeyid, NULL, 0);
+  if (ret != 0)
+    {
+      goto out;
+    }
+
+  ret = keyid_op(ctx, CRK_ALLOCATE_KEY, &pkeyid, NULL, 0);
+  if (ret != 0)
+    {
+      goto out;
+    }
+
+  ret = keyid_op(ctx, CRK_ALLOCATE_KEY, &qkeyid, NULL, 0);
+  if (ret != 0)
+    {
+      goto out;
+    }
+
+  ret = keyid_op(ctx, CRK_ALLOCATE_KEY, &dpkeyid, NULL, 0);
+  if (ret != 0)
+    {
+      goto out;
+    }
+
+  ret = keyid_op(ctx, CRK_ALLOCATE_KEY, &dqkeyid, NULL, 0);
+  if (ret != 0)
+    {
+      goto out;
+    }
+
+  ret = keyid_op(ctx, CRK_ALLOCATE_KEY, &qpkeyid, NULL, 0);
+  if (ret != 0)
+    {
+      goto out;
+    }
+
+  /* step 2: import key */
+
+  ret = keyid_op(ctx, CRK_IMPORT_KEY, &nkeyid, n, sizeof(n));
+  if (ret != 0)
+    {
+      goto out;
+    }
+
+  ret = keyid_op(ctx, CRK_SAVE_KEY, &nkeyid, NULL, 0);
+  if (ret != 0)
+    {
+      goto out;
+    }
+
+  ret = keyid_op(ctx, CRK_IMPORT_KEY, &ekeyid, e, sizeof(e));
+  if (ret != 0)
+    {
+      goto out;
+    }
+
+  ret = keyid_op(ctx, CRK_SAVE_KEY, &ekeyid, NULL, 0);
+  if (ret != 0)
+    {
+      goto out;
+    }
+
+  ret = keyid_op(ctx, CRK_IMPORT_KEY, &dkeyid, d, sizeof(d));
+  if (ret != 0)
+    {
+      goto out;
+    }
+
+  ret = keyid_op(ctx, CRK_SAVE_KEY, &dkeyid, NULL, 0);
+  if (ret != 0)
+    {
+      goto out;
+    }
+
+  ret = keyid_op(ctx, CRK_IMPORT_KEY, &pkeyid, p, sizeof(p));
+  if (ret != 0)
+    {
+      goto out;
+    }
+
+  ret = keyid_op(ctx, CRK_SAVE_KEY, &pkeyid, NULL, 0);
+  if (ret != 0)
+    {
+      goto out;
+    }
+
+  ret = keyid_op(ctx, CRK_IMPORT_KEY, &qkeyid, q, sizeof(q));
+  if (ret != 0)
+    {
+      goto out;
+    }
+
+  ret = keyid_op(ctx, CRK_SAVE_KEY, &qkeyid, NULL, 0);
+  if (ret != 0)
+    {
+      goto out;
+    }
+
+  ret = keyid_op(ctx, CRK_IMPORT_KEY, &dpkeyid, dp, sizeof(dp));
+  if (ret != 0)
+    {
+      goto out;
+    }
+
+  ret = keyid_op(ctx, CRK_SAVE_KEY, &dpkeyid, NULL, 0);
+  if (ret != 0)
+    {
+      goto out;
+    }
+
+  ret = keyid_op(ctx, CRK_IMPORT_KEY, &dqkeyid, dq, sizeof(dq));
+  if (ret != 0)
+    {
+      goto out;
+    }
+
+  ret = keyid_op(ctx, CRK_SAVE_KEY, &dqkeyid, NULL, 0);
+  if (ret != 0)
+    {
+      goto out;
+    }
+
+  ret = keyid_op(ctx, CRK_IMPORT_KEY, &qpkeyid, qp, sizeof(qp));
+  if (ret != 0)
+    {
+      goto out;
+    }
+
+  ret = keyid_op(ctx, CRK_SAVE_KEY, &qpkeyid, NULL, 0);
+  if (ret != 0)
+    {
+      goto out;
+    }
+
+  /* step 3: test RSA-PSS sign/verify */
+
+  ret = test_keymgmt_rsa_pss_sign(ctx, nkeyid, ekeyid, dkeyid,
+                                 pkeyid, qkeyid, dpkeyid, dqkeyid,
+                                 qpkeyid, g_message_sha256,
+                                 sizeof(g_message_sha256), sign,
+                                 sizeof(sign));
+  if (ret != 0)
+    {
+      goto out;
+    }
+
+  ret = test_keymgmt_rsa_pss_verify(ctx, nkeyid, ekeyid,
+                                    g_message_sha256,
+                                    sizeof(g_message_sha256), sign,
+                                    sizeof(sign));
+  if (ret != 0)
+    {
+      goto out;
+    }
+
+  printf("keymgmt_rsa_pss_2048_sha256 sign/verify success\n");
+
+  /* step 4: remove key */
+
+  ret = keyid_op(ctx, CRK_DELETE_KEY, &nkeyid, NULL, 0);
+  if (ret != 0)
+    {
+      goto out;
+    }
+
+  ret = keyid_op(ctx, CRK_DELETE_KEY, &ekeyid, NULL, 0);
+  if (ret != 0)
+    {
+      goto out;
+    }
+
+  ret = keyid_op(ctx, CRK_DELETE_KEY, &dkeyid, NULL, 0);
+  if (ret != 0)
+    {
+      goto out;
+    }
+
+  ret = keyid_op(ctx, CRK_DELETE_KEY, &pkeyid, NULL, 0);
+  if (ret != 0)
+    {
+      goto out;
+    }
+
+  ret = keyid_op(ctx, CRK_DELETE_KEY, &qkeyid, NULL, 0);
+  if (ret != 0)
+    {
+      goto out;
+    }
+
+  ret = keyid_op(ctx, CRK_DELETE_KEY, &dpkeyid, NULL, 0);
+  if (ret != 0)
+    {
+      goto out;
+    }
+
+  ret = keyid_op(ctx, CRK_DELETE_KEY, &dqkeyid, NULL, 0);
+  if (ret != 0)
+    {
+      goto out;
+    }
+
+  ret = keyid_op(ctx, CRK_DELETE_KEY, &qpkeyid, NULL, 0);
+  if (ret != 0)
+    {
+      goto out;
+    }
+
+out:
+  return ret;
+}
+
 static int
 test_keymgmt_ecc256_sign(FAR crypto_context_t *ctx, int prikeyid,
                          FAR unsigned char *buf, size_t buflen,
@@ -1848,6 +2197,12 @@ int main(int argc, FAR char *argv[])
     }
 
   ret = test_keymgmt_rsa_2048_sha256(&ctx);
+  if (ret != 0)
+    {
+      goto out;
+    }
+
+  ret = test_keymgmt_rsa_pss_2048_sha256(&ctx);
   if (ret != 0)
     {
       goto out;
