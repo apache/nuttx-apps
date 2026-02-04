@@ -245,6 +245,10 @@ endef
 define ELFLD
 	$(ECHO_BEGIN)"LD: $2 "
 	$(Q) $(MODULELD) $(MODLDFLAGS) $(LDMAP) $(EXTRA_LIBPATHS) $(LDLIBPATH) $(ARCHCRT0OBJ) $1 $(LDSTARTGROUP) $(LDLIBS) $(LDENDGROUP) -o $2
+	$(Q) if [ "$(CONFIG_ELF_FIXUP)" = "y" ]; then \
+		mkdir -p $(APPDIR)$(DELIM)link_cmd && \
+		echo "$(notdir $(basename $2))|$(CWD)|$(MODULELD) $(MODLDFLAGS) $(LDMAP) $(EXTRA_LIBPATHS) $(LDLIBPATH) $(ARCHCRT0OBJ) $1 $(LDSTARTGROUP) $(LDLIBS) $(LDENDGROUP) -o $2" > $(APPDIR)$(DELIM)link_cmd$(DELIM)$(notdir $(basename $2)).cmd; \
+	fi
 	$(ECHO_END)
 endef
 
