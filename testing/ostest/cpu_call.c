@@ -1,5 +1,5 @@
 /****************************************************************************
- * apps/testing/ostest/smp_call.c
+ * apps/testing/ostest/cpu_call.c
  *
  * SPDX-License-Identifier: Apache-2.0
  *
@@ -37,14 +37,14 @@
  * Private Data
  ****************************************************************************/
 
-static struct smp_call_data_s g_call_data;
+static struct cpu_call_data_s g_call_data;
 static cpu_set_t g_cpuset;
 
 /****************************************************************************
  * Private Functions
  ****************************************************************************/
 
-static int smp_call_func(void *arg)
+static int cpu_call_func(void *arg)
 {
   FAR sem_t *psem = arg;
 
@@ -54,17 +54,17 @@ static int smp_call_func(void *arg)
 
 static void wdg_wdentry(wdparm_t arg)
 {
-  nxsched_smp_call_init(&g_call_data, smp_call_func, (FAR void *)arg);
-  nxsched_smp_call_async(g_cpuset, &g_call_data);
+  nxsched_cpu_call_init(&g_call_data, cpu_call_func, (FAR void *)arg);
+  nxsched_cpu_call_async(g_cpuset, &g_call_data);
 }
 
 /****************************************************************************
  * Public Functions
  ****************************************************************************/
 
-void smp_call_test(void)
+void cpu_call_test(void)
 {
-  struct smp_call_data_s call_data;
+  struct cpu_call_data_s call_data;
   sem_t sem;
   int cpucnt;
   int cpu;
@@ -75,56 +75,56 @@ void smp_call_test(void)
       0
     };
 
-  printf("smp_call_test: Test start\n");
+  printf("cpu_call_test: Test start\n");
 
   sem_init(&sem, 0, 0);
-  nxsched_smp_call_init(&call_data, smp_call_func, &sem);
+  nxsched_cpu_call_init(&call_data, cpu_call_func, &sem);
 
   for (cpu = 0; cpu < CPU_SETSIZE; cpu++)
     {
-      printf("smp_call_test: Call cpu %d, nowait\n", cpu);
+      printf("cpu_call_test: Call cpu %d, nowait\n", cpu);
 
-      nxsched_smp_call_single_async(cpu, &call_data);
+      nxsched_cpu_call_single_async(cpu, &call_data);
 
       status = sem_wait(&sem);
       if (status != 0)
         {
-          printf("smp_call_test: Check smp call error\n");
+          printf("cpu_call_test: Check cpu call error\n");
           ASSERT(false);
         }
 
-      printf("smp_call_test: Call cpu %d, wait\n", cpu);
+      printf("cpu_call_test: Call cpu %d, wait\n", cpu);
 
-      nxsched_smp_call_single(cpu, smp_call_func, &sem);
+      nxsched_cpu_call_single(cpu, cpu_call_func, &sem);
 
       sem_getvalue(&sem, &value);
       if (value != 1)
         {
-          printf("smp_call_test: Check smp call wait error\n");
+          printf("cpu_call_test: Check cpu call wait error\n");
           ASSERT(false);
         }
 
       nxsem_reset(&sem, 0);
     }
 
-  printf("smp_call_test: Call multi cpu, nowait\n");
+  printf("cpu_call_test: Call multi cpu, nowait\n");
 
   sched_getaffinity(0, sizeof(cpu_set_t), &g_cpuset);
   cpucnt = CPU_COUNT(&g_cpuset);
 
-  nxsched_smp_call_async(g_cpuset, &call_data);
+  nxsched_cpu_call_async(g_cpuset, &call_data);
 
   for (cpu = 0; cpu < cpucnt; cpu++)
     {
       status = sem_wait(&sem);
       if (status != 0)
         {
-          printf("smp_call_test: Check smp call error\n");
+          printf("cpu_call_test: Check cpu call error\n");
           ASSERT(false);
         }
     }
 
-  printf("smp_call_test: Call in interrupt, wait\n");
+  printf("cpu_call_test: Call in interrupt, wait\n");
 
   memset(&wdog, 0, sizeof(wdog));
   wd_start(&wdog, 0, wdg_wdentry, (wdparm_t)&sem);
@@ -133,24 +133,24 @@ void smp_call_test(void)
       status = sem_wait(&sem);
       if (status != 0)
         {
-          printf("smp_call_test: smp call in interrupt error\n");
+          printf("cpu_call_test: cpu call in interrupt error\n");
           ASSERT(false);
         }
     }
 
-  printf("smp_call_test: Call multi cpu, wait\n");
+  printf("cpu_call_test: Call multi cpu, wait\n");
 
-  nxsched_smp_call(g_cpuset, smp_call_func, &sem);
+  nxsched_cpu_call(g_cpuset, cpu_call_func, &sem);
 
   sem_getvalue(&sem, &value);
   if (value != cpucnt)
     {
-      printf("smp_call_test: Check smp call wait error\n");
+      printf("cpu_call_test: Check cpu call wait error\n");
       ASSERT(false);
     }
 
   sem_destroy(&sem);
 
-  printf("smp_call_test: Test success\n");
+  printf("cpu_call_test: Test success\n");
 }
 #endif
