@@ -345,10 +345,10 @@ int fork_test(void);
 
 void setjmp_test(void);
 
-/* smp_call.c ***************************************************************/
+/* cpu_call.c ***************************************************************/
 
 #ifdef CONFIG_SMP
-void smp_call_test(void);
+void cpu_call_test(void);
 
 /* intstack.c ***************************************************************/
 

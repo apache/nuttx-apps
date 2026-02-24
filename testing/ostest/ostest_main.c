@@ -739,7 +739,7 @@ static int user_main(int argc, char *argv[])
 
 #if defined(CONFIG_SMP) && defined(CONFIG_BUILD_FLAT)
       printf("\nuser_main: smp call test\n");
-      smp_call_test();
+      cpu_call_test();
 #endif
 
 #if defined(CONFIG_SMP) && defined(CONFIG_BUILD_FLAT) && \
