@@ -124,8 +124,9 @@ void test_nuttx_clock_test_timer03(FAR void **state)
       escaped = end.tv_sec * (int64_t)(1e9) + end.tv_nsec -
                 start.tv_sec * (int64_t)(1e9) - start.tv_nsec;
 
-      failed += (escaped < expected ||
-                 (escaped - expected) > 200000000ul); /* 200 ms */
+      failed += (escaped < expected
+                || (escaped - expected) > 1000000000 /* 1s, align to the LTP. */
+                );
       syslog(LOG_INFO,
             "expected = %" PRIi64
             " escaped = %" PRIi64
