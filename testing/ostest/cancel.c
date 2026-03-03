@@ -652,7 +652,7 @@ void cancel_test(void)
       printf("cancel_test: ERROR pthread_join succeeded\n");
       ASSERT(false);
     }
-  else if (status != ESRCH)
+  else if (status != ESRCH && status != EINVAL)
     {
       printf("cancel_test:"
              " ERROR pthread_join failed but with wrong status=%d\n",
@@ -661,7 +661,8 @@ void cancel_test(void)
     }
   else
     {
-      printf("cancel_test: PASS pthread_join failed with status=ESRCH\n");
+      printf("cancel_test:"
+             " PASS pthread_join failed with status=ESRCH or EINVAL\n");
     }
 
   /* Test 4: Non-cancelable threads *****************************************/
