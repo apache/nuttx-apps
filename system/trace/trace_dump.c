@@ -61,9 +61,7 @@ int trace_dump(int fd, FAR FILE *out, bool binary)
 
   if (binary)
     {
-      unsigned int mode = NOTE_MODE_READ_BINARY;
-
-      ret = ioctl(fd, NOTE_SETREADMODE, &mode);
+      ret = ioctl(fd, NOTE_SETREADMODE, NOTE_MODE_READ_BINARY);
       if (ret < 0)
         {
           fprintf(stderr, "trace: cannot set read mode\n");
