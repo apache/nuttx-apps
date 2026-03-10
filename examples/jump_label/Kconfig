@@ -1,0 +1,53 @@
+#
+# For a description of the syntax of this configuration file,
+# see the file kconfig-language.txt in the NuttX tools repository.
+#
+
+config EXAMPLES_JUMP_LABEL
+	tristate "Jump Label / Static Key example"
+	default n
+	---help---
+		Enable the Jump Label / Static Key example.
+		Demonstrates DEFINE_STATIC_KEY_FALSE, DEFINE_STATIC_KEY_TRUE,
+		and DEFINE_STATIC_KEY_MAYBE APIs with perf_gettime timing
+		and correctness validation.
+
+if EXAMPLES_JUMP_LABEL
+
+config EXAMPLES_JUMP_LABEL_PROGNAME
+	string "Program name"
+	default "jump_label"
+
+config EXAMPLES_JUMP_LABEL_PRIORITY
+	int "Task priority"
+	default 100
+
+config EXAMPLES_JUMP_LABEL_STACKSIZE
+	int "Stack size"
+	default DEFAULT_TASK_STACKSIZE
+
+config EXAMPLES_JUMP_LABEL_MAYBE_ENABLED
+	bool "MAYBE key initial state"
+	default n
+	---help---
+		Controls the compile-time initial state of the MAYBE static key.
+		y = STATIC_KEY_TRUE (initially enabled)
+		n = STATIC_KEY_FALSE (initially disabled)
+
+config EXAMPLES_JUMP_LABEL_SECTION
+	string "Section for example jump_label functions"
+	default ".ramfunc"
+	---help---
+		Controls the section name for the jump table.
+		The section must be defined in the linker script and placed in RAM.
+		For example ".ramfunc".
+		Set to empty string to place the jump table in the default section.
+
+config EXAMPLES_JUMP_LABEL_SECTION_REQUIRED
+	bool
+	default n if EXAMPLES_JUMP_LABEL_SECTION = ""
+	default y
+	---help---
+		If enabled, the build will fail if EXAMPLES_JUMP_LABEL_SECTION is empty or not defined.
+
+endif
