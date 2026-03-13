@@ -79,6 +79,15 @@ void test_nuttx_syscall_sched01(FAR void **state)
   int rec;
   struct sched_param param;
 
+  /* Save original scheduling policy and priority for restoration */
+
+  int orig_policy;
+  struct sched_param orig_param;
+
+  orig_policy = sched_getscheduler(0);
+  assert_int_not_equal(orig_policy, -1);
+  assert_int_equal(sched_getparam(0, &orig_param), 0);
+
   i = 0;
 #if CONFIG_RR_INTERVAL > 0
   param.sched_priority = TC[i].prio;
@@ -97,6 +106,11 @@ void test_nuttx_syscall_sched01(FAR void **state)
   rec = sched_getscheduler(0);
   assert_int_not_equal(rec, -1);
   assert_int_equal(rec, TC[i].policy);
+
+  /* Restore original scheduling policy and priority to avoid starvation */
+
+  assert_int_not_equal(sched_setscheduler(0, orig_policy, &orig_param),
+                       -1);
 }
 
 /****************************************************************************
@@ -113,11 +127,25 @@ void test_nuttx_syscall_sched02(FAR void **state)
     1
   };
 
+  /* Save original scheduling policy and priority for restoration */
+
+  int orig_policy;
+  struct sched_param orig_param;
+
+  orig_policy = sched_getscheduler(0);
+  assert_int_not_equal(orig_policy, -1);
+  assert_int_equal(sched_getparam(0, &orig_param), 0);
+
   /* Change scheduling policy to SCHED_RR */
 
   assert_int_not_equal(sched_setscheduler(0, SCHED_RR, &p), -1);
   ret = sched_rr_get_interval(0, &tp);
   assert_int_equal(ret, 0);
+
+  /* Restore original scheduling policy and priority */
+
+  assert_int_not_equal(sched_setscheduler(0, orig_policy, &orig_param),
+                       -1);
 #else
   assert_true(1);
 #endif
@@ -137,6 +165,15 @@ void test_nuttx_syscall_sched03(FAR void **state)
 
   int ret;
 
+  /* Save original scheduling policy and priority for restoration */
+
+  int orig_policy;
+  struct sched_param orig_param;
+
+  orig_policy = sched_getscheduler(0);
+  assert_int_not_equal(orig_policy, -1);
+  assert_int_equal(sched_getparam(0, &orig_param), 0);
+
   /* Change scheduling policy to SCHED_FIFO */
 
   assert_int_not_equal(sched_setscheduler(0, SCHED_FIFO, &p), -1);
@@ -149,6 +186,11 @@ void test_nuttx_syscall_sched03(FAR void **state)
   assert_int_equal(ret, 0);
   assert_int_equal(tp.tv_sec, 0);
   assert_int_equal(tp.tv_nsec, 0);
+
+  /* Restore original scheduling policy and priority to avoid starvation */
+
+  assert_int_not_equal(sched_setscheduler(0, orig_policy, &orig_param),
+                       -1);
 }
 
 /****************************************************************************
@@ -186,6 +228,15 @@ void test_nuttx_syscall_sched04(FAR void **state)
     1
   };
 
+  /* Save original scheduling policy and priority for restoration */
+
+  int orig_policy;
+  struct sched_param orig_param;
+
+  orig_policy = sched_getscheduler(0);
+  assert_int_not_equal(orig_policy, -1);
+  assert_int_equal(sched_getparam(0, &orig_param), 0);
+
   /* Change scheduling policy to SCHED_RR */
 
   assert_int_not_equal(sched_setscheduler(0, SCHED_RR, &p), -1);
@@ -202,4 +253,11 @@ void test_nuttx_syscall_sched04(FAR void **state)
       assert_int_equal(ret, -1);
       assert_int_equal(ret_error, test_cases[i].exp_errno);
     }
+
+#if CONFIG_RR_INTERVAL > 0
+  /* Restore original scheduling policy and priority */
+
+  assert_int_not_equal(sched_setscheduler(0, orig_policy, &orig_param),
+                       -1);
+#endif
 }
