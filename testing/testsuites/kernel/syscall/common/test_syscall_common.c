@@ -124,7 +124,7 @@ int test_nuttx_syscall_test_group_setup(void **state)
     }
 
   res = stat(CM_SYSCALL_TESTDIR, &buf);
-  if (res == 0 && buf.st_mode == S_IFDIR)
+  if (res == 0 && S_ISDIR(buf.st_mode))
     {
       res = chdir(CM_SYSCALL_TESTDIR);
       return res;
