@@ -1188,17 +1188,27 @@ static int ntp_get_next_hostip(FAR struct ntp_servers_s *srvs,
  * Name: ntpc_get_ntp_sample
  ****************************************************************************/
 
+/* Context for ntpc_get_ntp_sample, heap-allocated to reduce stack usage.
+ * The four large structs (2x ntp_addr_u + 2x ntp_datagram_s) total ~352
+ * bytes; moving them off the stack avoids overflow on small-stack tasks.
+ */
+
+struct ntp_sample_ctx_s
+{
+  union ntp_addr_u server;
+  union ntp_addr_u recvaddr;
+  struct ntp_datagram_s xmit;
+  struct ntp_datagram_s recv;
+};
+
 static int ntpc_get_ntp_sample(FAR struct ntp_servers_s *srvs,
                                FAR struct ntp_sample_s *samples,
                                int curr_idx)
 {
   FAR struct ntp_sample_s *sample = &samples[curr_idx];
+  FAR struct ntp_sample_ctx_s *ctx;
   uint64_t xmit_time;
   uint64_t recv_time;
-  union ntp_addr_u server;
-  union ntp_addr_u recvaddr;
-  struct ntp_datagram_s xmit;
-  struct ntp_datagram_s recv;
   socklen_t socklen;
   ssize_t nbytes;
   int errval;
@@ -1209,17 +1219,24 @@ static int ntpc_get_ntp_sample(FAR struct ntp_servers_s *srvs,
   int sd = -1;
   int i;
 
+  ctx = malloc(sizeof(*ctx));
+  if (ctx == NULL)
+    {
+      errno = ENOMEM;
+      return ERROR;
+    }
+
   /* Setup an ntp_addr_u with information about the server we are
    * going to ask the time from.
    */
 
-  memset(&server, 0, sizeof(server));
+  memset(&ctx->server, 0, sizeof(ctx->server));
 
   do
     {
       addr_ok = true;
 
-      ret = ntp_get_next_hostip(srvs, &server);
+      ret = ntp_get_next_hostip(srvs, &ctx->server);
       if (ret < 0)
         {
           errval = errno;
@@ -1231,7 +1248,7 @@ static int ntpc_get_ntp_sample(FAR struct ntp_servers_s *srvs,
 
       /* Make sure that server not in exclusion list. */
 
-      if (ntp_address_in_kod_list(&server))
+      if (ntp_address_in_kod_list(&ctx->server))
         {
           if (retry < MAX_SERVER_SELECTION_RETRIES)
             {
@@ -1252,7 +1269,8 @@ static int ntpc_get_ntp_sample(FAR struct ntp_servers_s *srvs,
 
       for (i = 0; i < nsamples; i++)
         {
-          if (memcmp(&server, &samples[i].srv_addr, sizeof(server)) == 0)
+          if (memcmp(&ctx->server, &samples[i].srv_addr,
+                     sizeof(ctx->server)) == 0)
             {
               /* Already have sample from this server, retry DNS. */
 
@@ -1277,7 +1295,7 @@ static int ntpc_get_ntp_sample(FAR struct ntp_servers_s *srvs,
 
   /* Open socket. */
 
-  sd = ntpc_create_dgram_socket(server.sa.sa_family);
+  sd = ntpc_create_dgram_socket(ctx->server.sa.sa_family);
   if (sd < 0)
     {
       errval = errno;
@@ -1289,18 +1307,19 @@ static int ntpc_get_ntp_sample(FAR struct ntp_servers_s *srvs,
 
   /* Format the transmit datagram */
 
-  memset(&xmit, 0, sizeof(xmit));
-  xmit.lvm = MKLVM(0, NTP_VERSION, 3);
+  memset(&ctx->xmit, 0, sizeof(ctx->xmit));
+  ctx->xmit.lvm = MKLVM(0, NTP_VERSION, 3);
 
   ninfo("Sending a NTPv%d packet\n", NTP_VERSION);
 
   xmit_time = ntp_localtime();
-  ntpc_setuint64(xmit.xmittimestamp, xmit_time);
+  ntpc_setuint64(ctx->xmit.xmittimestamp, xmit_time);
 
-  socklen = (server.sa.sa_family == AF_INET) ? sizeof(struct sockaddr_in)
-                                             : sizeof(struct sockaddr_in6);
-  ret = sendto(sd, &xmit, sizeof(struct ntp_datagram_s),
-               0, &server.sa, socklen);
+  socklen = (ctx->server.sa.sa_family == AF_INET)
+              ? sizeof(struct sockaddr_in)
+              : sizeof(struct sockaddr_in6);
+  ret = sendto(sd, &ctx->xmit, sizeof(struct ntp_datagram_s),
+               0, &ctx->server.sa, socklen);
   if (ret < 0)
     {
       errval = errno;
@@ -1314,8 +1333,8 @@ static int ntpc_get_ntp_sample(FAR struct ntp_servers_s *srvs,
    * setsockopt() above)
    */
 
-  nbytes = recvfrom(sd, &recv, sizeof(struct ntp_datagram_s),
-                    0, &recvaddr.sa, &socklen);
+  nbytes = recvfrom(sd, &ctx->recv, sizeof(struct ntp_datagram_s),
+                    0, &ctx->recvaddr.sa, &socklen);
   recv_time = ntp_localtime();
 
   /* Check if the received message was long enough to be a valid NTP
@@ -1323,21 +1342,23 @@ static int ntpc_get_ntp_sample(FAR struct ntp_servers_s *srvs,
    */
 
   if (nbytes > 0 && ntpc_verify_recvd_ntp_datagram(
-                          &xmit, &recv, nbytes, &server, &recvaddr, socklen))
+                          &ctx->xmit, &ctx->recv, nbytes,
+                          &ctx->server, &ctx->recvaddr, socklen))
     {
       close(sd);
-      sd = -1;
 
       ninfo("Calculate offset\n");
 
       memset(sample, 0, sizeof(struct ntp_sample_s));
 
-      sample->srv_addr = server;
+      sample->srv_addr = ctx->server;
 
       ntpc_calculate_offset(&sample->offset, &sample->delay,
-                            xmit_time, recv_time, recv.recvtimestamp,
-                            recv.xmittimestamp);
+                            xmit_time, recv_time,
+                            ctx->recv.recvtimestamp,
+                            ctx->recv.xmittimestamp);
 
+      free(ctx);
       return OK;
     }
   else
@@ -1362,9 +1383,9 @@ sock_error:
   if (sd >= 0)
     {
       close(sd);
-      sd = -1;
     }
 
+  free(ctx);
   errno = errval;
   return ERROR;
 }
