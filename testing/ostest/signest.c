@@ -54,20 +54,32 @@
 
 static pthread_t g_waiterpid;
 static pthread_t g_interferepid;
-static sem_t g_waiter_sem;
-static sem_t g_interferer_sem;
-static sem_t g_sem_thread_started;
-static sem_t g_sem_signal_finish;
-static volatile bool g_waiter_running;
-static volatile bool g_interferer_running;
-static volatile bool g_done;
+static DEFINE_PER_CPU_BSS_BMP(sem_t, g_waiter_sem);
+#define g_waiter_sem this_cpu_var_bmp(g_waiter_sem)
+static DEFINE_PER_CPU_BSS_BMP(sem_t, g_interferer_sem);
+#define g_interferer_sem this_cpu_var_bmp(g_interferer_sem)
+static DEFINE_PER_CPU_BSS_BMP(sem_t, g_sem_thread_started);
+#define g_sem_thread_started this_cpu_var_bmp(g_sem_thread_started)
+static DEFINE_PER_CPU_BSS_BMP(sem_t, g_sem_signal_finish);
+#define g_sem_signal_finish this_cpu_var_bmp(g_sem_signal_finish)
+static DEFINE_PER_CPU_BSS_BMP(volatile bool, g_waiter_running);
+#define g_waiter_running this_cpu_var_bmp(g_waiter_running)
+static DEFINE_PER_CPU_BSS_BMP(volatile bool, g_interferer_running);
+#define g_interferer_running this_cpu_var_bmp(g_interferer_running)
+static DEFINE_PER_CPU_BSS_BMP(volatile bool, g_done);
+#define g_done this_cpu_var_bmp(g_done)
 
-static volatile int g_even_handled;
-static volatile int g_odd_handled;
-static volatile int g_even_nested;
-static volatile int g_odd_nested;
+static DEFINE_PER_CPU_BSS_BMP(volatile int, g_even_handled);
+#define g_even_handled this_cpu_var_bmp(g_even_handled)
+static DEFINE_PER_CPU_BSS_BMP(volatile int, g_odd_handled);
+#define g_odd_handled this_cpu_var_bmp(g_odd_handled)
+static DEFINE_PER_CPU_BSS_BMP(volatile int, g_even_nested);
+#define g_even_nested this_cpu_var_bmp(g_even_nested)
+static DEFINE_PER_CPU_BSS_BMP(volatile int, g_odd_nested);
+#define g_odd_nested this_cpu_var_bmp(g_odd_nested)
 
-static volatile int g_nest_level;
+static DEFINE_PER_CPU_BSS_BMP(volatile int, g_nest_level);
+#define g_nest_level this_cpu_var_bmp(g_nest_level)
 
 /****************************************************************************
  * Private Functions

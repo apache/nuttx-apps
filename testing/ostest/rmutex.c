@@ -38,7 +38,8 @@
 #define NLOOPS      3
 #define NRECURSIONS 3
 
-static pthread_mutex_t mut;
+static DEFINE_PER_CPU_BSS_BMP(pthread_mutex_t, mut);
+#define mut this_cpu_var_bmp(mut)
 
 /****************************************************************************
  * Public Functions

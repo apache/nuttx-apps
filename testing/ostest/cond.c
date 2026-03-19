@@ -41,28 +41,42 @@
  * Private Types
  ****************************************************************************/
 
-static volatile enum
+typedef volatile enum
 {
   RUNNING,
   MUTEX_WAIT,
   COND_WAIT
-} waiter_state;
+} waiter_state_t;
 
 /****************************************************************************
  * Private Data
  ****************************************************************************/
 
-static pthread_mutex_t mutex;
-static pthread_cond_t  cond;
-static volatile int data_available = 0;
-static int waiter_nloops = 0;
-static int waiter_waits = 0;
-static int waiter_nerrors = 0;
-static int signaler_nloops = 0;
-static int signaler_already = 0;
-static int signaler_state = 0;
-static int signaler_nerrors = 0;
-static sem_t sem_thread_started;
+static DEFINE_PER_CPU_BSS_BMP(waiter_state_t, waiter_state);
+#define waiter_state this_cpu_var_bmp(waiter_state)
+
+static DEFINE_PER_CPU_BSS_BMP(pthread_mutex_t, mutex);
+#define mutex this_cpu_var_bmp(mutex)
+static DEFINE_PER_CPU_BSS_BMP(pthread_cond_t, cond);
+#define cond this_cpu_var_bmp(cond)
+static DEFINE_PER_CPU_BSS_BMP(volatile int, data_available);
+#define data_available this_cpu_var_bmp(data_available)
+static DEFINE_PER_CPU_BSS_BMP(int, waiter_nloops);
+#define waiter_nloops this_cpu_var_bmp(waiter_nloops)
+static DEFINE_PER_CPU_BSS_BMP(int, waiter_waits);
+#define waiter_waits this_cpu_var_bmp(waiter_waits)
+static DEFINE_PER_CPU_BSS_BMP(int, waiter_nerrors);
+#define waiter_nerrors this_cpu_var_bmp(waiter_nerrors)
+static DEFINE_PER_CPU_BSS_BMP(int, signaler_nloops);
+#define signaler_nloops this_cpu_var_bmp(signaler_nloops)
+static DEFINE_PER_CPU_BSS_BMP(int, signaler_already);
+#define signaler_already this_cpu_var_bmp(signaler_already)
+static DEFINE_PER_CPU_BSS_BMP(int, signaler_state);
+#define signaler_state this_cpu_var_bmp(signaler_state)
+static DEFINE_PER_CPU_BSS_BMP(int, signaler_nerrors);
+#define signaler_nerrors this_cpu_var_bmp(signaler_nerrors)
+static DEFINE_PER_CPU_BSS_BMP(sem_t, sem_thread_started);
+#define sem_thread_started this_cpu_var_bmp(sem_thread_started)
 
 /****************************************************************************
  * Private Functions

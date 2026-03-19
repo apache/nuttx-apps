@@ -72,7 +72,8 @@ static volatile int g_rr_last;
 static volatile int g_rr_slices[2];
 static volatile bool g_rr_stop;
 static volatile unsigned int g_rr_primes[2];
-static sem_t g_rrsem;
+static DEFINE_PER_CPU_BSS_BMP(sem_t, g_rrsem);
+#define g_rrsem this_cpu_var_bmp(g_rrsem)
 
 /****************************************************************************
  * Private Functions

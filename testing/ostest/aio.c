@@ -61,12 +61,18 @@
 
 static const char g_wrbuffer1[] = "This is write buffer #1\n";
 static const char g_wrbuffer2[] = "This second write buffer is this line\n";
-static char g_rdbuffer[AIO_RDBUFFER_SIZE];
+typedef char aio_rdbuffer_t[AIO_RDBUFFER_SIZE];
+static DEFINE_PER_CPU_BSS_BMP(aio_rdbuffer_t, g_rdbuffer);
+#define g_rdbuffer this_cpu_var_bmp(g_rdbuffer)
 
 /* AIO control blocks:  write, nop, write, NULL, read */
 
-static struct aiocb g_aiocbs[AIO_NCTRLBLKS - 1];
-static struct aiocb *g_aiocb[AIO_NCTRLBLKS];
+typedef struct aiocb aio_aiocbs_t[AIO_NCTRLBLKS - 1];
+static DEFINE_PER_CPU_BSS_BMP(aio_aiocbs_t, g_aiocbs);
+#define g_aiocbs this_cpu_var_bmp(g_aiocbs)
+typedef struct aiocb *aio_aiocb_ptrs_t[AIO_NCTRLBLKS];
+static DEFINE_PER_CPU_BSS_BMP(aio_aiocb_ptrs_t, g_aiocb);
+#define g_aiocb this_cpu_var_bmp(g_aiocb)
 
 static struct aiocb * const g_aiocb_init[AIO_NCTRLBLKS] =
 {
@@ -97,7 +103,8 @@ static const FAR uint8_t g_opcode[AIO_NCTRLBLKS] =
   LIO_WRITE, LIO_NOP, LIO_WRITE, LIO_NOP, LIO_READ
 };
 
-static int g_fildes;
+static DEFINE_PER_CPU_BSS_BMP(int, g_fildes);
+#define g_fildes this_cpu_var_bmp(g_fildes)
 
 /****************************************************************************
  * Public Functions
@@ -652,6 +659,8 @@ void aio_test(void)
   while (ret < 0);
 
   sigprocmask(SIG_SETMASK, &oset, NULL);
+  close(g_fildes);
+  g_fildes = -1;
   printf("aio_test: Test completed successfully\n");
   return;
 

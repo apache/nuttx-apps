@@ -54,10 +54,14 @@
 
 #include "ostest.h"
 
-static pthread_t g_lowpri;
-static pthread_t g_highpri;
-static volatile bool g_locked;
-static volatile bool g_pass;
+static DEFINE_PER_CPU_BSS_BMP(pthread_t, g_lowpri);
+#define g_lowpri this_cpu_var_bmp(g_lowpri)
+static DEFINE_PER_CPU_BSS_BMP(pthread_t, g_highpri);
+#define g_highpri this_cpu_var_bmp(g_highpri)
+static DEFINE_PER_CPU_BSS_BMP(volatile bool, g_locked);
+#define g_locked this_cpu_var_bmp(g_locked)
+static DEFINE_PER_CPU_BSS_BMP(volatile bool, g_pass);
+#define g_pass this_cpu_var_bmp(g_pass)
 
 /****************************************************************************
  * Private Functions

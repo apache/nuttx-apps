@@ -73,8 +73,10 @@
  * Private Data
  ****************************************************************************/
 
-static mqd_t g_send_mqfd;
-static mqd_t g_recv_mqfd;
+static DEFINE_PER_CPU_BSS_BMP(mqd_t, g_send_mqfd);
+#define g_send_mqfd this_cpu_var_bmp(g_send_mqfd)
+static DEFINE_PER_CPU_BSS_BMP(mqd_t, g_recv_mqfd);
+#define g_recv_mqfd this_cpu_var_bmp(g_recv_mqfd)
 
 /****************************************************************************
  * Private Functions

@@ -47,7 +47,8 @@
  * Private Data
  ****************************************************************************/
 
-static struct tls_info_s g_save_info;
+static DEFINE_PER_CPU_BSS_BMP(struct tls_info_s, g_save_info);
+#define g_save_info this_cpu_var_bmp(g_save_info)
 
 /****************************************************************************
  * Private Functions

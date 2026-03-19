@@ -66,7 +66,8 @@ static const char g_varvalue[] = "VarValue";
 
 static uint8_t g_restartstep;
 
-static sem_t g_sem;
+static DEFINE_PER_CPU_BSS_BMP(sem_t, g_sem);
+#define g_sem this_cpu_var_bmp(g_sem)
 
 /****************************************************************************
  * Private Functions

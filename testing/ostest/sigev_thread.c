@@ -45,8 +45,10 @@
  * Private Data
  ****************************************************************************/
 
-static sem_t g_sigev_thread_sem;
-static int g_value_received;
+static DEFINE_PER_CPU_BSS_BMP(sem_t, g_sigev_thread_sem);
+#define g_sigev_thread_sem this_cpu_var_bmp(g_sigev_thread_sem)
+static DEFINE_PER_CPU_BSS_BMP(int, g_value_received);
+#define g_value_received this_cpu_var_bmp(g_value_received)
 
 /****************************************************************************
  * Private Functions

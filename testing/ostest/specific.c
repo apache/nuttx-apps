@@ -40,7 +40,8 @@
  * Private Data
  ****************************************************************************/
 
-static pthread_key_t g_pthread_key;
+static DEFINE_PER_CPU_BSS_BMP(pthread_key_t, g_pthread_key);
+#define g_pthread_key this_cpu_var_bmp(g_pthread_key)
 
 /****************************************************************************
  * Private Functions

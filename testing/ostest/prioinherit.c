@@ -74,14 +74,26 @@ enum thstate_e
  * Private Data
  ****************************************************************************/
 
-static pthread_mutex_t g_mutex;
-static volatile enum thstate_e g_middlestate;
-static volatile enum thstate_e g_highstate[NHIGHPRI_THREADS];
-static volatile enum thstate_e g_lowstate[NLOWPRI_THREADS];
-static volatile int g_priority_tracking[NUMBER_OF_COMPETING_THREADS];
-static int g_highpri;
-static int g_medpri;
-static int g_lowpri;
+static DEFINE_PER_CPU_BSS_BMP(pthread_mutex_t, g_mutex);
+#define g_mutex this_cpu_var_bmp(g_mutex)
+static DEFINE_PER_CPU_BSS_BMP(volatile enum thstate_e, g_middlestate);
+#define g_middlestate this_cpu_var_bmp(g_middlestate)
+typedef volatile enum thstate_e prioinherit_highstate_t[NHIGHPRI_THREADS];
+static DEFINE_PER_CPU_BSS_BMP(prioinherit_highstate_t, g_highstate);
+#define g_highstate this_cpu_var_bmp(g_highstate)
+typedef volatile enum thstate_e prioinherit_lowstate_t[NLOWPRI_THREADS];
+static DEFINE_PER_CPU_BSS_BMP(prioinherit_lowstate_t, g_lowstate);
+#define g_lowstate this_cpu_var_bmp(g_lowstate)
+typedef volatile int
+  prio_tracking_t[NUMBER_OF_COMPETING_THREADS];
+static DEFINE_PER_CPU_BSS_BMP(prio_tracking_t, g_priority_tracking);
+#define g_priority_tracking this_cpu_var_bmp(g_priority_tracking)
+static DEFINE_PER_CPU_BSS_BMP(int, g_highpri);
+#define g_highpri this_cpu_var_bmp(g_highpri)
+static DEFINE_PER_CPU_BSS_BMP(int, g_medpri);
+#define g_medpri this_cpu_var_bmp(g_medpri)
+static DEFINE_PER_CPU_BSS_BMP(int, g_lowpri);
+#define g_lowpri this_cpu_var_bmp(g_lowpri)
 
 /****************************************************************************
  * Private Functions

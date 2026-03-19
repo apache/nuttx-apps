@@ -176,7 +176,8 @@ struct result_s
  * Private Data
  ****************************************************************************/
 
-static int g_flag;
+static DEFINE_PER_CPU_BSS_BMP(int, g_flag);
+#define g_flag this_cpu_var_bmp(g_flag)
 static const char *g_optstring = "abc::d:";
 
 /****************************************************************************

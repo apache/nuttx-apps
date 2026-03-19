@@ -37,7 +37,9 @@
  * Private Data
  ****************************************************************************/
 
-static FAR char buffer[1024];
+typedef char dev_null_buf_t[1024];
+static DEFINE_PER_CPU_BSS_BMP(dev_null_buf_t, buffer);
+#define buffer this_cpu_var_bmp(buffer)
 
 /****************************************************************************
  * Public Functions

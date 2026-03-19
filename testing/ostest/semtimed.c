@@ -44,7 +44,8 @@
  * Private Data
  ****************************************************************************/
 
-static sem_t sem;
+static DEFINE_PER_CPU_BSS_BMP(sem_t, sem);
+#define sem this_cpu_var_bmp(sem)
 
 /****************************************************************************
  * Private Functions
