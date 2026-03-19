@@ -133,9 +133,13 @@ struct fpu_threaddata_s
  * Private Data
  ****************************************************************************/
 
-static uint8_t g_fpuno;
+static DEFINE_PER_CPU_BSS_BMP(uint8_t, g_fpuno);
+#define g_fpuno this_cpu_var_bmp(g_fpuno)
 static spinlock_t g_fpulock = SP_UNLOCKED;
-/* static */ struct fpu_threaddata_s g_fputhread[FPU_NTHREADS];
+
+typedef struct fpu_threaddata_s fpu_threaddata_array_t[FPU_NTHREADS];
+/* static */ DEFINE_PER_CPU_BSS_BMP(fpu_threaddata_array_t, g_fputhread);
+#define g_fputhread this_cpu_var_bmp(g_fputhread)
 
 /****************************************************************************
  * Private Functions

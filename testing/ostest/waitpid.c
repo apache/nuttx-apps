@@ -55,7 +55,9 @@
  * Private Data
  ****************************************************************************/
 
-static int g_waitpids[NCHILDREN];
+typedef int waitpids_t[NCHILDREN];
+static DEFINE_PER_CPU_BSS_BMP(waitpids_t, g_waitpids);
+#define g_waitpids this_cpu_var_bmp(g_waitpids)
 
 /****************************************************************************
  * Private Functions

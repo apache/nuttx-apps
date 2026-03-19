@@ -41,7 +41,8 @@
  * Private Data
  ****************************************************************************/
 
-static pthread_barrier_t barrier;
+static DEFINE_PER_CPU_BSS_BMP(pthread_barrier_t, barrier);
+#define barrier this_cpu_var_bmp(barrier)
 
 #ifdef CONFIG_CANCELLATION_POINTS
 static pthread_barrier_t cancel_barrier;

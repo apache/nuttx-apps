@@ -40,7 +40,8 @@
  * Private Data
  ****************************************************************************/
 
-static pthread_mutex_t g_robust_mutex;
+static DEFINE_PER_CPU_BSS_BMP(pthread_mutex_t, g_robust_mutex);
+#define g_robust_mutex this_cpu_var_bmp(g_robust_mutex)
 
 /****************************************************************************
  * Private Functions

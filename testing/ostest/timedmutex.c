@@ -51,9 +51,13 @@ struct timedwait_arg_s
   int result;
 };
 
-static pthread_mutex_t g_mutex;
-static bool g_running;
-static int g_result;
+static DEFINE_PER_CPU_BSS_BMP(pthread_mutex_t, g_mutex);
+
+#define g_mutex this_cpu_var_bmp(g_mutex)
+static DEFINE_PER_CPU_BSS_BMP(bool, g_running);
+#define g_running this_cpu_var_bmp(g_running)
+static DEFINE_PER_CPU_BSS_BMP(int, g_result);
+#define g_result this_cpu_var_bmp(g_result)
 
 /****************************************************************************
  * Private Functions

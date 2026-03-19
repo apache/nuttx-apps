@@ -27,6 +27,7 @@
 #include <nuttx/config.h>
 
 #include <assert.h>
+#include <nuttx/percpu.h>
 #include <pthread.h>
 #include <sched.h>
 #include <semaphore.h>
@@ -57,23 +58,29 @@
  * Private Data
  ****************************************************************************/
 
-static sem_t g_sporadic_sem;
-static time_t g_start_time;
+static DEFINE_PER_CPU_BSS_BMP(sem_t, g_sporadic_sem);
+#define g_sporadic_sem this_cpu_var_bmp(g_sporadic_sem)
+static DEFINE_PER_CPU_BSS_BMP(time_t, g_start_time);
+#define g_start_time this_cpu_var_bmp(g_start_time)
 
 /* These counters are incremented approximately once per millisecond by the
  * sporadic threads to provide a rough estimate of the time spent by each
  * thread in each state.
  */
 
-static int32_t g_ms_cnt1[2] =
+typedef int32_t sporadic2_ms_cnt1_t[2];
+static DEFINE_PER_CPU_BMP(sporadic2_ms_cnt1_t, g_ms_cnt1) =
 {
   0, 0
 };
+#define g_ms_cnt1 this_cpu_var_bmp(g_ms_cnt1)
 
-static int32_t g_ms_cnt2[2] =
+typedef int32_t sporadic2_ms_cnt2_t[2];
+static DEFINE_PER_CPU_BMP(sporadic2_ms_cnt2_t, g_ms_cnt2) =
 {
   0, 0
 };
+#define g_ms_cnt2 this_cpu_var_bmp(g_ms_cnt2)
 
 /****************************************************************************
  * Private Functions

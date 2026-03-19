@@ -42,8 +42,10 @@
  * Private Data
  ****************************************************************************/
 
-static pthread_mutex_t mutex;
-static pthread_cond_t  cond;
+static DEFINE_PER_CPU_BSS_BMP(pthread_mutex_t, mutex);
+#define mutex this_cpu_var_bmp(mutex)
+static DEFINE_PER_CPU_BSS_BMP(pthread_cond_t, cond);
+#define cond this_cpu_var_bmp(cond)
 
 /****************************************************************************
  * Private Functions

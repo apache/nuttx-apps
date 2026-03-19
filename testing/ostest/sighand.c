@@ -57,10 +57,13 @@
  * Private Data
  ****************************************************************************/
 
-static sem_t sem1;
-static sem_t sem2;
+static DEFINE_PER_CPU_BSS_BMP(sem_t, sem1);
+#define sem1 this_cpu_var_bmp(sem1)
+static DEFINE_PER_CPU_BSS_BMP(sem_t, sem2);
+#define sem2 this_cpu_var_bmp(sem2)
 static bool sigreceived = false;
-static bool thread1exited = false;
+static DEFINE_PER_CPU_BSS_BMP(bool, thread1exited);
+#define thread1exited this_cpu_var_bmp(thread1exited)
 static volatile int g_prio_count;
 static volatile int g_prio_signo[SIGPRIO_COUNT];
 static volatile int g_prio_val[SIGPRIO_COUNT];

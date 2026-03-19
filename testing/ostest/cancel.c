@@ -43,10 +43,14 @@
  * Private Data
  ****************************************************************************/
 
-static pthread_mutex_t mutex;
-static pthread_cond_t  cond;
-static sem_t sem_thread_started;
-static sem_t sem_cancel_finished;
+static DEFINE_PER_CPU_BSS_BMP(pthread_mutex_t, mutex);
+#define mutex this_cpu_var_bmp(mutex)
+static DEFINE_PER_CPU_BSS_BMP(pthread_cond_t, cond);
+#define cond this_cpu_var_bmp(cond)
+static DEFINE_PER_CPU_BSS_BMP(sem_t, sem_thread_started);
+#define sem_thread_started this_cpu_var_bmp(sem_thread_started)
+static DEFINE_PER_CPU_BSS_BMP(sem_t, sem_cancel_finished);
+#define sem_cancel_finished this_cpu_var_bmp(sem_cancel_finished)
 
 /****************************************************************************
  * Private Functions

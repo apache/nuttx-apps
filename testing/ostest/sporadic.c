@@ -56,8 +56,10 @@
  * Private Data
  ****************************************************************************/
 
-static sem_t g_sporadic_sem;
-static time_t g_start_time;
+static DEFINE_PER_CPU_BSS_BMP(sem_t, g_sporadic_sem);
+#define g_sporadic_sem this_cpu_var_bmp(g_sporadic_sem)
+static DEFINE_PER_CPU_BSS_BMP(time_t, g_start_time);
+#define g_start_time this_cpu_var_bmp(g_start_time)
 
 /****************************************************************************
  * Private Functions
