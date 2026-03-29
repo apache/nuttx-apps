@@ -32,4 +32,32 @@ if(CONFIG_EXAMPLES_USERFS)
     ${CONFIG_EXAMPLES_USERFS}
     SRCS
     userfs_main.c)
+
+  if(CONFIG_EXAMPLES_USERFS_TEST)
+    nuttx_add_application(
+      NAME
+      userfs_test
+      PRIORITY
+      ${CONFIG_EXAMPLES_USERFS_PRIORITY}
+      STACKSIZE
+      ${CONFIG_EXAMPLES_USERFS_STACKSIZE}
+      MODULE
+      ${CONFIG_EXAMPLES_USERFS}
+      SRCS
+      userfs_test.c)
+  endif()
+
+  if(CONFIG_EXAMPLES_USERFS_PERF)
+    nuttx_add_application(
+      NAME
+      userfs_perf
+      PRIORITY
+      ${CONFIG_EXAMPLES_USERFS_PRIORITY}
+      STACKSIZE
+      ${CONFIG_EXAMPLES_USERFS_STACKSIZE}
+      MODULE
+      ${CONFIG_EXAMPLES_USERFS}
+      SRCS
+      userfs_perf.c)
+  endif()
 endif()

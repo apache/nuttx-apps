@@ -48,4 +48,25 @@ config EXAMPLES_USERFS_STACKSIZE
 	int "UserFS stack size"
 	default DEFAULT_TASK_STACKSIZE
 
+config EXAMPLES_USERFS_TEST
+	bool "UserFS API test"
+	default n
+	---help---
+		Enables a comprehensive test of all VFS APIs through UserFS.
+
+config EXAMPLES_USERFS_PERF
+	bool "UserFS performance benchmark"
+	default n
+	---help---
+		Enables an A/B comparison benchmark measuring UserFS IPC
+		overhead for each filesystem operation.
+
+if EXAMPLES_USERFS_PERF
+
+config EXAMPLES_USERFS_PERF_ITERATIONS
+	int "Benchmark iterations per operation"
+	default 1000
+
+endif # EXAMPLES_USERFS_PERF
+
 endif
