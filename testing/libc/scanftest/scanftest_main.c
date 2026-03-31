@@ -1602,6 +1602,263 @@ int main(int argc, FAR char *argv[])
     }
 #endif
 
+  /* Test %b binary conversion */
+
+  printf("\nTesting scanf()'s %%b binary conversion...\n");
+  {
+    unsigned int bval;
+
+    bval = 0;
+    c = sscanf("10110", "%b", &bval);
+    if (c != 1 || bval != 22)
+      {
+        printf("%%b basic test FAILED: expected 22, got %u (ret=%d)\n",
+               bval, c);
+        tests_err += 1;
+      }
+    else
+      {
+        printf("%%b basic test PASSED.\n");
+        tests_ok += 1;
+      }
+
+    bval = 0;
+    c = sscanf("11111111", "%b", &bval);
+    if (c != 1 || bval != 255)
+      {
+        printf("%%b 0xff test FAILED: expected 255, got %u (ret=%d)\n",
+               bval, c);
+        tests_err += 1;
+      }
+    else
+      {
+        printf("%%b 0xff test PASSED.\n");
+        tests_ok += 1;
+      }
+
+    /* Test %b with width limit */
+
+    bval = 0;
+    c = sscanf("11110000", "%4b", &bval);
+    if (c != 1 || bval != 15)
+      {
+        printf("%%4b width test FAILED: expected 15, got %u (ret=%d)\n",
+               bval, c);
+        tests_err += 1;
+      }
+    else
+      {
+        printf("%%4b width test PASSED.\n");
+        tests_ok += 1;
+      }
+  }
+
+  /* Test %u unsigned decimal conversion */
+
+  printf("\nTesting scanf()'s %%u unsigned conversion...\n");
+  {
+    unsigned int uval;
+
+    uval = 0;
+    c = sscanf("4294967295", "%u", &uval);
+    if (c != 1 || uval != 4294967295u)
+      {
+        printf("%%u UINT_MAX test FAILED: expected 4294967295, "
+               "got %u (ret=%d)\n", uval, c);
+        tests_err += 1;
+      }
+    else
+      {
+        printf("%%u UINT_MAX test PASSED.\n");
+        tests_ok += 1;
+      }
+
+    uval = 99;
+    c = sscanf("0", "%u", &uval);
+    if (c != 1 || uval != 0)
+      {
+        printf("%%u zero test FAILED: expected 0, got %u (ret=%d)\n",
+               uval, c);
+        tests_err += 1;
+      }
+    else
+      {
+        printf("%%u zero test PASSED.\n");
+        tests_ok += 1;
+      }
+  }
+
+  /* Test %z (size_t) modifier */
+
+  printf("\nTesting scanf()'s %%z size_t modifier...\n");
+  {
+    size_t zval;
+
+    zval = 0;
+    c = sscanf("12345", "%zu", &zval);
+    if (c != 1 || zval != 12345)
+      {
+        printf("%%zu test FAILED: expected 12345, got %zu (ret=%d)\n",
+               zval, c);
+        tests_err += 1;
+      }
+    else
+      {
+        printf("%%zu test PASSED.\n");
+        tests_ok += 1;
+      }
+
+    zval = 0;
+    c = sscanf("abcdef", "%zx", &zval);
+    if (c != 1 || zval != 0xabcdef)
+      {
+        printf("%%zx test FAILED: expected 0xabcdef, got %zx (ret=%d)\n",
+               zval, c);
+        tests_err += 1;
+      }
+    else
+      {
+        printf("%%zx test PASSED.\n");
+        tests_ok += 1;
+      }
+  }
+
+  /* Test %j (intmax_t) modifier */
+
+  printf("\nTesting scanf()'s %%j intmax_t modifier...\n");
+  {
+    intmax_t jval;
+
+    jval = 0;
+    c = sscanf("9876543210", "%jd", &jval);
+    if (c != 1 || jval != (intmax_t)9876543210ll)
+      {
+        printf("%%jd test FAILED: expected 9876543210, "
+               "got %jd (ret=%d)\n", jval, c);
+        tests_err += 1;
+      }
+    else
+      {
+        printf("%%jd test PASSED.\n");
+        tests_ok += 1;
+      }
+
+    jval = 0;
+    c = sscanf("-9876543210", "%jd", &jval);
+    if (c != 1 || jval != (intmax_t)-9876543210ll)
+      {
+        printf("%%jd negative test FAILED: expected -9876543210, "
+               "got %jd (ret=%d)\n", jval, c);
+        tests_err += 1;
+      }
+    else
+      {
+        printf("%%jd negative test PASSED.\n");
+        tests_ok += 1;
+      }
+  }
+
+  /* Test %p pointer conversion - verifies that sscanf correctly handles
+   * pointer values on both 32-bit and 64-bit systems.
+   * This covers the fix from: libc/scanf: Fix %p pointer conversion for
+   * 64-bit systems (the upper 32 bits were truncated on 64-bit platforms).
+   */
+
+  printf("\nTesting scanf()'s %%p pointer conversion...\n");
+  {
+    FAR void *ptr;
+    FAR void *expected;
+    char buf[32];
+
+    /* Test 1: Basic pointer round-trip via sprintf + sscanf */
+
+    expected = (FAR void *)&n1;  /* Use address of a local variable */
+    snprintf(buf, sizeof(buf), "%p", expected);
+    ptr = NULL;
+    c = sscanf(buf, "%p", &ptr);
+    if (c != 1 || ptr != expected)
+      {
+        printf("%%p round-trip test FAILED: expected %p, got %p\n",
+               expected, ptr);
+        tests_err += 1;
+      }
+    else
+      {
+        printf("%%p round-trip test PASSED.\n");
+        tests_ok += 1;
+      }
+
+    /* Test 2: Parse a known hex pointer string with 0x prefix */
+
+    ptr = NULL;
+    c = sscanf("0x1234abcd", "%p", &ptr);
+    if (c != 1 || ptr != (FAR void *)(uintptr_t)0x1234abcd)
+      {
+        printf("%%p 0x1234abcd test FAILED: expected %p, got %p\n",
+               (FAR void *)(uintptr_t)0x1234abcd, ptr);
+        tests_err += 1;
+      }
+    else
+      {
+        printf("%%p 0x1234abcd test PASSED.\n");
+        tests_ok += 1;
+      }
+
+    /* Test 3: NULL pointer */
+
+    ptr = (FAR void *)(uintptr_t)1;
+    c = sscanf("0x0", "%p", &ptr);
+    if (c != 1 || ptr != NULL)
+      {
+        printf("%%p NULL test FAILED: expected %p, got %p\n",
+               NULL, ptr);
+        tests_err += 1;
+      }
+    else
+      {
+        printf("%%p NULL test PASSED.\n");
+        tests_ok += 1;
+      }
+
+#if UINTPTR_MAX > 0xffffffffu
+    /* Test 4: 64-bit pointer value - this is the key test for the fix.
+     * On 64-bit systems, %p must not truncate the upper 32 bits.
+     */
+
+    ptr = NULL;
+    c = sscanf("0xdeadbeef12345678", "%p", &ptr);
+    if (c != 1 ||
+        ptr != (FAR void *)(uintptr_t)0xdeadbeef12345678ull)
+      {
+        printf("%%p 64-bit test FAILED: expected %p, got %p\n",
+               (FAR void *)(uintptr_t)0xdeadbeef12345678ull, ptr);
+        tests_err += 1;
+      }
+    else
+      {
+        printf("%%p 64-bit test PASSED.\n");
+        tests_ok += 1;
+      }
+
+    /* Test 5: Another 64-bit value with high bits set */
+
+    ptr = NULL;
+    c = sscanf("0xffffffff80000000", "%p", &ptr);
+    if (c != 1 ||
+        ptr != (FAR void *)(uintptr_t)0xffffffff80000000ull)
+      {
+        printf("%%p 64-bit high-bits test FAILED: expected %p, got %p\n",
+               (FAR void *)(uintptr_t)0xffffffff80000000ull, ptr);
+        tests_err += 1;
+      }
+    else
+      {
+        printf("%%p 64-bit high-bits test PASSED.\n");
+        tests_ok += 1;
+      }
+#endif
+  }
+
   printf("Scanf tests done... OK: %d, FAILED: %d\n", tests_ok, tests_err);
 
   return OK;
