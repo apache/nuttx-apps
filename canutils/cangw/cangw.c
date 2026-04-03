@@ -83,7 +83,9 @@ enum
   ADD,
   DEL,
   FLUSH,
-  LIST
+  LIST,
+  ENABLE,
+  PAUSE
 };
 
 begin_packed_struct struct modattr
@@ -418,6 +420,8 @@ static void print_usage(char *prg)
   fprintf(stderr, "          -D  (delete a rule)\n");
   fprintf(stderr, "          -F  (flush / delete all rules)\n");
   fprintf(stderr, "          -L  (list all rules)\n");
+  fprintf(stderr, "          -E  (enable a paused rule)\n");
+  fprintf(stderr, "          -P  (pause / disable a rule)\n");
   fprintf(stderr, "Mandatory:\n");
   fprintf(stderr, "          -s <src_dev>  (source netdevice)\n");
   fprintf(stderr, "          -d <dst_dev>  (destination netdevice)\n");
@@ -1058,7 +1062,8 @@ int main(int argc, char **argv)
 
   memset(&req, 0, sizeof(req));
 
-  while ((opt = getopt(argc, argv, "ADFL:s:d:N:Xteiu:l:f:c:p:x:m:M:?")) != -1)
+  while ((opt = getopt(argc, argv,
+                       "ADFLEPs:d:N:Xteiu:l:f:c:p:x:m:M:?")) != -1)
     {
       switch (opt)
         {
@@ -1087,6 +1092,20 @@ int main(int argc, char **argv)
           if (cmd == UNSPEC)
             {
               cmd = LIST;
+            }
+          break;
+
+        case 'E':
+          if (cmd == UNSPEC)
+            {
+              cmd = ENABLE;
+            }
+          break;
+
+        case 'P':
+          if (cmd == UNSPEC)
+            {
+              cmd = PAUSE;
             }
           break;
 
@@ -1262,7 +1281,8 @@ int main(int argc, char **argv)
 
       if (cmd == UNSPEC)
         {
-          printf("ERROR: No command specified (use -A, -D, -F, or -L)\n");
+          printf("ERROR: No command specified"
+                 " (use -A, -D, -F, -L, -E, or -P)\n");
         }
 
       print_usage(basename(argv[0]));
@@ -1330,6 +1350,17 @@ int main(int argc, char **argv)
     case LIST:
       req.nh.nlmsg_flags = NLM_F_REQUEST | NLM_F_DUMP;
       req.nh.nlmsg_type  = RTM_GETROUTE;
+      break;
+
+    case ENABLE:
+      req.nh.nlmsg_flags = NLM_F_REQUEST | NLM_F_ACK | NLM_F_REPLACE;
+      req.nh.nlmsg_type  = RTM_NEWROUTE;
+      break;
+
+    case PAUSE:
+      req.nh.nlmsg_flags = NLM_F_REQUEST | NLM_F_ACK | NLM_F_REPLACE;
+      req.nh.nlmsg_type  = RTM_NEWROUTE;
+      flags |= CGW_FLAGS_CAN_DISABLED;
       break;
 
     default:
