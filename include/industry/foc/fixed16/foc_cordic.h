@@ -31,6 +31,11 @@
 
 #include <dspb16.h>
 
+#ifdef __cplusplus
+extern "C"
+{
+#endif
+
 /****************************************************************************
  * Public Function Prototypes
  ****************************************************************************/
@@ -49,6 +54,10 @@ int foc_cordic_dqsat_b16(int fd, FAR dq_frame_b16_t *dq_ref, b16_t mag_max);
  ****************************************************************************/
 
 int foc_cordic_angle_b16(int fd, FAR phase_angle_b16_t *angle, b16_t a);
+#endif
+
+#ifdef __cplusplus
+}
 #endif
 
 #endif /* __INDUSTRY_FOC_FIXED16_FOC_CORDIC_H */

@@ -31,6 +31,11 @@
 
 #include <dspb16.h>
 
+#ifdef __cplusplus
+extern "C"
+{
+#endif
+
 /****************************************************************************
  * Public Type Definition
  ****************************************************************************/
@@ -158,5 +163,9 @@ void foc_model_run_b16(FAR foc_model_b16_t *h,
 
 void foc_model_state_b16(FAR foc_model_b16_t *h,
                          FAR struct foc_model_state_b16_s *state);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif /* __INDUSTRY_FOC_FIXED16_FOC_MODEL_H */

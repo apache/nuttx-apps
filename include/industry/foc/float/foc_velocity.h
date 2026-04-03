@@ -33,6 +33,11 @@
 
 #include "industry/foc/float/foc_handler.h"
 
+#ifdef __cplusplus
+extern "C"
+{
+#endif
+
 /****************************************************************************
  * Public Type Definition
  ****************************************************************************/
@@ -177,5 +182,9 @@ int foc_velocity_dir_f32(FAR foc_velocity_f32_t *h, float dir);
 int foc_velocity_run_f32(FAR foc_velocity_f32_t *h,
                          FAR struct foc_velocity_in_f32_s *in,
                          FAR struct foc_velocity_out_f32_s *out);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif /* __INDUSTRY_FOC_FLOAT_FOC_VELOCITY_H */

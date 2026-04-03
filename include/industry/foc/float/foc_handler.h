@@ -35,6 +35,11 @@
 #  include "industry/foc/float/foc_cordic.h"
 #endif
 
+#ifdef __cplusplus
+extern "C"
+{
+#endif
+
 /****************************************************************************
  * Public Type Definition
  ****************************************************************************/
@@ -252,6 +257,10 @@ void foc_handler_state_f32(FAR foc_handler_f32_t *h,
  ****************************************************************************/
 
 void foc_handler_state_print_f32(FAR struct foc_state_f32_s *state);
+#endif
+
+#ifdef __cplusplus
+}
 #endif
 
 #endif /* __INDUSTRY_FOC_FLOAT_FOC_HANDLER_H */

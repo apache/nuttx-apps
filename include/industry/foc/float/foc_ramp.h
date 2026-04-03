@@ -31,6 +31,11 @@
 
 #include <dsp.h>
 
+#ifdef __cplusplus
+extern "C"
+{
+#endif
+
 /****************************************************************************
  * Public Type Definition
  ****************************************************************************/
@@ -66,5 +71,9 @@ int foc_ramp_init_f32(FAR struct foc_ramp_f32_s *ramp, float per,
 
 int foc_ramp_run_f32(FAR struct foc_ramp_f32_s *ramp, float des,
                      float now, FAR float *set);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif /* __INDUSTRY_FOC_FLOAT_FOC_RAMP_H */

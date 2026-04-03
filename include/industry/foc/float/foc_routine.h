@@ -31,6 +31,11 @@
 
 #include "industry/foc/float/foc_handler.h"
 
+#ifdef __cplusplus
+extern "C"
+{
+#endif
+
 /****************************************************************************
  * Public Type Definition
  ****************************************************************************/
@@ -139,5 +144,9 @@ int foc_routine_run_f32(FAR foc_routine_f32_t *r,
  ****************************************************************************/
 
 int foc_routine_final_f32(FAR foc_routine_f32_t *r, FAR void *data);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif /* __INDUSTRY_FOC_FLOAT_FOC_ROUTINE_H */

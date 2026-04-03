@@ -33,6 +33,11 @@
 
 #include "industry/foc/fixed16/foc_handler.h"
 
+#ifdef __cplusplus
+extern "C"
+{
+#endif
+
 /****************************************************************************
  * Public Type Definition
  ****************************************************************************/
@@ -177,5 +182,9 @@ int foc_velocity_dir_b16(FAR foc_velocity_b16_t *h, b16_t dir);
 int foc_velocity_run_b16(FAR foc_velocity_b16_t *h,
                          FAR struct foc_velocity_in_b16_s *in,
                          FAR struct foc_velocity_out_b16_s *out);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif /* __INDUSTRY_FOC_FIXED16_FOC_VELOCITY_H */

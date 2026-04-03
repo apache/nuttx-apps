@@ -31,6 +31,11 @@
 
 #include <dspb16.h>
 
+#ifdef __cplusplus
+extern "C"
+{
+#endif
+
 /****************************************************************************
  * Public Type Definition
  ****************************************************************************/
@@ -66,5 +71,9 @@ int foc_ramp_init_b16(FAR struct foc_ramp_b16_s *ramp, b16_t per,
 
 int foc_ramp_run_b16(FAR struct foc_ramp_b16_s *ramp, b16_t des,
                      b16_t now, FAR b16_t *set);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif /* __INDUSTRY_FOC_FIXED16_FOC_RAMP_H */

@@ -33,6 +33,11 @@
 #include <nuttx/motor/foc/foc.h>
 #include <nuttx/motor/motor_ioctl.h>
 
+#ifdef __cplusplus
+extern "C"
+{
+#endif
+
 /****************************************************************************
  * Public Function Prototypes
  ****************************************************************************/
@@ -90,5 +95,9 @@ int foc_dev_getinfo(int fd, FAR struct foc_info_s *info);
  ****************************************************************************/
 
 void foc_cfg_print(FAR struct foc_cfg_s *cfg);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif /* __APPS_INCLUDE_INDUSTRY_FOC_FOC_UTILS_H */

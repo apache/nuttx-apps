@@ -32,6 +32,11 @@
 
 #include <stdint.h>
 
+#ifdef __cplusplus
+extern "C"
+{
+#endif
+
 /****************************************************************************
  * Pre-processor Definitions
  ****************************************************************************/
@@ -94,5 +99,9 @@ enum foc_openloop_stage_e
 /****************************************************************************
  * Public Function Prototypes
  ****************************************************************************/
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif /* __APPS_INCLUDE_INDUSTRY_FOC_FOC_COMMON_H */
