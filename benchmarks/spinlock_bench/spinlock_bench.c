@@ -27,6 +27,7 @@
 #include <stdio.h>
 #include <assert.h>
 #include <errno.h>
+#include <inttypes.h>
 #include <nuttx/spinlock.h>
 #include <time.h>
 
@@ -108,5 +109,5 @@ void main(void)
   end = perf_gettime();
   assert(result == THREAD_NUM * TEST_NUM);
 
-  printf("total_time: %lu\n", end - start);
+  printf("total_time: %" PRIu64 "\n", (uint64_t)(end - start));
 }
