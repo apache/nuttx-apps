@@ -33,6 +33,11 @@
 
 #include "industry/foc/fixed16/foc_routine.h"
 
+#ifdef __cplusplus
+extern "C"
+{
+#endif
+
 /****************************************************************************
  * Public Type Definition
  ****************************************************************************/
@@ -64,5 +69,9 @@ struct foc_routine_ident_final_b16_s
  ****************************************************************************/
 
 extern struct foc_routine_ops_b16_s g_foc_routine_ident_b16;
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif /* __INDUSTRY_FOC_FIXED16_FOC_IDENT_H */

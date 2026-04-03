@@ -31,6 +31,11 @@
 
 #include <dsp.h>
 
+#ifdef __cplusplus
+extern "C"
+{
+#endif
+
 /****************************************************************************
  * Public Type Definition
  ****************************************************************************/
@@ -43,5 +48,9 @@ int foc_feedforward_pmsm_f32(FAR struct motor_phy_params_f32_s *phy,
                              FAR dq_frame_f32_t *idq,
                              float vel_now,
                              FAR dq_frame_f32_t *vdq_comp);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif /* __INDUSTRY_FOC_FLOAT_FOC_FEEDFORWARD_H */

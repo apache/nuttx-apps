@@ -31,6 +31,11 @@
 
 #include "industry/foc/fixed16/foc_handler.h"
 
+#ifdef __cplusplus
+extern "C"
+{
+#endif
+
 /****************************************************************************
  * Public Type Definition
  ****************************************************************************/
@@ -139,5 +144,9 @@ int foc_routine_run_b16(FAR foc_routine_b16_t *r,
  ****************************************************************************/
 
 int foc_routine_final_b16(FAR foc_routine_b16_t *r, FAR void *data);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif /* __INDUSTRY_FOC_FIXED16_FOC_ROUTINE_H */

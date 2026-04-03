@@ -33,6 +33,11 @@
 #include <stdio.h>
 #include <inttypes.h>
 
+#ifdef __cplusplus
+extern "C"
+{
+#endif
+
 /****************************************************************************
  * Pre-processor Definitions
  ****************************************************************************/
@@ -53,6 +58,10 @@
 #  define FOCLIBWARN(format, ...) printf(format, ##__VA_ARGS__)
 #else
 #  define FOCLIBWARN(format, ...)
+#endif
+
+#ifdef __cplusplus
+}
 #endif
 
 #endif /* __APPS_INCLUDE_INDUSTRY_FOC_FOC_LOG_H */

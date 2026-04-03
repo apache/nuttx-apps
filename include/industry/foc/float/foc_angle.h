@@ -34,6 +34,11 @@
 #include "industry/foc/float/foc_handler.h"
 #include "industry/foc/foc_common.h"
 
+#ifdef __cplusplus
+extern "C"
+{
+#endif
+
 /****************************************************************************
  * Public Type Definition
  ****************************************************************************/
@@ -224,5 +229,9 @@ int foc_angle_dir_f32(FAR foc_angle_f32_t *h, float dir);
 int foc_angle_run_f32(FAR foc_angle_f32_t *h,
                       FAR struct foc_angle_in_f32_s *in,
                       FAR struct foc_angle_out_f32_s *out);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif /* __INDUSTRY_FOC_FLOAT_FOC_ANGLE_H */

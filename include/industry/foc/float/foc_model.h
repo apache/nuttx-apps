@@ -31,6 +31,11 @@
 
 #include <dsp.h>
 
+#ifdef __cplusplus
+extern "C"
+{
+#endif
+
 /****************************************************************************
  * Public Type Definition
  ****************************************************************************/
@@ -158,5 +163,9 @@ void foc_model_run_f32(FAR foc_model_f32_t *h,
 
 void foc_model_state_f32(FAR foc_model_f32_t *h,
                          FAR struct foc_model_state_f32_s *state);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif /* __INDUSTRY_FOC_FLOAT_FOC_MODEL_H */

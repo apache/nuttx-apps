@@ -33,6 +33,11 @@
 
 #include "industry/foc/float/foc_routine.h"
 
+#ifdef __cplusplus
+extern "C"
+{
+#endif
+
 /****************************************************************************
  * Public Type Definition
  ****************************************************************************/
@@ -109,5 +114,9 @@ struct foc_routine_ident_final_f32_s
  ****************************************************************************/
 
 extern struct foc_routine_ops_f32_s g_foc_routine_ident_f32;
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif /* __INDUSTRY_FOC_FLOAT_FOC_IDENT_H */
