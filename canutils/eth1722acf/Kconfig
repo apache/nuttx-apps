@@ -1,0 +1,24 @@
+#
+# For a description of the syntax of this configuration file,
+# see the file kconfig-language.txt in the NuttX tools repository.
+#
+
+config CANUTILS_ETH1722ACF
+	tristate "eth1722acf tool"
+	default n
+	depends on NET_CAN && \
+	           CANUTILS_LIBCANUTILS && \
+	           NET_NETLINK && \
+	           NETLINK_ROUTE && \
+	           NET_CANFORWARD && \
+	           NET_CANFORWARD_IEEE1722ACF
+	---help---
+		Enable the eth1722acf tool to config eth1722acf stream rules.
+
+if CANUTILS_ETH1722ACF
+
+config CANUTILS_ETH1722ACF_STACKSIZE
+	int "eth1722acf stack size"
+	default 4096
+
+endif
