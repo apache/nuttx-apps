@@ -1127,7 +1127,7 @@ int main(int argc, char **argv)
             {
               have_filter = 1;
             }
-          else if (sscanf(optarg, "%" PRIx32 ":%" PRIx32, &filter.can_id,
+          else if (sscanf(optarg, "%" PRIx32 "~%" PRIx32, &filter.can_id,
                           &filter.can_mask) == 2)
             {
               filter.can_id |= CAN_INV_FILTER;
