@@ -103,9 +103,15 @@ static int do_rexec(FAR struct rexec_arg_s *arg)
   fds[1].fd = STDIN_FILENO;
   fds[1].events = POLLIN;
 
-  while (1)
+  /* Relay data between stdin/sock until remote command completes.
+   * - sock end (remote command done): exit immediately.
+   * - stdin end (pipe closed or EOF): stop monitoring stdin,
+   *   keep waiting for sock so remote output is not lost.
+   */
+
+  while (fds[0].fd >= 0 || fds[1].fd >= 0)
     {
-      ret = poll(fds, 2, -1);
+      ret = poll(fds, fds[1].fd >= 0 ? 2 : 1, -1);
       if (ret <= 0)
         {
           continue;
@@ -126,25 +132,31 @@ static int do_rexec(FAR struct rexec_arg_s *arg)
             }
         }
 
+      if (fds[0].revents & POLLHUP)
+        {
+          break;
+        }
+
       if (fds[1].revents & POLLIN)
         {
           ret = read(STDIN_FILENO, buffer, REXEC_BUFSIZE);
           if (ret <= 0)
             {
-              break;
+              fds[1].fd = -1;
+              continue;
             }
 
           ret = write(sock, buffer, ret);
           if (ret < 0)
             {
-              break;
+              fds[1].fd = -1;
+              continue;
             }
         }
 
-      if (((fds[0].revents | fds[1].revents) & POLLHUP) &&
-          ((fds[0].revents | fds[1].revents) & POLLIN) == 0)
+      if (fds[1].revents & POLLHUP)
         {
-          break;
+          fds[1].fd = -1;
         }
     }
 
