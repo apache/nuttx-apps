@@ -70,6 +70,11 @@ void test_nuttx_fs_readlink01(FAR void **state)
     0
   };
 
+  char link_path[PATH_MAX_SIZE] =
+  {
+    0
+  };
+
   /* creat file */
 
   fd = creat(TEST_FILE, 0700);
@@ -79,18 +84,22 @@ void test_nuttx_fs_readlink01(FAR void **state)
   strcat(path, "/");
   strcat(path, TEST_FILE);
 
+  getcwd(link_path, sizeof(link_path));
+  strcat(link_path, "/file_link");
+
   /* creating a soft connection */
 
-  ret = symlink(path, "/file_link");
+  unlink(link_path);
+  ret = symlink(path, link_path);
   assert_int_equal(ret, 0);
 
   /* read link */
 
-  ret = readlink("/file_link", buf, PATH_MAX_SIZE);
+  ret = readlink(link_path, buf, PATH_MAX_SIZE);
   assert_true(ret == strlen(path));
 
   /* delete test file */
 
-  assert_int_equal(unlink("/file_link"), 0);
+  assert_int_equal(unlink(link_path), 0);
   close(fd);
 }
