@@ -335,7 +335,7 @@ static const struct cmdmap_s g_cmdmap[] =
 #endif
 
 #ifdef HAVE_IRQINFO
-  CMD_MAP("irqinfo",  cmd_irqinfo,  1, 1, NULL),
+  CMD_MAP("irqinfo",  cmd_irqinfo,  1, 3, "[on|off [<irq>]]"),
 #endif
 
 #ifndef CONFIG_DISABLE_MOUNTPOINT
