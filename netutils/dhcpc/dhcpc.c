@@ -581,7 +581,7 @@ static uint8_t dhcpc_parsemsg(FAR struct dhcpc_state_s *pdhcpc, int buflen,
 
 static void *dhcpc_run(void *args)
 {
-  FAR struct dhcpc_state_s *pdhcpc = (FAR struct dhcpc_state_s *)args;
+  FAR struct dhcpc_state_s *pdhcpc = args;
   struct dhcpc_state result;
   int ret;
 
@@ -736,7 +736,7 @@ FAR void *dhcpc_open(FAR const char *interface, FAR const void *macaddr,
 
 void dhcpc_close(FAR void *handle)
 {
-  struct dhcpc_state_s *pdhcpc = (struct dhcpc_state_s *)handle;
+  struct dhcpc_state_s *pdhcpc = handle;
 
   if (pdhcpc)
     {
@@ -760,7 +760,7 @@ void dhcpc_close(FAR void *handle)
 
 void dhcpc_cancel(FAR void *handle)
 {
-  struct dhcpc_state_s *pdhcpc = (struct dhcpc_state_s *)handle;
+  struct dhcpc_state_s *pdhcpc = handle;
 #ifdef CONFIG_ENABLE_ALL_SIGNALS
   sighandler_t old;
 #endif
@@ -808,7 +808,7 @@ void dhcpc_cancel(FAR void *handle)
 
 int dhcpc_request(FAR void *handle, FAR struct dhcpc_state *presult)
 {
-  FAR struct dhcpc_state_s *pdhcpc = (FAR struct dhcpc_state_s *)handle;
+  FAR struct dhcpc_state_s *pdhcpc = handle;
   struct in_addr oldaddr;
   ssize_t result;
   uint8_t msgtype;
@@ -1089,7 +1089,7 @@ int dhcpc_request(FAR void *handle, FAR struct dhcpc_state *presult)
 
 int dhcpc_request_async(FAR void *handle, dhcpc_callback_t callback)
 {
-  FAR struct dhcpc_state_s *pdhcpc = (FAR struct dhcpc_state_s *)handle;
+  FAR struct dhcpc_state_s *pdhcpc = handle;
   int ret;
 
   if (!handle || !callback)
@@ -1124,7 +1124,7 @@ int dhcpc_request_async(FAR void *handle, dhcpc_callback_t callback)
 
 int dhcpc_release(FAR void *handle, FAR struct dhcpc_state *presult)
 {
-  FAR struct dhcpc_state_s *pdhcpc = (FAR struct dhcpc_state_s *)handle;
+  FAR struct dhcpc_state_s *pdhcpc = handle;
   int ret;
   int retries = 0;
 #ifdef CONFIG_NETUTILS_DHCPC_RELEASE_CLEAR_IP
