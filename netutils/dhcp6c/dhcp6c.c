@@ -314,7 +314,7 @@ static FAR uint8_t *dhcp6c_resize_state(FAR void *handle,
                                         enum dhcpv6_state_e state,
                                         ssize_t len)
 {
-  FAR struct dhcp6c_state_s *pdhcp6c = (FAR struct dhcp6c_state_s *)handle;
+  FAR struct dhcp6c_state_s *pdhcp6c = handle;
   FAR uint8_t *n;
 
   if (len == 0)
@@ -335,7 +335,7 @@ static FAR uint8_t *dhcp6c_resize_state(FAR void *handle,
 
 static void dhcp6c_clear_state(FAR void *handle, enum dhcpv6_state_e state)
 {
-  FAR struct dhcp6c_state_s *pdhcp6c = (FAR struct dhcp6c_state_s *)handle;
+  FAR struct dhcp6c_state_s *pdhcp6c = handle;
 
   pdhcp6c->state_len[state] = 0;
 }
@@ -355,7 +355,7 @@ static size_t dhcp6c_remove_state(FAR void *handle,
                                   enum dhcpv6_state_e state,
                                   size_t offset, size_t len)
 {
-  FAR struct dhcp6c_state_s *pdhcp6c = (FAR struct dhcp6c_state_s *)handle;
+  FAR struct dhcp6c_state_s *pdhcp6c = handle;
   FAR uint8_t *data = pdhcp6c->state_data[state];
   ssize_t len_after = pdhcp6c->state_len[state] - (offset + len);
 
@@ -372,7 +372,7 @@ static size_t dhcp6c_remove_state(FAR void *handle,
 static bool dhcp6c_commit_state(FAR void *handle, enum dhcpv6_state_e state,
                                 size_t old_len)
 {
-  FAR struct dhcp6c_state_s *pdhcp6c = (FAR struct dhcp6c_state_s *)handle;
+  FAR struct dhcp6c_state_s *pdhcp6c = handle;
   size_t new_len = pdhcp6c->state_len[state] - old_len;
   FAR uint8_t *old_data = pdhcp6c->state_data[state];
   FAR uint8_t *new_data = old_data + old_len;
@@ -394,7 +394,7 @@ static FAR void *dhcp6c_get_state(FAR void *handle,
                                   enum dhcpv6_state_e state,
                                   FAR size_t *len)
 {
-  FAR struct dhcp6c_state_s *pdhcp6c = (FAR struct dhcp6c_state_s *)handle;
+  FAR struct dhcp6c_state_s *pdhcp6c = handle;
 
   *len = pdhcp6c->state_len[state];
   return pdhcp6c->state_data[state];
@@ -403,7 +403,7 @@ static FAR void *dhcp6c_get_state(FAR void *handle,
 static void dhcp6c_get_result(FAR void *handle,
                               FAR struct dhcp6c_state *presult)
 {
-  FAR struct dhcp6c_state_s *pdhcp6c = (FAR struct dhcp6c_state_s *)handle;
+  FAR struct dhcp6c_state_s *pdhcp6c = handle;
   size_t s_len;
   FAR uint8_t *s_data;
   uint16_t olen;
@@ -481,7 +481,7 @@ static void dhcp6c_get_result(FAR void *handle,
 
 static void dhcp6c_switch_process(FAR void *handle, FAR const char *name)
 {
-  FAR struct dhcp6c_state_s *pdhcp6c = (FAR struct dhcp6c_state_s *)handle;
+  FAR struct dhcp6c_state_s *pdhcp6c = handle;
   struct dhcp6c_state result;
 
   ninfo("Process switch to %s\n", name);
@@ -500,7 +500,7 @@ static void dhcp6c_switch_process(FAR void *handle, FAR const char *name)
 
 static void dhcp6c_remove_addrs(FAR void *handle)
 {
-  FAR struct dhcp6c_state_s *pdhcp6c = (FAR struct dhcp6c_state_s *)handle;
+  FAR struct dhcp6c_state_s *pdhcp6c = handle;
   size_t ia_na_len;
   FAR uint8_t *ite;
   FAR uint8_t *odata;
@@ -529,7 +529,7 @@ static void dhcp6c_set_iov(FAR struct iovec *piov,
 static void dhcp6c_send(FAR void *handle, enum dhcpv6_msg_e type,
                         uint8_t trid[3], uint32_t ecs)
 {
-  FAR struct dhcp6c_state_s *pdhcp6c = (FAR struct dhcp6c_state_s *)handle;
+  FAR struct dhcp6c_state_s *pdhcp6c = handle;
   char fqdn_buf[256];
   struct
   {
@@ -710,7 +710,7 @@ static void dhcp6c_send(FAR void *handle, enum dhcpv6_msg_e type,
 
 static int64_t dhcp6c_rand_delay(FAR void *handle, int64_t time)
 {
-  FAR struct dhcp6c_state_s *pdhcp6c = (FAR struct dhcp6c_state_s *)handle;
+  FAR struct dhcp6c_state_s *pdhcp6c = handle;
   int random;
 
   read(pdhcp6c->urandom_fd, &random, sizeof(random));
@@ -722,7 +722,7 @@ static bool dhcp6c_response_is_valid(FAR void *handle, FAR const void *buf,
                                      const uint8_t transaction[3],
                                      enum dhcpv6_msg_e type)
 {
-  FAR struct dhcp6c_state_s *pdhcp6c = (FAR struct dhcp6c_state_s *)handle;
+  FAR struct dhcp6c_state_s *pdhcp6c = handle;
   FAR const struct dhcpv6_header_s *rep = buf;
   FAR uint8_t *ite;
   FAR uint8_t *end;
@@ -786,7 +786,7 @@ static bool dhcp6c_response_is_valid(FAR void *handle, FAR const void *buf,
 
 static int dhcp6c_command(FAR void *handle, enum dhcpv6_msg_e type)
 {
-  FAR struct dhcp6c_state_s *pdhcp6c = (FAR struct dhcp6c_state_s *)handle;
+  FAR struct dhcp6c_state_s *pdhcp6c = handle;
   const int buf_length = 1536;
   FAR uint8_t *buf = (FAR uint8_t *)malloc(buf_length);
   uint32_t timeout = CONFIG_NETUTILS_DHCP6C_REQUEST_TIMEOUT < 3 ? 3 :
@@ -960,7 +960,7 @@ static int dhcp6c_handle_advert(FAR void *handle, enum dhcpv6_msg_e orig,
                                 FAR const void *opt, FAR const void *end,
                                 uint32_t elapsed)
 {
-  FAR struct dhcp6c_state_s *pdhcp6c = (FAR struct dhcp6c_state_s *)handle;
+  FAR struct dhcp6c_state_s *pdhcp6c = handle;
   uint16_t olen;
   uint16_t otype;
   FAR uint8_t *ite0;
@@ -1035,7 +1035,7 @@ static int dhcp6c_handle_advert(FAR void *handle, enum dhcpv6_msg_e orig,
 
 static int dhcp6c_commit_advert(FAR void *handle, uint32_t elapsed)
 {
-  FAR struct dhcp6c_state_s *pdhcp6c = (FAR struct dhcp6c_state_s *)handle;
+  FAR struct dhcp6c_state_s *pdhcp6c = handle;
   size_t cand_len;
   FAR struct dhcpv6_server_cand_s *c = NULL;
   FAR struct dhcpv6_server_cand_s *cand = dhcp6c_get_state(handle,
@@ -1219,7 +1219,7 @@ static int dhcp6c_handle_reply(FAR void *handle, enum dhcpv6_msg_e orig,
                                FAR const void *opt, FAR const void *end,
                                uint32_t elapsed)
 {
-  FAR struct dhcp6c_state_s *pdhcp6c = (FAR struct dhcp6c_state_s *)handle;
+  FAR struct dhcp6c_state_s *pdhcp6c = handle;
   uint16_t otype;
   uint16_t olen;
   FAR uint8_t *ite0;
@@ -1479,7 +1479,7 @@ static int dhcp6c_handle_reconfigure(FAR void *handle,
                                      FAR const void *end,
                                      uint32_t elapsed)
 {
-  FAR struct dhcp6c_state_s *pdhcp6c = (FAR struct dhcp6c_state_s *)handle;
+  FAR struct dhcp6c_state_s *pdhcp6c = handle;
   uint16_t otype;
   uint16_t olen;
   FAR uint8_t *odata;
@@ -1539,7 +1539,7 @@ static int dhcp6c_handle_rebind_reply(FAR void *handle,
 
 static int dhcp6c_single_request(FAR void *args)
 {
-  FAR struct dhcp6c_state_s *pdhcp6c = (FAR struct dhcp6c_state_s *)args;
+  FAR struct dhcp6c_state_s *pdhcp6c = args;
   FAR const char *process = NULL;
   enum dhcpv6_mode_e mode;
   enum dhcpv6_msg_e type;
@@ -1583,7 +1583,7 @@ static int dhcp6c_single_request(FAR void *args)
 
 static int dhcp6c_lease(FAR void *args, uint8_t type)
 {
-  FAR struct dhcp6c_state_s *pdhcp6c = (FAR struct dhcp6c_state_s *)args;
+  FAR struct dhcp6c_state_s *pdhcp6c = args;
   enum dhcpv6_mode_e mode = (enum dhcpv6_mode_e)type;
   size_t ia_pd_len;
   size_t ia_na_len;
@@ -1724,7 +1724,7 @@ static int dhcp6c_lease(FAR void *args, uint8_t type)
 
 static FAR void *dhcp6c_run(FAR void *args)
 {
-  FAR struct dhcp6c_state_s *pdhcp6c = (FAR struct dhcp6c_state_s *)args;
+  FAR struct dhcp6c_state_s *pdhcp6c = args;
   int ret;
 
   while (!pdhcp6c->cancel)
@@ -1925,7 +1925,7 @@ int dhcp6c_request(FAR void *handle, FAR struct dhcp6c_state *presult)
 
 int dhcp6c_request_async(FAR void *handle, dhcp6c_callback_t callback)
 {
-  FAR struct dhcp6c_state_s *pdhcp6c = (FAR struct dhcp6c_state_s *)handle;
+  FAR struct dhcp6c_state_s *pdhcp6c = handle;
   int ret;
 
   if (handle == NULL)
@@ -1952,7 +1952,7 @@ int dhcp6c_request_async(FAR void *handle, dhcp6c_callback_t callback)
 
 void dhcp6c_cancel(FAR void *handle)
 {
-  FAR struct dhcp6c_state_s *pdhcp6c = (FAR struct dhcp6c_state_s *)handle;
+  FAR struct dhcp6c_state_s *pdhcp6c = handle;
   sighandler_t old;
   int ret;
 
@@ -1987,7 +1987,7 @@ void dhcp6c_cancel(FAR void *handle)
 
 void dhcp6c_close(FAR void *handle)
 {
-  FAR struct dhcp6c_state_s *pdhcp6c = (FAR struct dhcp6c_state_s *)handle;
+  FAR struct dhcp6c_state_s *pdhcp6c = handle;
 
   if (pdhcp6c != NULL)
     {
