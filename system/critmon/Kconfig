@@ -27,7 +27,7 @@
 menuconfig SYSTEM_CRITMONITOR
 	tristate "Critical Section Monitor"
 	default n
-	depends on FS_PROCFS && !FS_PROCFS_EXCLUDE_PROCESS && SCHED_CRITMONITOR
+	depends on SCHED_CRITMONITOR_PROCFS && !FS_PROCFS_EXCLUDE_PROCESS
 	---help---
 		If the critical section monitor is enabled (CONFIGSCHED_CRITMONITOR)
 		this option will enable a critical section monitor daemon.  This daemon
