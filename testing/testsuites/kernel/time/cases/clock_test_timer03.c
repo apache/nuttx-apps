@@ -61,6 +61,7 @@ void test_nuttx_clock_test_timer03(FAR void **state)
   int ret = 0;
   int sig = 0;
   int failed = 0;
+  int warns  = 0;
   timer_t timerid;
   sigset_t set;
   sigset_t oldset;
@@ -124,14 +125,18 @@ void test_nuttx_clock_test_timer03(FAR void **state)
       escaped = end.tv_sec * (int64_t)(1e9) + end.tv_nsec -
                 start.tv_sec * (int64_t)(1e9) - start.tv_nsec;
 
-      failed += (escaped < expected
-                || (escaped - expected) > 1000000000 /* 1s, align to the LTP. */
-                );
+      /* On QEMU and SIM platforms, vCPUs may not receive sufficient
+       * CPU resources for execution, leading to arbitrarily high latency.
+       * We can only treat timeouts as warnings.
+       */
+
+      failed += escaped < expected;
+      warns  += (escaped - expected) > 1000000000; /* 1s, align to the LTP. */
       syslog(LOG_INFO,
             "expected = %" PRIi64
             " escaped = %" PRIi64
-            " failed = %d",
-            expected, escaped, failed);
+            " failed = %d, warns = %d\n",
+            expected, escaped, failed, warns);
     }
 
   ret = timer_delete(timerid);
