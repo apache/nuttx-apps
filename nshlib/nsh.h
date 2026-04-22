@@ -477,8 +477,7 @@
 #endif
 
 #undef HAVE_IRQINFO
-#if !defined(CONFIG_DISABLE_MOUNTPOINT) && defined(CONFIG_FS_PROCFS) && \
-     defined(CONFIG_SCHED_IRQMONITOR)
+#ifdef CONFIG_SCHED_IRQMONITOR_PROCFS
 #  define HAVE_IRQINFO            1
 #endif
 
