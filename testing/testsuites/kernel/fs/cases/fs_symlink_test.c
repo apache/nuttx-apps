@@ -76,6 +76,13 @@ static int test_nuttx_fs_runtest(const char *link_path)
 
   if (ret != 0)
     {
+      if (errno == ENOSYS || errno == EPERM)
+        {
+          syslog(LOG_INFO,
+                 "symlink not supported on this filesystem, skip\n");
+          return OK;
+        }
+
       return ERROR;
     }
   else

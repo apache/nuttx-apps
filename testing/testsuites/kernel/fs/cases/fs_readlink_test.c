@@ -95,6 +95,15 @@ void test_nuttx_fs_readlink01(FAR void **state)
 
   unlink(link_path);
   ret = symlink(path, link_path);
+  if (ret != 0 && (errno == ENOSYS || errno == EPERM))
+    {
+      syslog(LOG_INFO,
+             "symlink not supported on this filesystem, skip\n");
+      close(fd);
+      unlink(path);
+      return;
+    }
+
   assert_int_equal(ret, 0);
 
   /* read link */
