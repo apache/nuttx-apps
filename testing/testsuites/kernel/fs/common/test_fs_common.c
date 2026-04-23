@@ -158,7 +158,7 @@ int test_nuttx_fs_test_group_setup(void **state)
     }
 
   res = stat(CM_FSTESTDIR, &buf);
-  if (res == 0 && buf.st_mode == S_IFDIR)
+  if (res == 0 && S_ISDIR(buf.st_mode))
     {
       res = chdir(CM_FSTESTDIR);
     }
@@ -187,7 +187,7 @@ int test_nuttx_fs_test_group_setup(void **state)
           exit(1);
         }
 
-      chdir(CM_FSTESTDIR);
+      res = chdir(CM_FSTESTDIR);
     }
 
   test_state = zalloc(sizeof(struct fs_testsuites_state_s));
