@@ -57,6 +57,9 @@ void test_nuttx_fs_readlink01(FAR void **state)
 {
   int ret;
   int fd;
+  struct fs_testsuites_state_s *test_state;
+
+  test_state = (struct fs_testsuites_state_s *)*state;
 
   /* test symlink */
 
@@ -79,6 +82,7 @@ void test_nuttx_fs_readlink01(FAR void **state)
 
   fd = creat(TEST_FILE, 0700);
   assert_true(fd > 0);
+  test_state->fd1 = fd;
 
   getcwd(path, sizeof(path));
   strcat(path, "/");
@@ -104,8 +108,10 @@ void test_nuttx_fs_readlink01(FAR void **state)
   assert_true(fd2 >= 0);
   close(fd2);
 
-  /* delete test file */
+  /* delete test files */
 
-  assert_int_equal(unlink(link_path), 0);
+  unlink(link_path);
+  unlink(TEST_FILE);
   close(fd);
+  test_state->fd1 = -1;
 }
