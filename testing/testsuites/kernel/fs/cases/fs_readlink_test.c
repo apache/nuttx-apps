@@ -91,10 +91,17 @@ void test_nuttx_fs_readlink01(FAR void **state)
   getcwd(link_path, sizeof(link_path));
   strcat(link_path, "/file_link");
 
-  /* creating a soft connection */
+  /* creating a soft connection.
+   * Use a relative target so the symlink resolves correctly on filesystems
+   * that only support relative symlink targets (e.g. NuttX tmpfs rejects
+   * absolute targets with -ENOTSUP in tmpfs_find_object_from()).  The
+   * symlink is created in the same directory as the target file, so the
+   * relative name TEST_FILE resolves to the same inode as the absolute
+   * "path" on any filesystem that honors symlinks.
+   */
 
   unlink(link_path);
-  ret = symlink(path, link_path);
+  ret = symlink(TEST_FILE, link_path);
   if (ret != 0 && (errno == ENOSYS || errno == EPERM))
     {
       syslog(LOG_INFO,
