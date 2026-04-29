@@ -107,6 +107,7 @@ void test_nuttx_fs_readlink01(FAR void **state)
       syslog(LOG_INFO,
              "symlink not supported on this filesystem, skip\n");
       close(fd);
+      test_state->fd1 = -1;
       unlink(path);
       return;
     }
