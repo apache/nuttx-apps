@@ -1,0 +1,70 @@
+############################################################################
+# apps/system/nxflash/Kconfig
+#
+# SPDX-License-Identifier: Apache-2.0
+#
+# Licensed to the Apache Software Foundation (ASF) under one or more
+# contributor license agreements.  See the NOTICE file distributed with
+# this work for additional information regarding copyright ownership.  The
+# ASF licenses this file to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance with the
+# License.  You may obtain a copy of the License at
+#
+#   http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS, WITHOUT
+# WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.  See the
+# License for the specific language governing permissions and limitations
+# under the License.
+#
+############################################################################
+#
+# For a description of the syntax of this configuration file,
+# see the file kconfig-language.txt in the NuttX tools repository.
+#
+
+config SYSTEM_NXFLASH
+	bool "OpenOCD nxflash daemon"
+	default n
+	---help---
+		Resident daemon that cooperates with an OpenOCD host driver
+		to flash or read device partitions over SWD/JTAG through a
+		shared-memory mailbox.  Host side connects by resolving the
+		mailbox symbol from the stub ELF.
+
+		If LIB_LZ4 is enabled, the daemon transparently decompresses
+		LZ4-encoded write payloads in-place; otherwise compressed
+		writes are rejected with -ENOSYS.
+
+if SYSTEM_NXFLASH
+
+config SYSTEM_NXFLASH_STACKSIZE
+	int "nxflash daemon stack size"
+	default DEFAULT_TASK_STACKSIZE
+
+config SYSTEM_NXFLASH_PRIORITY
+	int "nxflash daemon priority"
+	default 100
+
+config SYSTEM_NXFLASH_BUFSIZE
+	int "nxflash mailbox data buffer size (bytes)"
+	default 131072
+	---help---
+		Size of the shared data buffer embedded in the g_nxflash
+		symbol.  Host derives this size at probe time from the
+		symbol's total ELF size minus offsetof(buf).
+
+config SYSTEM_NXFLASH_CMD_SYSTEM
+	bool "Enable NXFLASH_CMD_SYSTEM (shell command execution)"
+	default n
+	depends on PIPES
+	depends on LIBC_EXECFUNCS
+	depends on SCHED_WAITPID
+	---help---
+		Allows the host to run arbitrary shell commands on the
+		target via dpopen() and collect their stdout into the
+		mailbox buffer.  Disabled by default since it enlarges
+		the attack surface.
+
+endif
