@@ -134,6 +134,7 @@ static int do_rexec(FAR struct rexec_arg_s *arg)
 
       if (fds[0].revents & POLLHUP)
         {
+          ret = 0;
           break;
         }
 
