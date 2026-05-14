@@ -73,7 +73,7 @@ static FAR void *thread_spinlock(FAR void *parameter)
  * Public Functions
  ****************************************************************************/
 
-void main(void)
+int main(int argc, FAR char *argv[])
 {
   spinlock_t lock = SP_UNLOCKED;
   int result = 0;
@@ -84,6 +84,9 @@ void main(void)
 
   int status;
   int i;
+
+  UNUSED(argc);
+  UNUSED(argv);
 
   para.result = &result;
   para.lock = &lock;
@@ -110,4 +113,5 @@ void main(void)
   assert(result == THREAD_NUM * TEST_NUM);
 
   printf("total_time: %" PRIu64 "\n", (uint64_t)(end - start));
+  return 0;
 }
