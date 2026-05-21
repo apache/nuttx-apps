@@ -56,13 +56,16 @@
  * Name: netlib_check_ifconflict
  *
  * Description:
- *   Check the network driver ip conflict
+ *   Check the network driver ip conflict and ACD state
  *
  * Parameters:
  *   ifname   The name of the interface to use
  *
  * Return:
- *   0 on no conflict; a nagtive on failure; 1 on conflict
+ *   0 on no conflict and ACD not active;
+ *   1 on conflict;
+ *   2 on ACD in progress or monitoring (announcing/finished);
+ *   a negative value on failure
  *
  ****************************************************************************/
 
@@ -94,6 +97,11 @@ int netlib_check_ifconflict(FAR const char *ifname)
       if (strstr(line, "conflict!") != NULL)
         {
           conflict = 1;
+          break;
+        }
+      else if (strstr(line, "acd:ann") != NULL)
+        {
+          conflict = 2;
           break;
         }
     }
