@@ -27,6 +27,7 @@
 #include <nuttx/config.h>
 
 #include <stdbool.h>
+#include <sched.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <time.h>
@@ -34,6 +35,7 @@
 
 #include <nuttx/clock.h>
 #include <nuttx/jump_label.h>
+#include <nuttx/percpu.h>
 
 /****************************************************************************
  * Pre-processor Definitions
@@ -61,6 +63,7 @@ struct perf_result_s
  */
 
 static DEFINE_STATIC_KEY_FALSE(g_false_key);
+#define g_false_key REFERENCE_STATIC_KEY(g_false_key)
 
 /* API 2: DEFINE_STATIC_KEY_TRUE + static_branch_likely
  * Initial state: enabled (true). Branch body is the hot path.
@@ -68,6 +71,7 @@ static DEFINE_STATIC_KEY_FALSE(g_false_key);
  */
 
 static DEFINE_STATIC_KEY_TRUE(g_true_key);
+#define g_true_key REFERENCE_STATIC_KEY(g_true_key)
 
 /* API 3: DEFINE_STATIC_KEY_MAYBE + static_branch_maybe
  * Key type determined by Kconfig at compile time.
@@ -77,6 +81,7 @@ static DEFINE_STATIC_KEY_TRUE(g_true_key);
 
 static DEFINE_STATIC_KEY_MAYBE(CONFIG_EXAMPLES_JUMP_LABEL_MAYBE_ENABLED,
                                g_maybe_key);
+#define g_maybe_key REFERENCE_STATIC_KEY(g_maybe_key)
 
 /* Volatile counter to prevent compiler from optimizing away branches */
 
@@ -559,6 +564,9 @@ int main(int argc, FAR char *argv[])
   printf("Backend: arch jump_label (binary patching)\n");
 #else
   printf("Backend: fallback (volatile bool)\n");
+#endif
+#ifdef CONFIG_ARCH_JUMP_LABEL_PER_CPU
+  printf("Per-CPU: enabled (cpu%d)\n", sched_getcpu());
 #endif
 
   /* Run all three API demos */
