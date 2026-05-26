@@ -175,7 +175,7 @@ int main(int argc, FAR char *argv[])
   cfg.sport = IPERF_DEFAULT_PORT;
   cfg.dport = IPERF_DEFAULT_PORT;
 
-  while ((opt = getopt_long(argc, argv, "sua:c:B:p:i:t:",
+  while ((opt = getopt_long(argc, argv, "suac:B:p:i:t:",
                             loptions, NULL)) != -1)
     {
       switch (opt)
