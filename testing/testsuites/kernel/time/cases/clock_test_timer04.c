@@ -50,7 +50,7 @@
  */
 
 #define SIG SIGRTMIN
-#define CLOCKID CLOCK_REALTIME
+#define CLOCKID CLOCK_MONOTONIC
 
 /****************************************************************************
  * Private Data
