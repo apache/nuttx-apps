@@ -42,6 +42,12 @@
 #include "TimeTest.h"
 
 /****************************************************************************
+ * Pre-processor Definitions
+ ****************************************************************************/
+
+#define CLOCKID CLOCK_MONOTONIC
+
+/****************************************************************************
  * Private Data
  ****************************************************************************/
 
@@ -117,7 +123,7 @@ void test_nuttx_clock_test_timer05(FAR void **state)
   its.it_value.tv_nsec = 0;
   its.it_interval.tv_sec = its.it_value.tv_sec;
   its.it_interval.tv_nsec = its.it_value.tv_nsec;
-  ret = timer_create(CLOCK_REALTIME, &sev, &timerid01);
+  ret = timer_create(CLOCKID, &sev, &timerid01);
   syslog(LOG_INFO, "timer_settime 0x%"PRIxPTR": %d", timerid01, ret);
   assert_int_equal(ret, 0);
 
@@ -131,7 +137,7 @@ void test_nuttx_clock_test_timer05(FAR void **state)
   its.it_interval.tv_nsec = its.it_value.tv_nsec;
 
   sev.sigev_value.sival_ptr = (void *)tempsighandler02;
-  ret = timer_create(CLOCK_REALTIME, &sev, &timerid02);
+  ret = timer_create(CLOCKID, &sev, &timerid02);
   syslog(LOG_INFO, "timer_settime 0x%"PRIxPTR": %d", timerid02, ret);
   assert_int_equal(ret, 0);
 
