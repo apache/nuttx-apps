@@ -306,6 +306,18 @@ static void _event_handler(struct telnet_s *telnet,
 
       case TELNET_EV_DATA:
         _input(user, ev->data.buffer, ev->data.size);
+
+        /* _input -> _online may have processed a "quit" command which
+         * closes the socket and frees user->telnet.  Accessing the freed
+         * telnet handle below would then be a use-after-free, so skip the
+         * negotiation once the user has been torn down.
+         */
+
+        if (user->sock == -1)
+          {
+            break;
+          }
+
         telnet_negotiate(telnet, TELNET_WONT, TELNET_TELOPT_ECHO);
         telnet_negotiate(telnet, TELNET_WILL, TELNET_TELOPT_ECHO);
         break;
