@@ -186,9 +186,11 @@ int nsh_session(FAR struct console_stdio_s *pstate,
       else
         {
 #ifndef CONFIG_NSH_DISABLESCRIPT
-          /* Execute the shell script */
+          /* Execute the shell script, passing remaining args as
+           * positional parameters ($1, $2, ...).
+           */
 
-          return nsh_script(vtbl, argv[0], argv[1], true);
+          return nsh_script(vtbl, argc, argv, true);
 #else
           return EXIT_FAILURE;
 #endif

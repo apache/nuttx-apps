@@ -28,6 +28,8 @@
 
 #include <fcntl.h>
 #include <sched.h>
+#include <stdlib.h>
+#include <string.h>
 #include <unistd.h>
 
 #include "nsh.h"
@@ -36,6 +38,14 @@
 #include <system/readline.h>
 
 #ifndef CONFIG_NSH_DISABLESCRIPT
+
+/****************************************************************************
+ * Pre-processor Definitions
+ ****************************************************************************/
+
+/* Room for $#, the number of positional parameters as a decimal string */
+
+#define NSH_ARGCSTR_SIZE 12
 
 /****************************************************************************
  * Private Data
@@ -51,9 +61,7 @@ static bool g_nsh_script_initialized;
 
 #if defined(CONFIG_ETC_ROMFS) || defined(CONFIG_NSH_ROMFSRC)
 static int nsh_script_redirect(FAR struct nsh_vtbl_s *vtbl,
-                               FAR const char *cmd,
-                               FAR const char *path,
-                               bool log)
+                               int argc, FAR char **argv, bool log)
 {
   uint8_t save[SAVE_SIZE];
   int fd = -1;
@@ -69,7 +77,7 @@ static int nsh_script_redirect(FAR struct nsh_vtbl_s *vtbl,
         }
     }
 
-  ret = nsh_script(vtbl, cmd, path, log);
+  ret = nsh_script(vtbl, argc, argv, log);
   if (CONFIG_NSH_SCRIPT_REDIRECT_PATH[0])
     {
       if (fd > 0)
@@ -94,21 +102,79 @@ static int nsh_script_redirect(FAR struct nsh_vtbl_s *vtbl,
  *
  ****************************************************************************/
 
-int nsh_script(FAR struct nsh_vtbl_s *vtbl, FAR const FAR char *cmd,
-               FAR const char *path, bool log)
+int nsh_script(FAR struct nsh_vtbl_s *vtbl,
+               int argc, FAR char **argv, bool log)
 {
   FAR char *fullpath;
-  int savestream;
   FAR char *buffer;
+  FAR char **saveargv;
+  FAR char *saveargcstr;
+  FAR char *saveargstr;
+  FAR char **args;
+  FAR char *argcstr;
+  FAR char *argstr;
+  FAR char *str;
+  size_t len;
+  size_t n;
+  int savestream;
+  int saveargc;
   int ret = ERROR;
+  int i;
 
   /* The path to the script may relative to the current working directory */
 
-  fullpath = nsh_getfullpath(vtbl, path);
+  fullpath = nsh_getfullpath(vtbl, argv[1]);
   if (!fullpath)
     {
       return ERROR;
     }
+
+  /* Copy the positional parameters ($0 = script path, $1.. = arguments).
+   * The arguments of "source" point into the line buffer, which is
+   * overwritten when the script lines are read.  The parameters do not
+   * change while the script runs, so $* and $# are built here too, in the
+   * same allocation: the pointers, the parameters, $* and then $#.
+   */
+
+  len = argc * sizeof(FAR char *) + 1 + NSH_ARGCSTR_SIZE;
+  for (i = 1; i < argc; i++)
+    {
+      n = strlen(argv[i]) + 1;
+      len += i > 1 ? 2 * n : n;
+    }
+
+  args = malloc(len);
+  if (args == NULL)
+    {
+      nsh_freefullpath(fullpath);
+      return ERROR;
+    }
+
+  str = (FAR char *)&args[argc];
+  for (i = 1; i < argc; i++)
+    {
+      args[i - 1] = str;
+      strcpy(str, argv[i]);
+      str += strlen(str) + 1;
+    }
+
+  args[argc - 1] = NULL;
+
+  argstr = str;
+  *str = '\0';
+  for (i = 2; i < argc; i++)
+    {
+      if (i > 2)
+        {
+          *str++ = ' ';
+        }
+
+      strcpy(str, argv[i]);
+      str += strlen(str);
+    }
+
+  argcstr = str + 1;
+  itoa(argc - 2, argcstr, 10);
 
   /* Get a reference to the common input buffer */
 
@@ -126,18 +192,30 @@ int nsh_script(FAR struct nsh_vtbl_s *vtbl, FAR const FAR char *cmd,
         {
           if (log)
             {
-              nsh_error(vtbl, g_fmtcmdfailed, cmd, "open", NSH_ERRNO);
+              nsh_error(vtbl, g_fmtcmdfailed, argv[0], "open", NSH_ERRNO);
             }
 
-          /* Free the allocated path */
+          /* Free the allocated path and parameters */
 
           nsh_freefullpath(fullpath);
+          free(args);
 
           /* Restore the parent script stream */
 
           vtbl->np.np_fd = savestream;
           return ERROR;
         }
+
+      /* Save the parent positional parameters and set the new ones */
+
+      saveargc    = vtbl->np.np_argc;
+      saveargv    = vtbl->np.np_argv;
+      saveargcstr = vtbl->np.np_argcstr;
+      saveargstr  = vtbl->np.np_argstr;
+      vtbl->np.np_argc    = argc - 1;
+      vtbl->np.np_argv    = args;
+      vtbl->np.np_argcstr = argcstr;
+      vtbl->np.np_argstr  = argstr;
 
       /* Loop, processing each command line in the script file (or
        * until an error occurs)
@@ -192,14 +270,19 @@ int nsh_script(FAR struct nsh_vtbl_s *vtbl, FAR const FAR char *cmd,
 
       close(vtbl->np.np_fd);
 
-      /* Restore the parent script stream */
+      /* Restore the parent script stream and positional parameters */
 
-      vtbl->np.np_fd = savestream;
+      vtbl->np.np_fd      = savestream;
+      vtbl->np.np_argc    = saveargc;
+      vtbl->np.np_argv    = saveargv;
+      vtbl->np.np_argcstr = saveargcstr;
+      vtbl->np.np_argstr  = saveargstr;
     }
 
-  /* Free the allocated path */
+  /* Free the allocated path and parameters */
 
   nsh_freefullpath(fullpath);
+  free(args);
   return ret;
 }
 
@@ -215,11 +298,18 @@ int nsh_script(FAR struct nsh_vtbl_s *vtbl, FAR const FAR char *cmd,
 #ifdef CONFIG_ETC_ROMFS
 int nsh_sysinitscript(FAR struct nsh_vtbl_s *vtbl)
 {
+  FAR char *argv[] =
+  {
+    "sysinit",
+    NSH_SYSINITPATH,
+    NULL
+  };
+
   /* Since most existing systems only use the NSH_INITPATH script file.
    * Do not log error output for a missing NSH_SYSINITPATH script file.
    */
 
-  return nsh_script_redirect(vtbl, "sysinit", NSH_SYSINITPATH, false);
+  return nsh_script_redirect(vtbl, 2, argv, false);
 }
 #endif
 
@@ -251,7 +341,14 @@ int nsh_initscript(FAR struct nsh_vtbl_s *vtbl)
 
   if (!already)
     {
-      ret = nsh_script_redirect(vtbl, "init", NSH_INITPATH, true);
+      FAR char *argv[] =
+      {
+        "init",
+        NSH_INITPATH,
+        NULL
+      };
+
+      ret = nsh_script_redirect(vtbl, 2, argv, true);
 #ifndef CONFIG_NSH_DISABLESCRIPT
       /* Reset the option flags */
 
@@ -274,7 +371,14 @@ int nsh_initscript(FAR struct nsh_vtbl_s *vtbl)
 #ifdef CONFIG_NSH_ROMFSRC
 int nsh_loginscript(FAR struct nsh_vtbl_s *vtbl)
 {
-  return nsh_script_redirect(vtbl, "login", NSH_RCPATH, true);
+  FAR char *argv[] =
+  {
+    "login",
+    NSH_RCPATH,
+    NULL
+  };
+
+  return nsh_script_redirect(vtbl, 2, argv, true);
 }
 #endif
 #endif /* CONFIG_ETC_ROMFS */

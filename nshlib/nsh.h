@@ -650,6 +650,13 @@ struct nsh_parser_s
 
 #ifndef CONFIG_NSH_DISABLESCRIPT
   uint8_t  np_flags;     /* See nsh_npflags_e above */
+
+  /* Positional parameters of the running script ($0..$9, $#, $*, $@) */
+
+  int      np_argc;      /* Number of parameters, $0 included */
+  FAR char **np_argv;    /* Parameter values */
+  FAR char *np_argcstr;  /* $#: number of parameters, $0 excluded */
+  FAR char *np_argstr;   /* $* and $@: parameters joined by spaces */
 #endif
 #ifndef CONFIG_NSH_DISABLEBG
   int      np_nice;      /* "nice" value applied to last background cmd */
@@ -779,8 +786,8 @@ void nsh_aliasfree(FAR struct nsh_vtbl_s *vtbl,
 #endif
 
 #ifndef CONFIG_NSH_DISABLESCRIPT
-int nsh_script(FAR struct nsh_vtbl_s *vtbl, FAR const char *cmd,
-               FAR const char *path, bool log);
+int nsh_script(FAR struct nsh_vtbl_s *vtbl,
+               int argc, FAR char **argv, bool log);
 #ifdef CONFIG_ETC_ROMFS
 int nsh_sysinitscript(FAR struct nsh_vtbl_s *vtbl);
 int nsh_initscript(FAR struct nsh_vtbl_s *vtbl);
