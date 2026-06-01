@@ -26,6 +26,7 @@
 
 #include <nuttx/config.h>
 
+#include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <fcntl.h>
@@ -54,12 +55,13 @@
 
 /* If CONFIG_NSH_CMDPARMS or CONFIG_NSH_ARGCAT is enabled, then we will need
  * retain a list of memory allocations to be freed at the completion of
- * command processing.
+ * command processing.  Scripts need it for the copies of the positional
+ * parameters without CONFIG_NSH_ARGCAT.
  */
 
 #undef HAVE_MEMLIST
 #if defined(CONFIG_NSH_CMDPARMS) || defined(CONFIG_NSH_ALIAS) || \
-    defined(CONFIG_NSH_ARGCAT)
+    defined(CONFIG_NSH_ARGCAT) || !defined(CONFIG_NSH_DISABLESCRIPT)
 #  define HAVE_MEMLIST 1
 #endif
 
@@ -81,9 +83,15 @@
 #  define ALIAS_ALLOCS           0
 #endif
 
+/* Without CONFIG_NSH_ARGCAT, every argument of a command line in a script
+ * can be a copy of a positional parameter.
+ */
+
 #if defined(HAVE_MEMLIST) && !defined(CONFIG_NSH_MAXALLOCS)
 #  ifdef CONFIG_NSH_ARGCAT
 #    define CONFIG_NSH_MAXALLOCS ((2*CONFIG_NSH_MAXARGUMENTS) + ALIAS_ALLOCS)
+#  elif !defined(CONFIG_NSH_DISABLESCRIPT)
+#    define CONFIG_NSH_MAXALLOCS (MAX_ARGV_ENTRIES + ALIAS_ALLOCS)
 #  else
 #    define CONFIG_NSH_MAXALLOCS (CONFIG_NSH_MAXARGUMENTS + ALIAS_ALLOCS)
 #  endif
@@ -738,6 +746,36 @@ static FAR char *nsh_envexpand(FAR struct nsh_vtbl_s *vtbl,
       itoa(vtbl->np.np_lastpid, vtbl->np.np_pids, 10);
       return vtbl->np.np_pids;
     }
+
+#ifndef CONFIG_NSH_DISABLESCRIPT
+  /* Check for positional parameters $0..$9, $#, $*, $@ */
+
+  else if (varname[0] >= '0' && varname[0] <= '9' && varname[1] == '\0')
+    {
+      int idx = varname[0] - '0';
+
+      if (idx < vtbl->np.np_argc)
+        {
+          return vtbl->np.np_argv[idx];
+        }
+
+      return (FAR char *)g_nullstring;
+    }
+  else if (strcmp(varname, "#") == 0)
+    {
+      /* $# = number of positional params (excluding $0) */
+
+      return vtbl->np.np_argcstr ? vtbl->np.np_argcstr : (FAR char *)"0";
+    }
+  else if (strcmp(varname, "*") == 0 || strcmp(varname, "@") == 0)
+    {
+      /* $* and $@ = all positional params joined by space */
+
+      return vtbl->np.np_argstr ? vtbl->np.np_argstr :
+                                  (FAR char *)g_nullstring;
+    }
+#endif /* CONFIG_NSH_DISABLESCRIPT */
+
   else
     {
       FAR char *value;
@@ -1021,6 +1059,7 @@ static FAR char *nsh_argexpand(FAR struct nsh_vtbl_s *vtbl,
         {
           FAR const char *envstr;
           FAR char *rptr;
+          char savech = '\0';
 
           /* Replace the dollar sign with a NUL terminator and add the
            * intervening character to the concatenated string.
@@ -1033,8 +1072,7 @@ static FAR char *nsh_argexpand(FAR struct nsh_vtbl_s *vtbl,
           /* Find the end of the environment variable reference.  If the
            * dollar sign ('$') is followed by a left bracket ('{') then the
            * variable name is terminated with the right bracket character
-           * ('}').  Otherwise, the variable name goes to the end of the
-           * argument.
+           * ('}').  Otherwise, parse the variable name boundary.
            */
 
           if (*ptr == '{')
@@ -1059,16 +1097,37 @@ static FAR char *nsh_argexpand(FAR struct nsh_vtbl_s *vtbl,
               *rptr   = '\0';
               working = rptr + 1;
             }
+          else if ((*ptr >= '0' && *ptr <= '9') ||
+                   *ptr == '#' || *ptr == '*' || *ptr == '@' ||
+                   *ptr == '?' || *ptr == '!')
+            {
+              /* Single-character special variable */
+
+              working = ptr + 1;
+              savech = *working;
+              *working = '\0';
+            }
           else
             {
-              /* Set working to the NUL terminator at the end of the string.
-               *
-               * REVISIT:  Needs logic to get the size of the variable name
-               * based on parsing the name string which must be of the form
-               * [a-zA-Z_]+[a-zA-Z0-9_]*
-               */
+              /* Regular variable name [a-zA-Z_][a-zA-Z0-9_]* */
 
-              working = ptr + strlen(ptr);
+              working = ptr;
+              while (*working == '_' || isalnum((unsigned char)*working))
+                {
+                  working++;
+                }
+
+              /* A '$' that is not followed by a name is kept as is */
+
+              if (working == ptr)
+                {
+                  argument    = nsh_strcat(vtbl, argument, "$");
+                  *allocation = argument;
+                  continue;
+                }
+
+              savech = *working;
+              *working = '\0';
             }
 
           /* Then get the value of the environment variable.  On errors,
@@ -1087,6 +1146,13 @@ static FAR char *nsh_argexpand(FAR struct nsh_vtbl_s *vtbl,
 #endif
             {
               nsh_output(vtbl, "  %s=%s\n", ptr, envstr ? envstr : "(null)");
+            }
+
+          /* Restore the saved character if needed */
+
+          if (savech)
+            {
+              *working = savech;
             }
 
           /* Concatenate the result of the operation with the accumulated
@@ -1173,6 +1239,25 @@ static FAR char *nsh_argexpand(FAR struct nsh_vtbl_s *vtbl,
         }
 
       argument = nsh_envexpand(vtbl, cmdline + 1);
+
+#ifndef CONFIG_NSH_DISABLESCRIPT
+      /* An unquoted expansion is split at its spaces in place.  Return a
+       * copy of a positional parameter, so that splitting it does not
+       * change the parameter for the rest of the script.
+       */
+
+      if ((isdigit((unsigned char)cmdline[1]) ||
+           cmdline[1] == '*' || cmdline[1] == '@') && cmdline[2] == '\0')
+        {
+          FAR char *copy = strdup(argument);
+
+          if (copy != NULL)
+            {
+              *allocation = copy;
+              argument    = copy;
+            }
+        }
+#endif
     }
   else
 #endif
