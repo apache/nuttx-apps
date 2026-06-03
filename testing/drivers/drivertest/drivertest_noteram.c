@@ -242,36 +242,36 @@ static void test_noteram_overwrite_mode(FAR void **state)
 
   /* Get current overwrite mode */
 
-  ret = ioctl(fd, NOTE_GETMODE, (unsigned long)&orig);
+  ret = ioctl(fd, NOTE_GETOVERWRITE, (unsigned long)&orig);
   assert_return_code(ret, OK);
 
   /* Set to disable */
 
   mode = NOTE_MODE_OVERWRITE_DISABLE;
-  ret = ioctl(fd, NOTE_SETMODE, (unsigned long)&mode);
+  ret = ioctl(fd, NOTE_SETOVERWRITE, (unsigned long)&mode);
   assert_return_code(ret, OK);
 
   /* Verify */
 
   mode = 0xff;
-  ret = ioctl(fd, NOTE_GETMODE, (unsigned long)&mode);
+  ret = ioctl(fd, NOTE_GETOVERWRITE, (unsigned long)&mode);
   assert_return_code(ret, OK);
   assert_int_equal(mode, NOTE_MODE_OVERWRITE_DISABLE);
 
   /* Set to enable */
 
   mode = NOTE_MODE_OVERWRITE_ENABLE;
-  ret = ioctl(fd, NOTE_SETMODE, (unsigned long)&mode);
+  ret = ioctl(fd, NOTE_SETOVERWRITE, (unsigned long)&mode);
   assert_return_code(ret, OK);
 
   mode = 0xff;
-  ret = ioctl(fd, NOTE_GETMODE, (unsigned long)&mode);
+  ret = ioctl(fd, NOTE_GETOVERWRITE, (unsigned long)&mode);
   assert_return_code(ret, OK);
   assert_int_equal(mode, NOTE_MODE_OVERWRITE_ENABLE);
 
   /* Restore original mode */
 
-  ret = ioctl(fd, NOTE_SETMODE, (unsigned long)&orig);
+  ret = ioctl(fd, NOTE_SETOVERWRITE, (unsigned long)&orig);
   assert_return_code(ret, OK);
 
   close(fd);
@@ -470,11 +470,11 @@ static void test_noteram_ioctl_invalid(FAR void **state)
   fd = open(tstate->devpath, O_RDONLY);
   assert_true(fd > 0);
 
-  ret = ioctl(fd, NOTE_GETMODE, 0);
+  ret = ioctl(fd, NOTE_GETOVERWRITE, 0);
   assert_int_equal(ret, -1);
   assert_int_equal(errno, EINVAL);
 
-  ret = ioctl(fd, NOTE_SETMODE, 0);
+  ret = ioctl(fd, NOTE_SETOVERWRITE, 0);
   assert_int_equal(ret, -1);
   assert_int_equal(errno, EINVAL);
 
