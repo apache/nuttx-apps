@@ -123,7 +123,7 @@ bool trace_dump_get_overwrite(int fd)
 {
   unsigned int mode = 0;
 
-  ioctl(fd, NOTE_GETMODE, (unsigned long)&mode);
+  ioctl(fd, NOTE_GETOVERWRITE, (unsigned long)&mode);
 
   return mode == NOTE_MODE_OVERWRITE_ENABLE;
 }
@@ -143,5 +143,5 @@ void trace_dump_set_overwrite(int fd, bool enable)
   mode = enable ? NOTE_MODE_OVERWRITE_ENABLE :
                   NOTE_MODE_OVERWRITE_DISABLE;
 
-  ioctl(fd, NOTE_SETMODE, (unsigned long)&mode);
+  ioctl(fd, NOTE_SETOVERWRITE, (unsigned long)&mode);
 }
