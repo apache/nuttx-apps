@@ -32,6 +32,27 @@
 #include "netutils/ntpclient.h"
 
 /****************************************************************************
+ * Private Functions
+ ****************************************************************************/
+
+/****************************************************************************
+ * Name: ntpc_usage
+ ****************************************************************************/
+
+static void ntpc_usage(FAR const char *progname)
+{
+  fprintf(stderr, "Usage: %s [<server>[;<server>...]]\n", progname);
+  fprintf(stderr,
+          "  Start the NTP daemon.\n"
+          "  Without arguments, servers are taken from DHCP or the\n"
+          "  build-time configuration.\n"
+          "  With an argument, a ';'-separated list of NTP server\n"
+          "  hostnames or IP addresses can be specified, e.g.:\n"
+          "    %s \"pool.ntp.org;time.google.com\"\n",
+          progname);
+}
+
+/****************************************************************************
  * Public Functions
  ****************************************************************************/
 
@@ -43,10 +64,29 @@ int main(int argc, FAR char *argv[])
 {
   int pid;
 
-  printf("Starting NTP client...\n");
-  printf("Using NTP servers: %s\n", CONFIG_NETUTILS_NTPCLIENT_SERVER);
+  if (argc > 2)
+    {
+      ntpc_usage(argv[0]);
+      return EXIT_FAILURE;
+    }
 
-  pid = ntpc_start();
+  printf("Starting NTP client...\n");
+
+  if (argc == 2)
+    {
+      /* A specific NTP server (list) was provided on the command line. */
+
+      printf("Using NTP servers: %s\n", argv[1]);
+      pid = ntpc_start_with_list(argv[1]);
+    }
+  else
+    {
+      /* Use the default servers from DHCP or the build-time config. */
+
+      printf("Using NTP servers: %s\n", CONFIG_NETUTILS_NTPCLIENT_SERVER);
+      pid = ntpc_start();
+    }
+
   if (pid < 0)
     {
       fprintf(stderr, "ERROR: ntpc_start() failed\n");
