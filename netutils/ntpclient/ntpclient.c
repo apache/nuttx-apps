@@ -1869,9 +1869,20 @@ int ntpc_stop(void)
               break;
             }
 
-          /* Wait for the NTP client to respond to the stop request */
+          /* Wait for the NTP client to respond to the stop request.
+           *
+           * The lock must be released before blocking on the sync
+           * semaphore.  Otherwise the daemon, which needs to take this
+           * same lock (e.g. when saving samples for ntpc_status()),
+           * could never make progress to post the sync semaphore,
+           * resulting in a deadlock.  Re-acquire the lock afterwards so
+           * that the state is read under the lock and the final
+           * sem_post() below stays balanced.
+           */
 
+          sem_post(&g_ntpc_daemon.lock);
           sem_wait(&g_ntpc_daemon.sync);
+          sem_wait(&g_ntpc_daemon.lock);
         }
       while (g_ntpc_daemon.state == NTP_STOP_REQUESTED);
     }
