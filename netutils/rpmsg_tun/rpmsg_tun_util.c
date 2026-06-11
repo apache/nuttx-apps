@@ -411,7 +411,7 @@ static int rpmsg_tun_from_socket(int tunfd, int rpmsgfd,
       ret = write(tunfd, buf->data, buf->len);
       if (ret < 0)
         {
-          return errno == EAGAIN ? 1 : -errno;
+          return (errno == EAGAIN || errno == ENOMEM) ? 1 : -errno;
         }
       else if (ret != buf->len)
         {
@@ -549,10 +549,11 @@ int rpmsg_tun_connect(const char *cpu, const char *name)
   struct sockaddr_rpmsg addr;
   int on = 1;
   int fd;
+  int ret;
 
   /* Create rpmsg socket */
 
-  fd = socket(AF_RPMSG, SOCK_STREAM | SOCK_CLOEXEC, 0);
+  fd = socket(AF_RPMSG, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
   if (fd < 0)
     {
       return -errno;
@@ -567,14 +568,44 @@ int rpmsg_tun_connect(const char *cpu, const char *name)
 
   /* Connect to remote server */
 
-  if (connect(fd, (struct sockaddr *)&addr, sizeof(addr)) < 0)
+  ret = connect(fd, (struct sockaddr *)&addr, sizeof(addr));
+  if (ret < 0)
+    {
+      if (errno == EINPROGRESS)
+        {
+          /* Non-blocking socket, wait for connection completion */
+
+          struct pollfd pfd;
+
+          memset(&pfd, 0, sizeof(pfd));
+          pfd.fd = fd;
+          pfd.events = POLLOUT;
+
+          /* Wait for POLLOUT event (connection ready) */
+
+          ret = poll(&pfd, 1, -1);
+          if (ret <= 0 || (pfd.revents & (POLLERR | POLLHUP)))
+            {
+              goto error;
+            }
+        }
+      else if (errno != EISCONN)
+        {
+          goto error;
+        }
+    }
+
+  if (ioctl(fd, FIONBIO, (uintptr_t)&on) < 0)
     {
       close(fd);
       return -errno;
     }
 
-  ioctl(fd, FIONBIO, (uintptr_t)&on);
   return fd;
+
+error:
+  close(fd);
+  return -errno;
 }
 
 /****************************************************************************
@@ -624,12 +655,40 @@ int rpmsg_tun_accept(const char *name)
       goto out;
     }
 
-  /* Accept the connection */
+  /* Wait for an incoming connection using poll(), then accept it.  Using
+   * poll() blocks efficiently in the kernel until a connection is pending,
+   * which avoids repeatedly calling into the rpmsg driver via accept() and
+   * busy-looping on EAGAIN.  A spurious POLLIN that yields EAGAIN simply
+   * loops back to poll().
+   */
 
-  ret = accept4(fd, NULL, NULL, SOCK_CLOEXEC | SOCK_NONBLOCK);
-  if (ret < 0)
+  for (; ; )
     {
-      goto out;
+      struct pollfd pfd;
+
+      memset(&pfd, 0, sizeof(pfd));
+      pfd.fd = fd;
+      pfd.events = POLLIN;
+
+      if (poll(&pfd, 1, -1) < 0)
+        {
+          if (errno == EINTR)
+            {
+              continue;
+            }
+
+          goto out;
+        }
+
+      ret = accept4(fd, NULL, NULL, SOCK_CLOEXEC | SOCK_NONBLOCK);
+      if (ret >= 0)
+        {
+          break;
+        }
+      else if (errno != EAGAIN && errno != EINTR)
+        {
+          goto out;
+        }
     }
 
   close(fd);
