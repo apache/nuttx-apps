@@ -2791,14 +2791,9 @@ static int ftpd_command_port(FAR struct ftpd_session_s *session)
       temp = atoi(str);
       if (temp < 0 || temp > 255)
         {
-          ret = ftpd_response(session->cmd.sd, session->txtimeout,
-                              g_respfmt1, 501, ' ',
-                              "Illegal PORT command");
-          if (ret < 0)
-            {
-              nerr("ERROR: ftpd_response failed: %d\n", ret);
-              return ret;
-            }
+          return ftpd_response(session->cmd.sd, session->txtimeout,
+                               g_respfmt1, 501, ' ',
+                               "Illegal PORT command");
         }
 
       value[index++] = (uint8_t)temp;
@@ -2818,10 +2813,13 @@ static int ftpd_command_port(FAR struct ftpd_session_s *session)
 
   session->data.addr.in4.sin_family = AF_INET;
 
-  utemp = (value[0] << 24) | (value[1] << 16) | (value[2] << 8) | (value[3]);
+  utemp = ((unsigned int)value[0] << 24) |
+          ((unsigned int)value[1] << 16) |
+          ((unsigned int)value[2] << 8) |
+          (unsigned int)value[3];
   session->data.addr.in4.sin_addr.s_addr = htonl((long)utemp);
 
-  utemp = (value[4] << 8) | (value[5]);
+  utemp = ((unsigned int)value[4] << 8) | (unsigned int)value[5];
   session->data.addr.in4.sin_port = htons((short)utemp);
 
 #else /* Follow command socket address */
