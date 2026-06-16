@@ -2763,7 +2763,6 @@ static int ftpd_command_port(FAR struct ftpd_session_s *session)
   int temp;
   FAR char *str;
   int index;
-  int ret;
 
   index = 0;
   while (index < 6)
@@ -2807,8 +2806,6 @@ static int ftpd_command_port(FAR struct ftpd_session_s *session)
 
   ftpd_dataclose(session);
 
-#if 1 /* Follow param */
-
   memset(&session->data.addr, 0, sizeof(session->data.addr));
 
   session->data.addr.in4.sin_family = AF_INET;
@@ -2821,42 +2818,6 @@ static int ftpd_command_port(FAR struct ftpd_session_s *session)
 
   utemp = ((unsigned int)value[4] << 8) | (unsigned int)value[5];
   session->data.addr.in4.sin_port = htons((short)utemp);
-
-#else /* Follow command socket address */
-
-  session->data.addrlen = sizeof(session->data.addr);
-  ret = getpeername(session->cmd.sd, (struct sockaddr *)&session->data.addr,
-                   &session->data.addrlen);
-  if (ret >= 0)
-    {
-      if (session->data.addr.ss.ss_family != AF_INET)
-        {
-          memset(&session->data.addr, 0, sizeof(session->data.addr));
-
-          session->data.addr.in4.sin_family = AF_INET;
-
-          utemp = (value[0] << 24) | (value[1] << 16) |
-                  (value[2] << 8) | (value[3]);
-          session->data.addr.in4.sin_addr.s_addr = htonl(utemp);
-        }
-
-      utemp = (value[4] << 8) | (value[5]);
-      session->data.addr.in4.sin_port = htons(utemp);
-    }
-  else
-    {
-      memset(&session->data.addr, 0, sizeof(session->data.addr));
-
-      session->data.addr.in4.sin_family = AF_INET;
-
-      utemp = (value[0] << 24) | (value[1] << 16) |
-              (value[2] << 8) | (value[3]);
-      session->data.addr.in4.sin_addr.s_addr = htonl(utemp);
-    }
-
-  utemp = (value[4] << 8) | (value[5]);
-  session->data.addr.in4.sin_port = htons(utemp);
-#endif
 
   return ftpd_response(session->cmd.sd, session->txtimeout,
                        g_respfmt1, 200, ' ',
