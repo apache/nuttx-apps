@@ -53,6 +53,8 @@
 #define TEST_STRNCPY  (1 << 10)
 #define TEST_STRNLEN  (1 << 11)
 #define TEST_STPCPY   (1 << 12)
+#define TEST_STRRCHR  (1 << 13)
+#define TEST_STRCHRNUL (1 << 14)
 #define TEST_ALL      0xffff
 
 #if defined(UINTPTR_MAX) && UINTPTR_MAX > 0xFFFFFFFF
@@ -140,7 +142,8 @@ static void show_usage(FAR const char *progname, int exitcode)
          " [default value: 100].\n");
   printf("  -t <test-type> test type: all, memcpy, memset, memmove,\n"
          "     memcmp, memchr, strlen, strcmp, strcpy, strchr, strncmp,\n"
-         "     strncpy, strnlen, stpcpy [default: memcpy,memset].\n");
+         "     strncpy, strnlen, stpcpy, strrchr, strchrnul"
+         " [default: memcpy,memset].\n");
   #if HAS_IRQ_CONTROL
   printf("  -i turn off interrupts while testing"
          " [default value: false].\n");
@@ -275,6 +278,14 @@ static void parse_commandline(int argc, FAR char **argv,
             else if (strcmp(optarg, "stpcpy") == 0)
               {
                 info->test_mask = TEST_STPCPY;
+              }
+            else if (strcmp(optarg, "strrchr") == 0)
+              {
+                info->test_mask = TEST_STRRCHR;
+              }
+            else if (strcmp(optarg, "strchrnul") == 0)
+              {
+                info->test_mask = TEST_STRCHRNUL;
               }
             else
               {
@@ -709,6 +720,48 @@ static FAR char *internal_stpcpy(FAR char *dst, FAR const char *src)
     }
 
   return dst;
+}
+
+/****************************************************************************
+ * Name: internal_strrchr
+ ****************************************************************************/
+
+static FAR char *internal_strrchr(FAR const char *s, int c)
+{
+  char ch = (char)c;
+  FAR const char *last = NULL;
+
+  do
+    {
+      if (*s == ch)
+        {
+          last = s;
+        }
+    }
+  while (*s++);
+
+  return (FAR char *)last;
+}
+
+/****************************************************************************
+ * Name: internal_strchrnul
+ ****************************************************************************/
+
+static FAR char *internal_strchrnul(FAR const char *s, int c)
+{
+  char ch = (char)c;
+
+  while (*s)
+    {
+      if (*s == ch)
+        {
+          return (FAR char *)s;
+        }
+
+      s++;
+    }
+
+  return (FAR char *)s;
 }
 
 /****************************************************************************
@@ -1627,6 +1680,144 @@ static void stpcpy_speed_test(FAR void *dest, FAR void *src,
 }
 
 /****************************************************************************
+ * Name: strrchr_speed_test
+ ****************************************************************************/
+
+static void strrchr_speed_test(FAR void *buf, size_t size,
+                               uint32_t repeat_cnt, bool irq_disable)
+{
+  uint32_t start_time;
+  uint32_t cost_time_system;
+  uint32_t cost_time_internal;
+  uint32_t cnt;
+  uint32_t step;
+  uint64_t total_size;
+  irqstate_t flags = 0;
+  volatile FAR char *result;
+
+  printf("______strrchr performance______\n");
+
+  for (step = 32; step <= size; step <<= 1)
+    {
+      total_size = (uint64_t)step * (uint64_t)repeat_cnt;
+      fill_string(buf, step);
+
+      if (step < 1024)
+        {
+          printf("______Perform %" PRIu32 " Bytes access______\n", step);
+        }
+      else
+        {
+          printf("______Perform %" PRIu32 " KBytes access______\n",
+                 step / 1024);
+        }
+
+      /* Search for char not in string to force full scan */
+
+      if (irq_disable)
+        {
+          DISABLE_IRQ(flags);
+        }
+
+      start_time = get_timestamp();
+
+      for (cnt = 0; cnt < repeat_cnt; cnt++)
+        {
+          result = strrchr(buf, '0');
+        }
+
+      cost_time_system = get_time_elaps(start_time);
+
+      start_time = get_timestamp();
+
+      for (cnt = 0; cnt < repeat_cnt; cnt++)
+        {
+          result = internal_strrchr(buf, '0');
+        }
+
+      cost_time_internal = get_time_elaps(start_time);
+
+      if (irq_disable)
+        {
+          ENABLE_IRQ(flags);
+        }
+
+      (void)result;
+      print_rate("system strrchr():\t", total_size, cost_time_system);
+      print_rate("internal strrchr():\t", total_size, cost_time_internal);
+    }
+}
+
+/****************************************************************************
+ * Name: strchrnul_speed_test
+ ****************************************************************************/
+
+static void strchrnul_speed_test(FAR void *buf, size_t size,
+                                 uint32_t repeat_cnt, bool irq_disable)
+{
+  uint32_t start_time;
+  uint32_t cost_time_system;
+  uint32_t cost_time_internal;
+  uint32_t cnt;
+  uint32_t step;
+  uint64_t total_size;
+  irqstate_t flags = 0;
+  volatile FAR char *result;
+
+  printf("______strchrnul performance______\n");
+
+  for (step = 32; step <= size; step <<= 1)
+    {
+      total_size = (uint64_t)step * (uint64_t)repeat_cnt;
+      fill_string(buf, step);
+
+      if (step < 1024)
+        {
+          printf("______Perform %" PRIu32 " Bytes access______\n", step);
+        }
+      else
+        {
+          printf("______Perform %" PRIu32 " KBytes access______\n",
+                 step / 1024);
+        }
+
+      /* Search for char not in string to force full scan */
+
+      if (irq_disable)
+        {
+          DISABLE_IRQ(flags);
+        }
+
+      start_time = get_timestamp();
+
+      for (cnt = 0; cnt < repeat_cnt; cnt++)
+        {
+          result = strchrnul(buf, '0');
+        }
+
+      cost_time_system = get_time_elaps(start_time);
+
+      start_time = get_timestamp();
+
+      for (cnt = 0; cnt < repeat_cnt; cnt++)
+        {
+          result = internal_strchrnul(buf, '0');
+        }
+
+      cost_time_internal = get_time_elaps(start_time);
+
+      if (irq_disable)
+        {
+          ENABLE_IRQ(flags);
+        }
+
+      (void)result;
+      print_rate("system strchrnul():\t", total_size, cost_time_system);
+      print_rate("internal strchrnul():\t", total_size, cost_time_internal);
+    }
+}
+
+/****************************************************************************
  * Public Functions
  ****************************************************************************/
 
@@ -1732,6 +1923,18 @@ int main(int argc, FAR char *argv[])
       stpcpy_speed_test(ramspeed.dest, (FAR void *)ramspeed.src,
                         ramspeed.size, ramspeed.repeat_num,
                         ramspeed.irq_disable);
+    }
+
+  if (ramspeed.test_mask & TEST_STRRCHR)
+    {
+      strrchr_speed_test(ramspeed.dest, ramspeed.size,
+                         ramspeed.repeat_num, ramspeed.irq_disable);
+    }
+
+  if (ramspeed.test_mask & TEST_STRCHRNUL)
+    {
+      strchrnul_speed_test(ramspeed.dest, ramspeed.size,
+                           ramspeed.repeat_num, ramspeed.irq_disable);
     }
 
   /* Check if alloc from heap? */
