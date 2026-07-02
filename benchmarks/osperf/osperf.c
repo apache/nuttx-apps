@@ -392,7 +392,7 @@ static void performance_run(const FAR struct performance_entry_s *item,
 {
   size_t total = 0;
   size_t max = 0;
-  size_t min = 0;
+  size_t min = SIZE_MAX;
   size_t i;
 
   for (i = 0; i < count; i++)
@@ -408,7 +408,7 @@ static void performance_run(const FAR struct performance_entry_s *item,
           max = time;
         }
 
-      if (time < min || min == 0)
+      if (time < min)
         {
           min = time;
         }
