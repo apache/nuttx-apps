@@ -158,6 +158,7 @@ struct ptp_state_s
   int64_t last_adjtime_ns;
   long drift_avg_total_ms;
   long drift_ppb;
+  bool clock_initialized;                  /* Clock set from the first sample */
   bool has_last_delta;
 #if CONFIG_NETUTILS_PTPD_OUTLIER_THRESHOLD_NS > 0
   int64_t delta_hist[PTP_OUTLIER_HISTORY];
@@ -1588,14 +1589,15 @@ static int ptp_update_local_clock(FAR struct ptp_state_s *state,
   delta_ns += state->path_delay_ns;
   absdelta_ns = (delta_ns < 0) ? -delta_ns : delta_ns;
 
-  if (absdelta_ns > adj_limit_ns)
+  if (absdelta_ns > adj_limit_ns || !state->clock_initialized)
     {
-      /* Large difference, move by jumping.
+      /* First call or large difference, move by jumping.
        * Account for delay since packet was received.
        */
 
       struct timespec new_time;
 
+      state->clock_initialized = true;
       ptp_gettime(state, &new_time);
       clock_timespec_subtract(&new_time, local_timestamp, &new_time);
       clock_timespec_add(&new_time, remote_timestamp, &new_time);
