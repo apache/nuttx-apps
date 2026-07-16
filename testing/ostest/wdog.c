@@ -377,9 +377,9 @@ static void wdog_test_run(FAR wdtest_param_t *param)
   wdtest_assert(wd_start(&test_wdog, delay,
                          wdtest_callback, (wdparm_t)param) == OK);
 
-  /* Sleep for 1s */
+  /* Sleep for at least 4 ticks */
 
-  wdtest_delay(USEC_PER_SEC);
+  wdtest_delay(NSEC_PER_TICK << 2);
 
   /* Testing wd_gettime */
 
