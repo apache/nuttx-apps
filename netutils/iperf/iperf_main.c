@@ -65,6 +65,7 @@ struct wifi_iperf_s
   int interval;
   int abort;
   int time;
+  int len;
 };
 
 /****************************************************************************
@@ -97,6 +98,8 @@ static void iperf_showusage(FAR const char *progname)
          " reports\n"
          "  -t, --time=<time>    time in seconds to transmit for (default 10"
          " secs)\n"
+         "  -l, --len=<length>   length of buffer in bytes to read or write"
+         " (default: TCP 8K, UDP TX 1472, UDP RX 16K)\n"
          "  -a, --abort          abort running iperf\n");
 }
 
@@ -159,6 +162,7 @@ int main(int argc, FAR char *argv[])
     {"local", optional_argument, 0, 'L'},
     {"rpmsg", required_argument, 0, 'R'},
     {"vsock", required_argument, 0, 'V'},
+    {"len",   required_argument, 0, 'l'},
     {0, 0, 0, 0}
   };
 
@@ -175,7 +179,7 @@ int main(int argc, FAR char *argv[])
   cfg.sport = IPERF_DEFAULT_PORT;
   cfg.dport = IPERF_DEFAULT_PORT;
 
-  while ((opt = getopt_long(argc, argv, "suac:B:p:i:t:",
+  while ((opt = getopt_long(argc, argv, "suac:B:p:i:t:l:",
                             loptions, NULL)) != -1)
     {
       switch (opt)
@@ -205,6 +209,9 @@ int main(int argc, FAR char *argv[])
             break;
           case 't':
             iperf.time = strtoul(optarg, NULL, 0);
+            break;
+          case 'l':
+            iperf.len = strtoul(optarg, NULL, 0);
             break;
           case 'L':
             cfg.flag |= IPERF_FLAG_LOCAL;
@@ -359,6 +366,11 @@ int main(int argc, FAR char *argv[])
         {
           cfg.time = cfg.interval;
         }
+    }
+
+  if (iperf.len > 0)
+    {
+      cfg.len = iperf.len;
     }
 
   iperf_printcfg(&cfg);

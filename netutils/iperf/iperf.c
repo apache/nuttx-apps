@@ -47,7 +47,7 @@
 
 #define IPERF_TRAFFIC_TASK_NAME      "iperf_traffic"
 #define IPERF_TRAFFIC_TASK_PRIORITY  100
-#define IPERF_TRAFFIC_TASK_STACK     6144
+#define IPERF_TRAFFIC_TASK_STACK     5120
 #define IPERF_REPORT_TASK_NAME       "iperf_report"
 #define IPERF_REPORT_TASK_PRIORITY   101
 #define IPERF_REPORT_TASK_STACK      4096
@@ -927,6 +927,17 @@ static void iperf_task_traffic(FAR void *arg)
 
 static uint32_t iperf_get_buffer_len(FAR struct iperf_ctrl_t *ctrl)
 {
+  /* A user-specified length (iperf -l/--len) overrides the built-in
+   * defaults, so memory-constrained targets can use a smaller traffic
+   * buffer instead of failing to allocate the larger built-in default
+   * (default: TCP 8K, UDP TX 1472, UDP RX 16K).
+   */
+
+  if (ctrl->cfg.len != 0)
+    {
+      return ctrl->cfg.len;
+    }
+
   if (iperf_is_udp_client(ctrl))
     {
       return IPERF_UDP_TX_LEN;
