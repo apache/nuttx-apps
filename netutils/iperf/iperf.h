@@ -65,6 +65,7 @@ struct iperf_cfg_t
   uint32_t interval;
   uint32_t time;
   uint32_t cid;         /* vsock cid */
+  uint32_t len;         /* traffic buffer length, 0 = use built-in default */
   FAR const char *host; /* host name (dip) or rpmsg cpu */
   FAR const char *path; /* local path or rpmsg name */
 };
