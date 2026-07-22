@@ -1228,6 +1228,11 @@ int wapi_escan_channel_init(int sock, FAR const char *ifname,
 
   if (essid && (essid_len = strlen(essid)) > 0)
     {
+      if (essid_len > IW_ESSID_MAX_SIZE)
+        {
+          return -EINVAL;
+        }
+
       req.essid_len    = essid_len;
       memcpy(req.essid, essid, essid_len);
       wrq.u.data.flags = IW_SCAN_THIS_ESSID;
