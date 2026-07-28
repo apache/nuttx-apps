@@ -45,6 +45,11 @@ config SYSTEM_NXINIT_STACKSIZE
 	int "Stack size"
 	default DEFAULT_TASK_STACKSIZE
 
+config SYSTEM_NXINIT_HEAPSIZE
+	int "System init heap size"
+	depends on MM_TASK_HEAP
+	default MM_TASK_HEAP_DEFAULT_SIZE
+
 config SYSTEM_NXINIT_PROGNAME
 	string "Program name"
 	default "init"
