@@ -21,6 +21,11 @@
 # ##############################################################################
 
 if(CONFIG_SYSTEM_PTPD)
+  set(PTPD_HEAPSIZE_ARG)
+  if(CONFIG_SYSTEM_PTPD_HEAPSIZE)
+    set(PTPD_HEAPSIZE_ARG HEAPSIZE ${CONFIG_SYSTEM_PTPD_HEAPSIZE})
+  endif()
+
   nuttx_add_application(
     MODULE
     ${CONFIG_SYSTEM_PTPD}
@@ -28,6 +33,7 @@ if(CONFIG_SYSTEM_PTPD)
     ptpd
     STACKSIZE
     ${CONFIG_SYSTEM_PTPD_STACKSIZE}
+    ${PTPD_HEAPSIZE_ARG}
     PRIORITY
     ${CONFIG_SYSTEM_PTPD_PRIORITY}
     SRCS

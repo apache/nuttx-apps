@@ -21,6 +21,11 @@
 # ##############################################################################
 
 if(CONFIG_SYSTEM_NSH)
+  set(NSH_HEAPSIZE_ARG)
+  if(CONFIG_SYSTEM_NSH_HEAPSIZE)
+    set(NSH_HEAPSIZE_ARG HEAPSIZE ${CONFIG_SYSTEM_NSH_HEAPSIZE})
+  endif()
+
   nuttx_add_application(
     MODULE
     ${CONFIG_SYSTEM_NSH}
@@ -28,6 +33,7 @@ if(CONFIG_SYSTEM_NSH)
     ${CONFIG_SYSTEM_NSH_PROGNAME}
     STACKSIZE
     ${CONFIG_SYSTEM_NSH_STACKSIZE}
+    ${NSH_HEAPSIZE_ARG}
     PRIORITY
     ${CONFIG_SYSTEM_NSH_PRIORITY}
     SRCS
@@ -40,6 +46,7 @@ if(CONFIG_SYSTEM_NSH)
     sh
     STACKSIZE
     ${CONFIG_SYSTEM_NSH_STACKSIZE}
+    ${NSH_HEAPSIZE_ARG}
     PRIORITY
     ${CONFIG_SYSTEM_NSH_PRIORITY}
     SRCS
