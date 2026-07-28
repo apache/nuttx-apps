@@ -43,4 +43,9 @@ config SYSTEM_PTPD_STACKSIZE
 	int "PTPD utility command stack size"
 	default DEFAULT_TASK_STACKSIZE
 
+config SYSTEM_PTPD_HEAPSIZE
+	int "PTPD utility command heap size"
+	depends on MM_TASK_HEAP
+	default MM_TASK_HEAP_DEFAULT_SIZE
+
 endif # SYSTEM_PTPD

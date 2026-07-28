@@ -42,6 +42,11 @@ config SYSTEM_NSH_STACKSIZE
 	int "NuttX shell stack size"
 	default DEFAULT_TASK_STACKSIZE
 
+config SYSTEM_NSH_HEAPSIZE
+	int "NuttX shell heap size"
+	depends on MM_TASK_HEAP
+	default MM_TASK_HEAP_DEFAULT_SIZE
+
 config SYSTEM_NSH_PROGNAME
 	string "Program name"
 	default "nsh"
