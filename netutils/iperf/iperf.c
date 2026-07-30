@@ -42,6 +42,17 @@
 
 #include "iperf.h"
 
+#ifdef IPERF_HAVE_NETPOLL
+#  include <ifaddrs.h>
+#  include <netinet/ether.h>
+#  include <nuttx/nuttx.h>
+#  include <nuttx/net/netdev.h>
+#  include <nuttx/net/netdev_lowerhalf.h>
+#  include <nuttx/net/netpoll.h>
+
+#  include <netutils/netlib.h>
+#endif
+
 /****************************************************************************
  * Pre-processor Definitions
  ****************************************************************************/
@@ -76,6 +87,9 @@ struct iperf_ctrl_t
   uint32_t buffer_len;
   FAR uint8_t *buffer;
   uint32_t sockfd;
+#ifdef IPERF_HAVE_NETPOLL
+  struct netpoll_s netpoll;
+#endif
 };
 
 struct iperf_udp_pkt_t
@@ -701,6 +715,107 @@ static int iperf_run_tcp_server(FAR struct iperf_ctrl_t *ctrl)
 }
 
 /****************************************************************************
+ * Name: iperf_netpoll_init
+ *
+ * Description:
+ *   Initialize netpoll from the generic UDP source and destination
+ *   addresses.  The source address selects the interface and the
+ *   destination address selects the ARP entry.
+ *
+ ****************************************************************************/
+
+#ifdef IPERF_HAVE_NETPOLL
+static int iperf_netpoll_init(FAR struct iperf_ctrl_t *ctrl)
+{
+  FAR struct netdev_lowerhalf_s *lower;
+  FAR struct net_driver_s *netdev;
+  FAR struct ifaddrs *ifaddr;
+  FAR struct ifaddrs *ifa;
+  struct sockaddr_in destaddr;
+  struct ether_addr macaddr;
+  FAR const char *devname = NULL;
+  char destmac[18];
+  size_t maxlen;
+  int ret;
+
+  ret = getifaddrs(&ifaddr);
+  if (ret < 0)
+    {
+      return -errno;
+    }
+
+  for (ifa = ifaddr; ifa != NULL; ifa = ifa->ifa_next)
+    {
+      FAR struct sockaddr_in *addr;
+
+      if (ifa->ifa_addr == NULL || ifa->ifa_addr->sa_family != AF_INET)
+        {
+          continue;
+        }
+
+      addr = (FAR struct sockaddr_in *)ifa->ifa_addr;
+      if (addr->sin_addr.s_addr == ctrl->cfg.sip)
+        {
+          devname = ifa->ifa_name;
+          break;
+        }
+    }
+
+  if (devname == NULL)
+    {
+      freeifaddrs(ifaddr);
+      return -ENODEV;
+    }
+
+  netdev = netdev_findbyname(devname);
+  if (netdev == NULL || !IFF_IS_RUNNING(netdev->d_flags))
+    {
+      freeifaddrs(ifaddr);
+      return -ENETDOWN;
+    }
+
+  lower = container_of(netdev, struct netdev_lowerhalf_s, netdev);
+
+  if ((ctrl->cfg.flag & IPERF_FLAG_CLIENT) != 0)
+    {
+      memset(&destaddr, 0, sizeof(destaddr));
+      destaddr.sin_family = AF_INET;
+      destaddr.sin_addr.s_addr = ctrl->cfg.dip;
+      ret = netlib_get_arpmapping(&destaddr, macaddr.ether_addr_octet,
+                                  devname);
+      if (ret < 0)
+        {
+          freeifaddrs(ifaddr);
+          return ret;
+        }
+
+      ret = netpoll_udp_init(&ctrl->netpoll, lower, ctrl->cfg.dport,
+                             ntohl(ctrl->cfg.dip), ctrl->cfg.dport,
+                             ether_ntoa_r(&macaddr, destmac));
+    }
+  else
+    {
+      ret = netpoll_udp_init(&ctrl->netpoll, lower, ctrl->cfg.sport,
+                             0, 0, NULL);
+    }
+
+  freeifaddrs(ifaddr);
+  if (ret < 0)
+    {
+      return ret;
+    }
+
+  maxlen = netpoll_get_maxlen(&ctrl->netpoll);
+  if (ctrl->buffer_len > maxlen)
+    {
+      ctrl->buffer_len = maxlen;
+    }
+
+  return OK;
+}
+#endif
+
+/****************************************************************************
  * Name: iperf_udp_server
  *
  * Description:
@@ -716,37 +831,71 @@ static int iperf_udp_server(FAR struct iperf_ctrl_t *ctrl,
   struct timeval t;
   int want_recv = 0;
   FAR uint8_t *buffer;
-  int sockfd;
+  int sockfd = -1;
   int opt = 1;
   bool udp_recv_start = true;
 
-  sockfd = socket(addr->sa_family, SOCK_DGRAM, IPPROTO_UDP);
-  if (sockfd < 0)
+#ifdef IPERF_HAVE_NETPOLL
+  if ((ctrl->cfg.flag & IPERF_FLAG_NETPOLL) == 0)
+#endif
     {
-      iperf_show_socket_error_reason("udp server create", sockfd);
-      return -1;
-    }
+      sockfd = socket(addr->sa_family, SOCK_DGRAM, IPPROTO_UDP);
+      if (sockfd < 0)
+        {
+          iperf_show_socket_error_reason("udp server create", sockfd);
+          return -1;
+        }
 
-  setsockopt(sockfd, SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt));
+      setsockopt(sockfd, SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt));
 
-  if (bind(sockfd, addr, addrlen) != 0)
-    {
-      iperf_show_socket_error_reason("udp server bind", sockfd);
-      return -1;
+      if (bind(sockfd, addr, addrlen) != 0)
+        {
+          iperf_show_socket_error_reason("udp server bind", sockfd);
+          close(sockfd);
+          return -1;
+        }
+
+      t.tv_sec = IPERF_SOCKET_RX_TIMEOUT;
+      t.tv_usec = 0;
+      setsockopt(sockfd, SOL_SOCKET, SO_RCVTIMEO, &t, sizeof(t));
     }
 
   buffer = ctrl->buffer;
   want_recv = ctrl->buffer_len;
   printf("want recv=%d\n", want_recv);
 
-  t.tv_sec = IPERF_SOCKET_RX_TIMEOUT;
-  t.tv_usec = 0;
-  setsockopt(sockfd, SOL_SOCKET, SO_RCVTIMEO, &t, sizeof(t));
-
   while (!ctrl->finish)
     {
-      actual_recv = recvfrom(sockfd, buffer, want_recv, 0,
-                             remote_addr, &addrlen);
+#ifdef IPERF_HAVE_NETPOLL
+      if ((ctrl->cfg.flag & IPERF_FLAG_NETPOLL) != 0)
+        {
+          actual_recv = netpoll_udp_recv(&ctrl->netpoll, buffer, want_recv);
+
+          /* netpoll_udp_recv() does not fill remote_addr the way recvfrom()
+           * does; instead it stashes the peer address and port in the
+           * netpoll descriptor.  Publish them as remote_addr so the shared
+           * accept/report path below works without a netpoll special case.
+           * Both fields are already in network byte order, matching
+           * sockaddr_in.
+           */
+
+          if (actual_recv >= 0)
+            {
+              FAR struct sockaddr_in *inaddr =
+                                     (FAR struct sockaddr_in *)remote_addr;
+
+              inaddr->sin_family      = AF_INET;
+              inaddr->sin_addr.s_addr = ctrl->netpoll.destipaddr;
+              inaddr->sin_port        = ctrl->netpoll.destport;
+            }
+        }
+      else
+#endif
+        {
+          actual_recv = recvfrom(sockfd, buffer, want_recv, 0,
+                                 remote_addr, &addrlen);
+        }
+
       if (actual_recv < 0)
         {
           iperf_show_socket_error_reason("udp server recv", sockfd);
@@ -766,7 +915,13 @@ static int iperf_udp_server(FAR struct iperf_ctrl_t *ctrl,
 
   ctrl->finish = true;
   pthread_join(ctrl->report_thread, NULL);
-  close(sockfd);
+
+#ifdef IPERF_HAVE_NETPOLL
+  if ((ctrl->cfg.flag & IPERF_FLAG_NETPOLL) == 0)
+#endif
+    {
+      close(sockfd);
+    }
 
   return 0;
 }
@@ -781,6 +936,19 @@ static int iperf_udp_server(FAR struct iperf_ctrl_t *ctrl,
 
 static int iperf_run_udp_server(FAR struct iperf_ctrl_t *ctrl)
 {
+#ifdef IPERF_HAVE_NETPOLL
+  if ((ctrl->cfg.flag & IPERF_FLAG_NETPOLL) != 0)
+    {
+      int ret = iperf_netpoll_init(ctrl);
+
+      if (ret < 0)
+        {
+          printf("netpoll init failed: %d\n", ret);
+          return ret;
+        }
+    }
+#endif
+
   return iperf_run_server(ctrl, iperf_udp_server);
 }
 
@@ -801,19 +969,24 @@ static int iperf_udp_client(FAR struct iperf_ctrl_t *ctrl,
   uint32_t delay = 1;
   int want_send = 0;
   uint8_t *buffer;
-  int sockfd;
+  int sockfd = -1;
   int opt = 1;
   int err;
   int id;
 
-  sockfd = socket(addr->sa_family, SOCK_DGRAM, IPPROTO_UDP);
-  if (sockfd < 0)
+#ifdef IPERF_HAVE_NETPOLL
+  if ((ctrl->cfg.flag & IPERF_FLAG_NETPOLL) == 0)
+#endif
     {
-      iperf_show_socket_error_reason("udp client create", sockfd);
-      return -1;
-    }
+      sockfd = socket(addr->sa_family, SOCK_DGRAM, IPPROTO_UDP);
+      if (sockfd < 0)
+        {
+          iperf_show_socket_error_reason("udp client create", sockfd);
+          return -1;
+        }
 
-  setsockopt(sockfd, SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt));
+      setsockopt(sockfd, SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt));
+    }
 
   iperf_start_report(ctrl);
   buffer = ctrl->buffer;
@@ -831,11 +1004,30 @@ static int iperf_udp_client(FAR struct iperf_ctrl_t *ctrl,
         }
 
       retry = false;
-      actual_send = sendto(sockfd, buffer, want_send, 0, addr, addrlen);
+#ifdef IPERF_HAVE_NETPOLL
+      if ((ctrl->cfg.flag & IPERF_FLAG_NETPOLL) != 0)
+        {
+          actual_send = netpoll_udp_send(&ctrl->netpoll, buffer, want_send);
+        }
+      else
+#endif
+        {
+          actual_send = sendto(sockfd, buffer, want_send, 0, addr, addrlen);
+        }
 
       if (actual_send != want_send)
         {
-          err = iperf_get_socket_error_code(sockfd);
+#ifdef IPERF_HAVE_NETPOLL
+          if ((ctrl->cfg.flag & IPERF_FLAG_NETPOLL) != 0)
+            {
+              err = -actual_send;
+            }
+          else
+#endif
+            {
+              err = iperf_get_socket_error_code(sockfd);
+            }
+
           if (err == ENOMEM)
             {
               usleep(delay * 10000);
@@ -861,7 +1053,12 @@ static int iperf_udp_client(FAR struct iperf_ctrl_t *ctrl,
 
   ctrl->finish = true;
   pthread_join(ctrl->report_thread, NULL);
-  close(sockfd);
+#ifdef IPERF_HAVE_NETPOLL
+  if ((ctrl->cfg.flag & IPERF_FLAG_NETPOLL) == 0)
+#endif
+    {
+      close(sockfd);
+    }
 
   return 0;
 }
@@ -876,6 +1073,19 @@ static int iperf_udp_client(FAR struct iperf_ctrl_t *ctrl,
 
 static int iperf_run_udp_client(FAR struct iperf_ctrl_t *ctrl)
 {
+#ifdef IPERF_HAVE_NETPOLL
+  if ((ctrl->cfg.flag & IPERF_FLAG_NETPOLL) != 0)
+    {
+      int ret = iperf_netpoll_init(ctrl);
+
+      if (ret < 0)
+        {
+          printf("netpoll init failed: %d\n", ret);
+          return ret;
+        }
+    }
+#endif
+
   return iperf_run_client(ctrl, iperf_udp_client);
 }
 
