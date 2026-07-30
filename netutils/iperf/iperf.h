@@ -27,9 +27,20 @@
  * Included Files
  ****************************************************************************/
 
+#include <nuttx/config.h>
+
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
+
+/* The netpoll datapath bypasses the network stack and accesses the netdev
+ * lower-half directly, so it is only usable from iperf when the application
+ * shares the kernel address space, i.e. in the flat build.
+ */
+
+#if defined(CONFIG_NET_NETPOLL) && defined(CONFIG_BUILD_FLAT)
+#  define IPERF_HAVE_NETPOLL 1
+#endif
 
 #ifndef __ASSEMBLY__
 
@@ -42,14 +53,15 @@ extern "C"
  * Pre-processor Definitions
  ****************************************************************************/
 
-#define IPERF_FLAG_CLIENT (1 << 0)
-#define IPERF_FLAG_SERVER (1 << 1)
-#define IPERF_FLAG_TCP    (1 << 2)
-#define IPERF_FLAG_UDP    (1 << 3)
-#define IPERF_FLAG_LOCAL  (1 << 4)
-#define IPERF_FLAG_RPMSG  (1 << 5)
-#define IPERF_FLAG_VSOCK  (1 << 6)
-#define IPERF_FLAG_VGUEST (1 << 7) /* Vsock guest side */
+#define IPERF_FLAG_CLIENT  (1 << 0)
+#define IPERF_FLAG_SERVER  (1 << 1)
+#define IPERF_FLAG_TCP     (1 << 2)
+#define IPERF_FLAG_UDP     (1 << 3)
+#define IPERF_FLAG_LOCAL   (1 << 4)
+#define IPERF_FLAG_RPMSG   (1 << 5)
+#define IPERF_FLAG_VSOCK   (1 << 6)
+#define IPERF_FLAG_VGUEST  (1 << 7) /* Vsock guest side */
+#define IPERF_FLAG_NETPOLL (1 << 8) /* netpoll UDP datapath (no stack) */
 
 /****************************************************************************
  * Public Types

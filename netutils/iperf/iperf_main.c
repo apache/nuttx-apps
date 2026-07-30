@@ -61,6 +61,7 @@ struct wifi_iperf_s
   FAR char *rpmsg;
   FAR char *vsock;
   FAR char *bind;
+  FAR char *devname;
   int port;
   int interval;
   int abort;
@@ -84,7 +85,11 @@ static void iperf_showusage(FAR const char *progname)
 {
   printf("USAGE: %s [-sua] [-c <ip|cpu>] [-p <port>] [-i <interval>] "
          "[-t <time>] [--local <path>] [--rpmsg <name>] "
-         "[--vsock <host/guest>]\n", progname);
+         "[--vsock <host/guest>] [--devname <dev>]"
+#ifdef IPERF_HAVE_NETPOLL
+         " [--netpoll]"
+#endif
+         "\n", progname);
   printf("iperf command:\n"
          "  -c, --client=<ip>    run in client mode, connecting to <host>\n"
          "  -s, --server         run in server mode\n"
@@ -92,6 +97,10 @@ static void iperf_showusage(FAR const char *progname)
          "  --local=[<path>]     use local socket\n"
          "  --rpmsg=<name>       use RPMsg socket\n"
          "  --vsock=<host/guest> use Vsocket\n"
+         "  --devname=<dev>      use network device <dev>\n"
+#ifdef IPERF_HAVE_NETPOLL
+         "  --netpoll            use netpoll for UDP send/recv\n"
+#endif
          "  -B, --bind=<ip>      ip to bind\n"
          "  -p, --port=<port>    server port to listen on/connect to\n"
          "  -i, --interval=<interval> seconds between periodic bandwidth"
@@ -117,7 +126,11 @@ static void iperf_printcfg(FAR struct iperf_cfg_t *cfg)
   printf("\n mode=%s%s-%s ",
          cfg->flag & IPERF_FLAG_LOCAL ? "local-":
          cfg->flag & IPERF_FLAG_RPMSG ? "rpmsg-":
-         cfg->flag & IPERF_FLAG_VSOCK ? "vsock-":"",
+         cfg->flag & IPERF_FLAG_VSOCK ? "vsock-":
+#ifdef IPERF_HAVE_NETPOLL
+         cfg->flag & IPERF_FLAG_NETPOLL ? "netpoll-":
+#endif
+         "",
          cfg->flag & IPERF_FLAG_TCP ? "tcp":"udp",
          cfg->flag & IPERF_FLAG_SERVER ? "server":"client");
 
@@ -166,6 +179,10 @@ int main(int argc, FAR char *argv[])
     {"local",    optional_argument, 0, 'L'},
     {"rpmsg",    required_argument, 0, 'R'},
     {"vsock",    required_argument, 0, 'V'},
+    {"devname",  required_argument, 0, 'D'},
+#ifdef IPERF_HAVE_NETPOLL
+    {"netpoll",  no_argument,       0, 'N'},
+#endif
     {"bind",     required_argument, 0, 'B'},
     {"port",     required_argument, 0, 'p'},
     {"interval", required_argument, 0, 'i'},
@@ -183,7 +200,7 @@ int main(int argc, FAR char *argv[])
   bzero(&addr, sizeof(addr));
   bzero(&cfg, sizeof(cfg));
 
-  cfg.flag |= IPERF_FLAG_TCP;
+  iperf.devname = DEVNAME;
   cfg.interval = IPERF_DEFAULT_INTERVAL;
   cfg.sport = IPERF_DEFAULT_PORT;
   cfg.dport = IPERF_DEFAULT_PORT;
@@ -197,7 +214,6 @@ int main(int argc, FAR char *argv[])
             cfg.flag |= IPERF_FLAG_SERVER;
             break;
           case 'u':
-            cfg.flag &= ~IPERF_FLAG_TCP;
             cfg.flag |= IPERF_FLAG_UDP;
             break;
           case 'a':
@@ -234,6 +250,14 @@ int main(int argc, FAR char *argv[])
             cfg.flag |= IPERF_FLAG_VSOCK;
             iperf.vsock = optarg;
             break;
+          case 'D':
+            iperf.devname = optarg;
+            break;
+#ifdef IPERF_HAVE_NETPOLL
+          case 'N':
+            cfg.flag |= IPERF_FLAG_UDP | IPERF_FLAG_NETPOLL;
+            break;
+#endif
           case '?':
             iperf_showusage(argv[0]);
             exit(EXIT_FAILURE);
@@ -245,6 +269,13 @@ int main(int argc, FAR char *argv[])
       iperf_stop();
       printf("ERROR: abort: %d\n", iperf.abort);
       goto out;
+    }
+
+  /* Default to TCP when neither UDP nor TCP was requested. */
+
+  if ((cfg.flag & (IPERF_FLAG_TCP | IPERF_FLAG_UDP)) == 0)
+    {
+      cfg.flag |= IPERF_FLAG_TCP;
     }
 
   if (((cfg.flag & IPERF_FLAG_SERVER) == 0 &&
@@ -324,7 +355,7 @@ int main(int argc, FAR char *argv[])
         }
       else
         {
-          netlib_get_ipv4addr(DEVNAME, &addr);
+          netlib_get_ipv4addr(iperf.devname, &addr);
           if (addr.s_addr == 0)
             {
               printf("ERROR: access IP is 0x00\n");
