@@ -50,7 +50,7 @@
 #define IPERF_TRAFFIC_TASK_STACK     5120
 #define IPERF_REPORT_TASK_NAME       "iperf_report"
 #define IPERF_REPORT_TASK_PRIORITY   101
-#define IPERF_REPORT_TASK_STACK      4096
+#define IPERF_REPORT_TASK_STACK      8192
 
 #define IPERF_UDP_TX_LEN             (1472)
 #define IPERF_UDP_RX_LEN             (16 << 10)
