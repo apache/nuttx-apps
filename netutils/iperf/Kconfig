@@ -50,6 +50,32 @@ config NETUTILS_IPERF_STACKSIZE
 	int "iperf stack size"
 	default DEFAULT_TASK_STACKSIZE
 
+config NETUTILS_IPERF_TRAFFIC_PRIORITY
+	int "iperf traffic task priority"
+	default 100
+	---help---
+		Priority of the iperf traffic worker thread that performs the
+		actual send/recv on the socket.
+
+config NETUTILS_IPERF_TRAFFIC_STACKSIZE
+	int "iperf traffic task stack size"
+	default 5120
+	---help---
+		Stack size (bytes) of the iperf traffic worker thread.
+
+config NETUTILS_IPERF_REPORT_PRIORITY
+	int "iperf report task priority"
+	default 101
+	---help---
+		Priority of the iperf report thread that periodically prints
+		throughput statistics.
+
+config NETUTILS_IPERF_REPORT_STACKSIZE
+	int "iperf report task stack size"
+	default 8192
+	---help---
+		Stack size (bytes) of the iperf report thread.
+
 config NETUTILS_IPERFTEST_DEVNAME
 	string "iperf Network device"
 	default "wlan0" if DRIVERS_IEEE80211
