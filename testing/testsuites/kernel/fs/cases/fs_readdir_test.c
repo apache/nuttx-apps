@@ -32,6 +32,7 @@
 #include <time.h>
 #include <errno.h>
 #include <dirent.h>
+#include <limits.h>
 #include <syslog.h>
 #include <stdint.h>
 #include <stdarg.h>
@@ -52,7 +53,7 @@ void test_nuttx_fs_readdir01(FAR void **state)
 {
   int fd;
   int ret;
-  char buf[20] =
+  char buf[PATH_MAX] =
   {
     0
   };
@@ -83,7 +84,7 @@ void test_nuttx_fs_readdir01(FAR void **state)
 
   /* do getcwd */
 
-  getcwd(buf, sizeof(buf));
+  assert_non_null(getcwd(buf, sizeof(buf)));
 
   /* open directory */
 
