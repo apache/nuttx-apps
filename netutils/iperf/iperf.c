@@ -31,6 +31,7 @@
 #include <netpacket/rpmsg.h>
 #include <pthread.h>
 #include <sched.h>
+#include <signal.h>
 #include <stdbool.h>
 #include <sys/prctl.h>
 #include <sys/socket.h>
@@ -69,6 +70,7 @@ struct iperf_ctrl_t
   FAR struct iperf_ctrl_t *flink;
   struct iperf_cfg_t cfg;
   pthread_t report_thread;
+  pthread_t traffic_thread;
   bool finish;
   uintmax_t total_len;
   uint32_t buffer_len;
@@ -106,6 +108,8 @@ inline static bool iperf_is_udp_client(FAR struct iperf_ctrl_t *ctrl);
 inline static bool iperf_is_udp_server(FAR struct iperf_ctrl_t *ctrl);
 inline static bool iperf_is_tcp_client(FAR struct iperf_ctrl_t *ctrl);
 inline static bool iperf_is_tcp_server(FAR struct iperf_ctrl_t *ctrl);
+static void iperf_wakeup_handler(int signo);
+static void iperf_stop_handler(int signo);
 static int iperf_get_socket_error_code(int sockfd);
 static int iperf_show_socket_error_reason(FAR const char *str, int sockfd);
 static void iperf_report_task(FAR void *arg);
@@ -175,6 +179,71 @@ inline static bool iperf_is_tcp_server(FAR struct iperf_ctrl_t *ctrl)
 {
   return ((ctrl->cfg.flag & IPERF_FLAG_SERVER)
          && (ctrl->cfg.flag & IPERF_FLAG_TCP));
+}
+
+/****************************************************************************
+ * Name: iperf_wakeup_handler
+ *
+ * Description:
+ *   Empty handler for the signal used to wake the traffic thread.
+ *
+ *   The body is intentionally empty and must stay that way: what releases
+ *   the traffic thread from accept() or recv() is the delivery of the
+ *   signal itself, which completes the call with EINTR, not anything done
+ *   here.  The handler exists only so the signal has a disposition that
+ *   does not terminate the task; SIG_IGN would not do, since an ignored
+ *   signal does not interrupt a blocking call.
+ *
+ ****************************************************************************/
+
+static void iperf_wakeup_handler(int signo)
+{
+  UNUSED(signo);
+}
+
+/****************************************************************************
+ * Name: iperf_stop_handler
+ *
+ * Description:
+ *   Ask every running instance to stop: set the finish flag and wake its
+ *   traffic thread out of any blocking socket call.  iperf_stop() reuses it
+ *   from ordinary context under the list mutex.
+ *
+ *   Where the default action terminates the task, it does so on the spot:
+ *   iperf_start() never reaches the code that unlinks the instance, and the
+ *   traffic thread never closes its listening socket, so the port stays
+ *   bound and a later run fails with EADDRINUSE.  Requesting a stop instead
+ *   lets the existing exit paths run to completion.
+ *
+ *   Only async-signal-safe work is done here: the finish flag is a single
+ *   word, and pthread_kill() is on the list of functions a handler may
+ *   call.  The heavier teardown -- unlinking, close(), free() -- is left to
+ *   the threads themselves once they unwind.
+ *
+ *   The kill is what actually ends the test.  Setting finish alone is not
+ *   enough for a traffic thread parked in accept() or recv(), which does
+ *   not re-test the flag until its current call returns; a server with no
+ *   client would never return.  Directing the signal at that thread
+ *   completes its blocking call with EINTR regardless of which group member
+ *   the kernel happens to run this handler on.
+ *
+ ****************************************************************************/
+
+static void iperf_stop_handler(int signo)
+{
+  FAR sq_entry_t *p;
+
+  sq_for_every(&g_iperf_ctrl_list, p)
+    {
+      FAR struct iperf_ctrl_t *ctrl = (FAR struct iperf_ctrl_t *)p;
+
+      ctrl->finish = true;
+
+      if (ctrl->traffic_thread != 0)
+        {
+          pthread_kill(ctrl->traffic_thread, SIGUSR1);
+        }
+    }
 }
 
 /****************************************************************************
@@ -974,8 +1043,12 @@ int iperf_start(FAR struct iperf_cfg_t *cfg)
 {
   struct iperf_ctrl_t ctrl;
   struct sched_param param;
+  struct sigaction act;
+  struct sigaction oldint;
+  struct sigaction oldterm;
+  struct sigaction oldpipe;
+  struct sigaction oldusr1;
   pthread_attr_t attr;
-  pthread_t thread;
   FAR void *retval;
   int ret;
 
@@ -1000,26 +1073,64 @@ int iperf_start(FAR struct iperf_cfg_t *cfg)
   param.sched_priority = IPERF_TRAFFIC_TASK_PRIORITY;
   pthread_attr_setschedparam(&attr, &param);
   pthread_attr_setstacksize(&attr, IPERF_TRAFFIC_TASK_STACK);
-  ret = pthread_create(&thread, &attr, (FAR void *)iperf_task_traffic,
-                       &ctrl);
 
+  /* Claim the signals that end a test, for as long as it runs.
+   *
+   * SIGINT is control-C and SIGTERM is an explicit kill.  SIGPIPE belongs
+   * here too: it is raised when writing to a socket whose peer has gone
+   * away, which is an ordinary way for a test to end.  SIGUSR1 is the
+   * private wake-up the handler sends to the traffic thread; it needs a
+   * disposition that does not terminate the task.
+   *
+   * Dispositions belong to the task group, which is shared with whatever
+   * else is running on this console, so the previous ones are put back
+   * before returning: "cu", for one, installs its own SIGINT handler to
+   * learn when to quit, and losing it leaves the terminal unable to exit.
+   */
+
+  memset(&act, 0, sizeof(act));
+  sigemptyset(&act.sa_mask);
+  act.sa_handler = iperf_stop_handler;
+  sigaction(SIGINT, &act, &oldint);
+  sigaction(SIGTERM, &act, &oldterm);
+  sigaction(SIGPIPE, &act, &oldpipe);
+
+  act.sa_handler = iperf_wakeup_handler;
+  sigaction(SIGUSR1, &act, &oldusr1);
+
+  ret = pthread_create(&ctrl.traffic_thread, &attr,
+                       (FAR void *)iperf_task_traffic, &ctrl);
   if (ret != 0)
     {
       printf("iperf_task_traffic: create task failed: %d\n", ret);
+
+      sigaction(SIGINT, &oldint, NULL);
+      sigaction(SIGTERM, &oldterm, NULL);
+      sigaction(SIGPIPE, &oldpipe, NULL);
+      sigaction(SIGUSR1, &oldusr1, NULL);
       free(ctrl.buffer);
       ctrl.buffer = NULL;
       return -1;
     }
 
+  /* Publish the instance before waiting for the worker to finish, so the
+   * stop path can find it.
+   */
+
   pthread_mutex_lock(&g_iperf_ctrl_mutex);
   sq_addlast((FAR sq_entry_t *)&ctrl, &g_iperf_ctrl_list);
   pthread_mutex_unlock(&g_iperf_ctrl_mutex);
 
-  pthread_join(thread, &retval);
+  pthread_join(ctrl.traffic_thread, &retval);
 
   pthread_mutex_lock(&g_iperf_ctrl_mutex);
   sq_rem((FAR sq_entry_t *)&ctrl, &g_iperf_ctrl_list);
   pthread_mutex_unlock(&g_iperf_ctrl_mutex);
+
+  sigaction(SIGINT, &oldint, NULL);
+  sigaction(SIGTERM, &oldterm, NULL);
+  sigaction(SIGPIPE, &oldpipe, NULL);
+  sigaction(SIGUSR1, &oldusr1, NULL);
 
   return 0;
 }
@@ -1034,19 +1145,8 @@ int iperf_start(FAR struct iperf_cfg_t *cfg)
 
 int iperf_stop(void)
 {
-  FAR struct iperf_ctrl_t *ctrl;
-  FAR sq_entry_t *tmp;
-  FAR sq_entry_t *p;
-
   pthread_mutex_lock(&g_iperf_ctrl_mutex);
-
-  sq_for_every_safe(&g_iperf_ctrl_list, p, tmp)
-    {
-      ctrl = (FAR struct iperf_ctrl_t *)p;
-      ctrl->finish = true;
-      sq_rem(p, &g_iperf_ctrl_list);
-    }
-
+  iperf_stop_handler(0);
   pthread_mutex_unlock(&g_iperf_ctrl_mutex);
 
   return 0;
