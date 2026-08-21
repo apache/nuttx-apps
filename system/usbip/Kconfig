@@ -6,7 +6,7 @@
 config SYSTEM_USBIP
 	tristate "USB/IP tool"
 	default n
-	depends on USBIP_VHCI
+	depends on USBIP_VHCI || USBIP_STUB
 	---help---
 		Enable the "usbip" command, which drives the USB/IP drivers
 		through /dev/usbip-vhci and /dev/usbip-stub: list and import the

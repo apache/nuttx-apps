@@ -55,12 +55,19 @@ static void usbip_usage(void)
   fprintf(stderr,
     "Usage: usbip <command> [options]\n"
     "\n"
+#ifdef CONFIG_USBIP_VHCI
     "  list   -r <host> [-p <port>]        List devices exported by a"
                                           " remote host\n"
     "  attach -r <host> -b <busid> [-p <port>]\n"
     "                                      Import a remote device\n"
     "  detach -P <port>                    Release an imported device\n"
     "  port                                Show the virtual ports\n"
+#endif
+#ifdef CONFIG_USBIP_STUB
+    "  list   -l                           List local exportable devices\n"
+    "  unexport -b <busid>                 Disconnect a device's client\n"
+    "  server [-p <port>]                  Start serving local devices\n"
+#endif
     "\n"
     "<host> is an IPv4 or IPv6 address.  The default TCP port is %d.\n",
     USBIP_PORT);
@@ -212,6 +219,8 @@ static void usbip_print_device(FAR const struct usbip_device_s *dev)
 
   printf("\n");
 }
+
+#ifdef CONFIG_USBIP_VHCI
 
 /****************************************************************************
  * Name: usbip_parse_server
@@ -414,6 +423,121 @@ static int usbip_cmd_port(void)
   return EXIT_SUCCESS;
 }
 
+#endif /* CONFIG_USBIP_VHCI */
+
+#ifdef CONFIG_USBIP_STUB
+
+/****************************************************************************
+ * Name: usbip_cmd_list_local
+ *
+ * Description:
+ *   List the exportable devices known to the local stub driver.
+ *
+ ****************************************************************************/
+
+static int usbip_cmd_list_local(void)
+{
+  struct usbip_devinfo_s info;
+  int nslots;
+  int fd;
+  int ret;
+  int i;
+
+  fd = usbip_open(USBIP_STUB_DEVPATH);
+  if (fd < 0)
+    {
+      return EXIT_FAILURE;
+    }
+
+  ret = ioctl(fd, USBIPIOC_STUB_NDEVS, (unsigned long)&nslots);
+  if (ret < 0)
+    {
+      close(fd);
+      return EXIT_FAILURE;
+    }
+
+  printf("Local exportable devices:\n\n");
+
+  for (i = 0; i < nslots; i++)
+    {
+      info.index = i;
+
+      if (ioctl(fd, USBIPIOC_STUB_DEVINFO, (unsigned long)&info) == 0)
+        {
+          usbip_print_device(&info.dev);
+        }
+    }
+
+  close(fd);
+  return EXIT_SUCCESS;
+}
+
+/****************************************************************************
+ * Name: usbip_cmd_unexport
+ *
+ * Description:
+ *   Disconnect the client that imported a local device.
+ *
+ ****************************************************************************/
+
+static int usbip_cmd_unexport(int argc, FAR char **argv)
+{
+  FAR const char *name = usbip_optarg(argc, argv, "-b");
+  struct usbip_busid_s busid;
+  int ret;
+
+  if (name == NULL)
+    {
+      usbip_usage();
+      return EXIT_FAILURE;
+    }
+
+  strlcpy(busid.busid, name, sizeof(busid.busid));
+
+  ret = usbip_ioctl(USBIP_STUB_DEVPATH, USBIPIOC_STUB_UNEXPORT,
+                    (unsigned long)&busid);
+  if (ret < 0)
+    {
+      fprintf(stderr, "usbip: unexport of '%s' failed: %d\n", name, -ret);
+      return EXIT_FAILURE;
+    }
+
+  printf("usbip: %s unexported\n", name);
+  return EXIT_SUCCESS;
+}
+
+/****************************************************************************
+ * Name: usbip_cmd_server
+ *
+ * Description:
+ *   Start the stub driver's server.
+ *
+ ****************************************************************************/
+
+static int usbip_cmd_server(int argc, FAR char **argv)
+{
+  int port = usbip_optnum(argc, argv, "-p", USBIP_PORT);
+  int ret;
+
+  if (port <= 0)
+    {
+      usbip_usage();
+      return EXIT_FAILURE;
+    }
+
+  ret = usbip_ioctl(USBIP_STUB_DEVPATH, USBIPIOC_STUB_START, port);
+  if (ret < 0)
+    {
+      fprintf(stderr, "usbip: cannot start the server: %d\n", -ret);
+      return EXIT_FAILURE;
+    }
+
+  printf("usbip: serving on port %d\n", port);
+  return EXIT_SUCCESS;
+}
+
+#endif /* CONFIG_USBIP_STUB */
+
 /****************************************************************************
  * Public Functions
  ****************************************************************************/
@@ -430,7 +554,9 @@ int main(int argc, FAR char *argv[])
       return EXIT_FAILURE;
     }
 
-  if (strcmp(argv[1], "list") == 0)
+#ifdef CONFIG_USBIP_VHCI
+  if (strcmp(argv[1], "list") == 0 &&
+      (argc < 3 || strcmp(argv[2], "-l") != 0))
     {
       return usbip_cmd_list(argc - 2, &argv[2]);
     }
@@ -446,6 +572,23 @@ int main(int argc, FAR char *argv[])
     {
       return usbip_cmd_port();
     }
+#endif
+
+#ifdef CONFIG_USBIP_STUB
+  if (strcmp(argv[1], "list") == 0 && argc > 2 &&
+      strcmp(argv[2], "-l") == 0)
+    {
+      return usbip_cmd_list_local();
+    }
+  else if (strcmp(argv[1], "unexport") == 0)
+    {
+      return usbip_cmd_unexport(argc - 2, &argv[2]);
+    }
+  else if (strcmp(argv[1], "server") == 0)
+    {
+      return usbip_cmd_server(argc - 2, &argv[2]);
+    }
+#endif
 
   usbip_usage();
   return EXIT_FAILURE;
