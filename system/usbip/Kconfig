@@ -1,0 +1,29 @@
+#
+# For a description of the syntax of this configuration file,
+# see the file kconfig-language.txt in the NuttX tools repository.
+#
+
+config SYSTEM_USBIP
+	tristate "USB/IP tool"
+	default n
+	depends on USBIP_VHCI
+	---help---
+		Enable the "usbip" command, which drives the USB/IP drivers
+		through /dev/usbip-vhci and /dev/usbip-stub: list and import the
+		devices of a remote server, and serve the local ones.
+
+if SYSTEM_USBIP
+
+config SYSTEM_USBIP_PRIORITY
+	int "usbip task priority"
+	default 100
+
+config SYSTEM_USBIP_STACKSIZE
+	int "usbip stack size"
+	default 4096
+
+config SYSTEM_USBIP_MAXLIST
+	int "Maximum remote devices listed"
+	default 8
+
+endif
