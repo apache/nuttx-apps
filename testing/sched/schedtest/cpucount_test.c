@@ -43,7 +43,7 @@ static void test_cpu_count(void **state)
   int ret;
   cpu_set_t cpuset;
 
-  for (i = 0; i < CONFIG_SMP_NCPUS; i++)
+  for (i = 0; i < CPU_SETSIZE; i++)
     {
       CPU_ZERO(&cpuset);
       for (j = 0; j < i; j++)
