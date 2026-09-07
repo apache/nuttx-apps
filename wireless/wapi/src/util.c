@@ -144,18 +144,21 @@ static bool wapi_json_update(FAR cJSON *root,
         }
       else
         {
-          int len = strlen(obj->valuestring);
-
-          if (len > 0)
+          if (value == NULL)
             {
-              if (!strcmp(value, obj->valuestring))
+              if (obj->valuestring == NULL ||
+                  strlen(obj->valuestring) == 0)
                 {
                   return false;
                 }
             }
-          else if (len == 0 && value == NULL)
+          else
             {
-              return false;
+              if (obj->valuestring != NULL &&
+                  !strcmp(value, obj->valuestring))
+                {
+                  return false;
+                }
             }
 
           item = cJSON_CreateString(value);
