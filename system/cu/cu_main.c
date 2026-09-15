@@ -214,6 +214,13 @@ static int set_termios(FAR struct cu_globals_s *cu, int nocrlf)
           tio.c_oflag |= ONLCR;
         }
 
+      /* If the remote console also does NL->CR-LF (e.g. an rpmsg console on
+       * another core), drop the incoming CR so the forwarded stream carries
+       * bare LF and the local ONLCR re-inserts a single CR (not \r\r\n).
+       */
+
+      tio.c_iflag |= IGNCR;
+
       ret = tcsetattr(cu->devfd, TCSANOW, &tio);
       if (ret)
         {
@@ -221,12 +228,14 @@ static int set_termios(FAR struct cu_globals_s *cu, int nocrlf)
           return ret;
         }
 
-      /* Let the remote machine to handle all crlf/echo except Ctrl-C */
+      /* Let the remote handle echo/canon, but keep the local console's
+       * OPOST/ONLCR: a background writer sharing this UART (e.g. syslog)
+       * relies on it for CR, and clearing it here would stagger those.
+       */
 
       tio = cu->stdtio;
 
       tio.c_iflag = 0;
-      tio.c_oflag = 0;
       tio.c_lflag &= ~(ECHO | ICANON);
 
       ret = tcsetattr(cu->stdfd, TCSANOW, &tio);
