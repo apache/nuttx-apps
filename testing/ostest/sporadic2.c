@@ -177,8 +177,6 @@ static void sporadic_test_case(int32_t budget_1_ns, int32_t budget_2_ns)
   printf("  -- There will some errors in the replenishment interval\n");
 #endif
 
-  sem_init(&g_sporadic_sem, 0, 0);
-
   /* Initialize global worker-thread milliseconds-counters */
 
   g_ms_cnt1[PRIO_HI_NDX] = 0;
@@ -303,7 +301,7 @@ static void sporadic_test_case(int32_t budget_1_ns, int32_t budget_2_ns)
   pthread_join(sporadic_thread1, &result);
 
   ret = pthread_cancel(sporadic_thread2);
-  pthread_join(sporadic_thread1, &result);
+  pthread_join(sporadic_thread2, &result);
 
   sem_destroy(&g_sporadic_sem);
   ret = sched_setparam(0, &myparam);
