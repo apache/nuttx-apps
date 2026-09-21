@@ -139,6 +139,20 @@ if(CONFIG_TESTING_SCHEDTEST)
     SRCS
     signaltest.c)
 
+  if(CONFIG_SIGNAL_FD)
+    nuttx_add_application(
+      NAME
+      signalfdtest
+      PRIORITY
+      ${CONFIG_TESTING_SCHEDTEST_PRIORITY}
+      STACKSIZE
+      ${CONFIG_TESTING_SCHEDTEST_STACKSIZE}
+      MODULE
+      ${CONFIG_TESTING_SCHEDTEST}
+      SRCS
+      signalfdtest.c)
+  endif()
+
   if(NOT CONFIG_TLS_TASK_NELEM EQUAL 0 AND NOT CONFIG_TLS_NCLEANUP EQUAL 0)
     nuttx_add_application(
       NAME

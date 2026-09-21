@@ -31,6 +31,10 @@ ifneq ($(CONFIG_SCHED_EVENTS),)
 MAINSRC += eventtest.c
 endif
 
+ifneq ($(CONFIG_SIGNAL_FD),)
+MAINSRC += signalfdtest.c
+endif
+
 ifeq ($(CONFIG_SMP),y)
 MAINSRC += setaffinity_test.c
 MAINSRC += getaffinity_test.c
