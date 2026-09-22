@@ -43,6 +43,8 @@
  * Pre-processor Definitions
  ****************************************************************************/
 
+#define SPORADIC_MAXREPL 8
+
 /* It is actually a better test without schedule locking because that
  * forces the scheduler into an uninteresting fallback mode.
  */
@@ -220,12 +222,6 @@ void sporadic_test(void)
   pthread_attr_t attr;
   int ret;
 
-#if CONFIG_SCHED_SPORADIC_MAXREPL < 5
-  printf("sporadic_test: CONFIG_SCHED_SPORADIC_MAXREPL is small: %d\n",
-         CONFIG_SCHED_SPORADIC_MAXREPL);
-  printf("  -- There will some errors in the replenishment interval\n");
-#endif
-
   printf("sporadic_test: Initializing semaphore to 0\n");
   sem_init(&g_sporadic_sem, 0, 0);
 
@@ -338,7 +334,8 @@ void sporadic_test(void)
   sparam.sched_ss_repl_period.tv_nsec = 0;
   sparam.sched_ss_init_budget.tv_sec  = 2;
   sparam.sched_ss_init_budget.tv_nsec = 0;
-  sparam.sched_ss_max_repl            = CONFIG_SCHED_SPORADIC_MAXREPL;
+  sparam.sched_ss_max_repl            =
+    MIN(SPORADIC_MAXREPL, CONFIG_SCHED_SPORADIC_MAXREPL);
 
   ret = pthread_attr_setschedparam(&attr, &sparam);
   if (ret != OK)

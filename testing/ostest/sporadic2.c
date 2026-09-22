@@ -44,6 +44,8 @@
  * Pre-processor Definitions
  ****************************************************************************/
 
+#define SPORADIC_MAXREPL 8
+
 #define PRIO_LOW1     20
 #define PRIO_LOW2     30
 #define PRIO_MID      100
@@ -188,12 +190,6 @@ static void sporadic_test_case(int32_t budget_1_ns, int32_t budget_2_ns,
   pthread_attr_t attr;
   int ret;
 
-#if CONFIG_SCHED_SPORADIC_MAXREPL < 5
-  printf("sporadic_test: CONFIG_SCHED_SPORADIC_MAXREPL is small: %d\n",
-         CONFIG_SCHED_SPORADIC_MAXREPL);
-  printf("  -- There will some errors in the replenishment interval\n");
-#endif
-
   /* Initialize worker-thread milliseconds-counters */
 
   ms_cnt1[PRIO_HI_NDX] = 0;
@@ -252,7 +248,8 @@ static void sporadic_test_case(int32_t budget_1_ns, int32_t budget_2_ns,
   sparam.sched_ss_repl_period.tv_nsec = REPL_INTERVAL;
   sparam.sched_ss_init_budget.tv_sec  = 0;
   sparam.sched_ss_init_budget.tv_nsec = budget_1_ns;
-  sparam.sched_ss_max_repl            = CONFIG_SCHED_SPORADIC_MAXREPL;
+  sparam.sched_ss_max_repl            =
+    MIN(SPORADIC_MAXREPL, CONFIG_SCHED_SPORADIC_MAXREPL);
 
   ret = pthread_attr_setschedparam(&attr, &sparam);
   if (ret != OK)
