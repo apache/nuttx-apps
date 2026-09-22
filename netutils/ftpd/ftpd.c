@@ -660,6 +660,23 @@ static bool ftpd_account_login(FAR struct ftpd_session_s *session,
         }
     }
 
+  /* ftpd_account_login can run more than once per session (re-login via
+   * USER+PASS); free the prior home/work before overwriting, else the
+   * strings from the previous login are leaked.
+   */
+
+  if (session->home != NULL)
+    {
+      free(session->home);
+      session->home = NULL;
+    }
+
+  if (session->work != NULL)
+    {
+      free(session->work);
+      session->work = NULL;
+    }
+
   if ((flags & FTPD_ACCOUNTFLAG_ADMIN) != 0)
     {
       /* admin user */
