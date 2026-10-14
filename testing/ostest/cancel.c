@@ -56,6 +56,21 @@ static void sem_cleaner(FAR void *arg)
 {
   printf("sem_cleaner #%u\n", (unsigned int)((uintptr_t)arg));
 }
+
+/* When pthread_cond_wait() is canceled, the mutex is re-acquired before the
+ * cleanup handlers run.  Releasing it here (as the first handler to run)
+ * ensures the canceled thread no longer owns the mutex while the remaining
+ * slow printf cleaners execute, so a later pthread_mutex_destroy() always
+ * sees an unlocked mutex.  This matches the POSIX idiom of pushing an unlock
+ * handler around a cancelable pthread_cond_wait().
+ */
+
+static void mutex_cleaner(FAR void *arg)
+{
+  FAR pthread_mutex_t *m = (FAR pthread_mutex_t *)arg;
+
+  pthread_mutex_unlock(m);
+}
 #endif
 
 static FAR void *sem_waiter(FAR void *parameter)
@@ -65,12 +80,20 @@ static FAR void *sem_waiter(FAR void *parameter)
 #if CONFIG_TLS_NCLEANUP > 0
   int i;
 
-  /* Register some clean-up handlers */
+  /* Register clean-up handlers.  mutex_cleaner is pushed last so that, as
+   * the LIFO cleanup stack is unwound on cancellation, it runs first and
+   * releases the mutex before the slow sem_cleaner printfs execute.  This
+   * guarantees the canceled thread no longer owns the mutex, so a later
+   * restart_thread() can destroy an unlocked mutex (per POSIX, destroying a
+   * locked mutex is undefined behavior).
+   */
 
-  for (i = 0; i < CONFIG_TLS_NCLEANUP ; i++)
+  for (i = 0; i < CONFIG_TLS_NCLEANUP - 1; i++)
     {
       pthread_cleanup_push(sem_cleaner, (FAR void *)((uintptr_t)(i + 1)));
     }
+
+  pthread_cleanup_push(mutex_cleaner, &mutex);
 #endif
 
   /* Take the mutex */
@@ -116,7 +139,12 @@ static FAR void *sem_waiter(FAR void *parameter)
 
   if (!parameter)
     {
-      /* Release the mutex */
+#if CONFIG_TLS_NCLEANUP == 0
+      /* Release the mutex.  When cleanup handlers are configured
+       * (CONFIG_TLS_NCLEANUP > 0) the mutex is instead released by
+       * mutex_cleaner when the thread exits, so unlocking here would
+       * release it twice.
+       */
 
       printf("sem_waiter: Releasing mutex\n");
       status = pthread_mutex_unlock(&mutex);
@@ -127,6 +155,7 @@ static FAR void *sem_waiter(FAR void *parameter)
                   status);
           ASSERT(false);
         }
+#endif
 
       /* Set the cancelable state */
 
