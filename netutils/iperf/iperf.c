@@ -905,6 +905,7 @@ static int iperf_tcp_client(FAR struct iperf_ctrl_t *ctrl,
   if (connect(sockfd, addr, addrlen) < 0)
     {
       iperf_show_socket_error_reason("tcp client connect", sockfd);
+      close(sockfd);
       return -1;
     }
 
