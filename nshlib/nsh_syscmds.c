@@ -146,6 +146,7 @@ static FAR const char *const g_resetcause[] =
     (defined(CONFIG_BOARDCTL_RESET_CAUSE) && !defined(CONFIG_NSH_DISABLE_RESET_CAUSE))
 static FAR const char * const g_resetflag[] =
 {
+  "none",
   "reboot",
   "assert",
   "panic",
@@ -153,6 +154,8 @@ static FAR const char * const g_resetflag[] =
   "recovery",
   "restore",
   "factory",
+  "thermal",
+  "shutdown",
   NULL
 };
 #endif
@@ -200,7 +203,7 @@ int cmd_shutdown(FAR struct nsh_vtbl_s *vtbl, int argc, FAR char **argv)
        * reset the board due to some constraints.
        */
 
-      boardctl(BOARDIOC_RESET, 0);
+      boardctl(BOARDIOC_RESET, BOARDIOC_SOFTRESETCAUSE_USER_REBOOT);
     }
   else
     {
@@ -230,7 +233,7 @@ int cmd_shutdown(FAR struct nsh_vtbl_s *vtbl, int argc, FAR char **argv)
    * reset the board due to some constraints.
    */
 
-  boardctl(BOARDIOC_RESET, 0);
+  boardctl(BOARDIOC_RESET, BOARDIOC_SOFTRESETCAUSE_USER_REBOOT);
 
 #else
   /* Only the reset behavior is supported and we already know that there is
@@ -513,7 +516,7 @@ int cmd_reboot(FAR struct nsh_vtbl_s *vtbl, int argc, FAR char **argv)
     }
   else
     {
-      boardctl(BOARDIOC_RESET, 0);
+      boardctl(BOARDIOC_RESET, BOARDIOC_SOFTRESETCAUSE_USER_REBOOT);
     }
 
   /* boardctl() will not return in this case.  It if does, it means that
