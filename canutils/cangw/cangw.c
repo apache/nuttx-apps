@@ -64,7 +64,7 @@
 #include <nuttx/can.h>
 #include <nuttx/net/cangw.h>
 #include <netpacket/cangw.h>
-#include <netpacket/netlink.h>
+#include <netpacket/rtnetlink.h>
 #include <net/if.h>
 #include <stdio.h>
 #include <stdlib.h>
