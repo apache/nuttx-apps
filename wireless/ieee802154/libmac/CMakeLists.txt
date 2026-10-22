@@ -35,7 +35,8 @@ if(CONFIG_IEEE802154_LIBMAC)
       ieee802154_setreq.c
       ieee802154_startreq.c
       ieee802154_syncreq.c
-      ieee802154_pollreq.c)
+      ieee802154_pollreq.c
+      ieee802154_purgereq.c)
 
   if(CONFIG_NET_6LOWPAN)
     list(
@@ -53,7 +54,8 @@ if(CONFIG_IEEE802154_LIBMAC)
       sixlowpan_setreq.c
       sixlowpan_startreq.c
       sixlowpan_syncreq.c
-      sixlowpan_pollreq.c)
+      sixlowpan_pollreq.c
+      sixlowpan_purgereq.c)
   endif()
 
   target_sources(apps PRIVATE ${CSRCS})

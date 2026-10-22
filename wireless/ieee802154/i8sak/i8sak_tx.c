@@ -209,11 +209,11 @@ void i8sak_tx_cmd(FAR struct i8sak_s *i8sak, int argc, FAR char *argv[])
 
       if (tx.meta.flags.indirect)
         {
-          if (i8sak->verbose)
-            {
-              printf("i8sak: queuing indirect transaction\n");
-              fflush(stdout);
-            }
+          /* The handle identifies the transaction to purge */
+
+          printf("i8sak: queuing indirect transaction, handle %u\n",
+                 tx.meta.handle);
+          fflush(stdout);
         }
       else
         {
@@ -265,6 +265,26 @@ void i8sak_tx_cmd(FAR struct i8sak_s *i8sak, int argc, FAR char *argv[])
 
   close(fd);
 }
+
+/****************************************************************************
+ * Name: i8sak_tx_purged
+ *
+ * Description:
+ *   No confirm follows a purged transaction, remove its receiver
+ *
+ ****************************************************************************/
+
+void i8sak_tx_purged(FAR struct i8sak_s *i8sak)
+{
+  if (i8sak_eventlistener_removereceiver(i8sak, tx_eventcb) == OK)
+    {
+      i8sak_releasedaemon(i8sak);
+    }
+}
+
+/****************************************************************************
+ * Private Functions
+ ****************************************************************************/
 
 static void tx_eventcb(FAR struct ieee802154_primitive_s *primitive,
                        FAR void *arg)

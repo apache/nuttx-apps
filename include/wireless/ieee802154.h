@@ -58,6 +58,7 @@ int ieee802154_set_req(int fd, FAR struct ieee802154_set_req_s *req);
 int ieee802154_start_req(int fd, FAR struct ieee802154_start_req_s *req);
 int ieee802154_sync_req(int fd, FAR struct ieee802154_sync_req_s *req);
 int ieee802154_poll_req(int fd, FAR struct ieee802154_poll_req_s *req);
+int ieee802154_purge_req(int fd, FAR struct ieee802154_purge_req_s *req);
 #if 0
 int ieee802154_dps_req(int fd, FAR struct ieee802154_dps_req_s *req);
 int ieee802154_sounding_req(int fd,
@@ -140,6 +141,8 @@ int sixlowpan_sync_req(int sock, FAR const char *ifname,
       FAR const struct ieee802154_sync_req_s *req);
 int sixlowpan_poll_req(int sock, FAR const char *ifname,
       FAR const struct ieee802154_poll_req_s *req);
+int sixlowpan_purge_req(int sock, FAR const char *ifname,
+      FAR const struct ieee802154_purge_req_s *req);
 #if 0
 int sixlowpan_dps_req(int sock, FAR const char *ifname,
       FAR const struct ieee802154_dps_req_s *req);
