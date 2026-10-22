@@ -97,6 +97,7 @@ static const struct i8sak_command_s g_i8sak_commands[] =
   {"disassoc",    (CODE void *)i8sak_disassoc_cmd},
   {"get",         (CODE void *)i8sak_get_cmd},
   {"poll",        (CODE void *)i8sak_poll_cmd},
+  {"purge",       (CODE void *)i8sak_purge_cmd},
   {"regdump",     (CODE void *)i8sak_regdump_cmd},
   {"tracedump",   (CODE void *)i8sak_tracedump_cmd},
   {"reset",       (CODE void *)i8sak_reset_cmd},
@@ -894,6 +895,7 @@ static int i8sak_showusage(FAR const char *progname, int exitcode)
           "    disassoc [-h|i|l|r]\n"
           "    get [-h] parameter\n"
           "    poll [-h]\n"
+          "    purge [-h] handle\n"
           "    regdump [-h]\n"
           "    tracedump [-h]\n"
           "    reset [-h]\n"

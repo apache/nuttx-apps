@@ -218,6 +218,8 @@ void i8sak_get_cmd         (FAR struct i8sak_s *i8sak,
                             int argc, FAR char *argv[]);
 void i8sak_poll_cmd        (FAR struct i8sak_s *i8sak,
                             int argc, FAR char *argv[]);
+void i8sak_purge_cmd       (FAR struct i8sak_s *i8sak,
+                            int argc, FAR char *argv[]);
 void i8sak_regdump_cmd     (FAR struct i8sak_s *i8sak,
                             int argc, FAR char *argv[]);
 void i8sak_tracedump_cmd   (FAR struct i8sak_s *i8sak,
@@ -234,6 +236,8 @@ void i8sak_startpan_cmd    (FAR struct i8sak_s *i8sak,
                             int argc, FAR char *argv[]);
 void i8sak_tx_cmd          (FAR struct i8sak_s *i8sak,
                             int argc, FAR char *argv[]);
+
+void i8sak_tx_purged(FAR struct i8sak_s *i8sak);
 
 /* Command background threads */
 

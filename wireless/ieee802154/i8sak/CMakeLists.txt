@@ -43,6 +43,7 @@ if(CONFIG_IEEE802154_I8SAK)
       i8sak_scan.c
       i8sak_blaster.c
       i8sak_poll.c
+      i8sak_purge.c
       i8sak_sniffer.c
       i8sak_startpan.c
       i8sak_tx.c
