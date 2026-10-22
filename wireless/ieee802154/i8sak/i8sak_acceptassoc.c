@@ -48,6 +48,11 @@
 
 static void acceptassoc_eventcb(FAR struct ieee802154_primitive_s *primitive,
                                 FAR void *arg);
+static void orphan_eventcb(FAR struct ieee802154_primitive_s *primitive,
+                           FAR void *arg);
+static void acceptassoc_adddevice(FAR struct i8sak_s *i8sak,
+                                  FAR const uint8_t *eaddr,
+                                  FAR const uint8_t *saddr);
 
 /****************************************************************************
  * Public Functions
@@ -83,6 +88,8 @@ void i8sak_acceptassoc_cmd(FAR struct i8sak_s *i8sak, int argc,
                     "    -h = this help menu\n"
                     "    -e = only accept requests from eaddr\n"
                     "Note: No option accepts all requests\n"
+                    "Orphan notifications of the devices that "
+                    "associated are answered\n"
                     , argv[0]);
 
             /* Must manually reset optind if we are going to exit early */
@@ -161,6 +168,15 @@ void i8sak_acceptassoc_cmd(FAR struct i8sak_s *i8sak, int argc,
 
   i8sak_eventlistener_addreceiver(i8sak, acceptassoc_eventcb, &filter,
                                   !i8sak->acceptall);
+
+  /* Answer the orphan notifications, with the daemon of acceptassoc */
+
+  i8sak_eventlistener_removereceiver(i8sak, orphan_eventcb);
+
+  memset(&filter, 0, sizeof(struct i8sak_eventfilter_s));
+  filter.indevents.orphan = true;
+
+  i8sak_eventlistener_addreceiver(i8sak, orphan_eventcb, &filter, false);
 }
 
 static void acceptassoc_eventcb(FAR struct ieee802154_primitive_s *primitive,
@@ -202,6 +218,9 @@ static void acceptassoc_eventcb(FAR struct ieee802154_primitive_s *primitive,
 
       assocresp.status = IEEE802154_STATUS_SUCCESS;
       printf("i8sak: accepting association request\n");
+
+      acceptassoc_adddevice(i8sak, assocresp.devaddr,
+                            assocresp.assocsaddr);
     }
   else
     {
@@ -217,6 +236,89 @@ static void acceptassoc_eventcb(FAR struct ieee802154_primitive_s *primitive,
   else if (i8sak->mode == I8SAK_MODE_NETIF)
     {
       sixlowpan_assoc_resp(i8sak->fd, i8sak->ifname, &assocresp);
+    }
+#endif
+}
+
+static void acceptassoc_adddevice(FAR struct i8sak_s *i8sak,
+                                  FAR const uint8_t *eaddr,
+                                  FAR const uint8_t *saddr)
+{
+  FAR struct i8sak_device_s *dev = NULL;
+  int i;
+
+  for (i = 0; i < I8SAK_MAX_DEVICES; i++)
+    {
+      if (i8sak->devices[i].used &&
+          IEEE802154_EADDRCMP(i8sak->devices[i].eaddr, eaddr))
+        {
+          dev = &i8sak->devices[i];
+          break;
+        }
+
+      if (!i8sak->devices[i].used && dev == NULL)
+        {
+          dev = &i8sak->devices[i];
+        }
+    }
+
+  if (dev == NULL)
+    {
+      printf("i8sak: device list full, orphan not answered\n");
+      return;
+    }
+
+  dev->used = true;
+  IEEE802154_EADDRCOPY(dev->eaddr, eaddr);
+  IEEE802154_SADDRCOPY(dev->saddr, saddr);
+}
+
+static void orphan_eventcb(FAR struct ieee802154_primitive_s *primitive,
+                           FAR void *arg)
+{
+  FAR struct i8sak_s *i8sak = (FAR struct i8sak_s *)arg;
+  struct ieee802154_orphan_resp_s orphanresp;
+  int i;
+
+  printf("i8sak: orphan notification from ");
+  printf(PRINTF_FORMAT_EADDR(primitive->u.orphanind.orphan_addr));
+
+  memset(&orphanresp, 0, sizeof(struct ieee802154_orphan_resp_s));
+  IEEE802154_EADDRCOPY(orphanresp.orphan_addr,
+                       primitive->u.orphanind.orphan_addr);
+  IEEE802154_SADDRCOPY(orphanresp.short_addr, IEEE802154_SADDR_UNSPEC);
+
+  for (i = 0; i < I8SAK_MAX_DEVICES; i++)
+    {
+      if (i8sak->devices[i].used &&
+          IEEE802154_EADDRCMP(i8sak->devices[i].eaddr,
+                              orphanresp.orphan_addr))
+        {
+          IEEE802154_SADDRCOPY(orphanresp.short_addr,
+                               i8sak->devices[i].saddr);
+          orphanresp.assoc_member = true;
+          break;
+        }
+    }
+
+  if (orphanresp.assoc_member)
+    {
+      printf("i8sak: realigning orphan, short address "
+             PRINTF_FORMAT_SADDR(orphanresp.short_addr));
+    }
+  else
+    {
+      printf("i8sak: orphan not associated\n");
+    }
+
+  if (i8sak->mode == I8SAK_MODE_CHAR)
+    {
+      ieee802154_orphan_resp(i8sak->fd, &orphanresp);
+    }
+#ifdef CONFIG_NET_6LOWPAN
+  else if (i8sak->mode == I8SAK_MODE_NETIF)
+    {
+      sixlowpan_orphan_resp(i8sak->fd, i8sak->ifname, &orphanresp);
     }
 #endif
 }

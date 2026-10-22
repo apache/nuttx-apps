@@ -40,7 +40,7 @@
 
 #if !defined(CONFIG_I8SAK_NEVENTRECEIVERS) || CONFIG_I8SAK_NEVENTRECEIVERS <= 0
 #  undef CONFIG_I8SAK_NEVENTRECEIVERS
-#  define CONFIG_I8SAK_NEVENTRECEIVERS 3
+#  define CONFIG_I8SAK_NEVENTRECEIVERS 5
 #endif
 
 /****************************************************************************
