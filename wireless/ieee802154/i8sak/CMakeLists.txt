@@ -39,6 +39,7 @@ if(CONFIG_IEEE802154_I8SAK)
   set(CSRCS
       i8sak_acceptassoc.c
       i8sak_assoc.c
+      i8sak_disassoc.c
       i8sak_scan.c
       i8sak_blaster.c
       i8sak_poll.c
