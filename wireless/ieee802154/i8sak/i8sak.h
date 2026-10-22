@@ -212,6 +212,8 @@ void i8sak_assoc_cmd       (FAR struct i8sak_s *i8sak,
                             int argc, FAR char *argv[]);
 void i8sak_blaster_cmd     (FAR struct i8sak_s *i8sak,
                             int argc, FAR char *argv[]);
+void i8sak_disassoc_cmd    (FAR struct i8sak_s *i8sak,
+                            int argc, FAR char *argv[]);
 void i8sak_get_cmd         (FAR struct i8sak_s *i8sak,
                             int argc, FAR char *argv[]);
 void i8sak_poll_cmd        (FAR struct i8sak_s *i8sak,
