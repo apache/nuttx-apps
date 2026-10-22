@@ -56,21 +56,23 @@ void i8sak_startpan_cmd(FAR struct i8sak_s *i8sak,
 {
   struct ieee802154_start_req_s startreq;
   bool beaconenabled = false;
+  uint8_t beaconorder = 8;
+  uint8_t sforder = 5;
   int option;
   int argind;
   int fd = 0;
 
-  argind = 1;
-  while ((option = getopt(argc, argv, ":hb")) != ERROR)
+  while ((option = getopt(argc, argv, ":hbo:s:")) != ERROR)
     {
-      argind++;
       switch (option)
         {
           case 'h':
             fprintf(stderr, "Starts PAN as PAN Coordinator\n"
-                    "Usage: %s [-h|b|s] xx:xx\n"
+                    "Usage: %s [-h|b] [-o BO] [-s SO] xx:xx\n"
                     "    -h = this help menu\n"
-                    "    -b = start beacon-enabled PAN\n"
+                    "    -b = start beacon-enabled PAN (BO 8, SO 5)\n"
+                    "    -o = beacon order 0-14, implies -b\n"
+                    "    -s = superframe order 0-BO, implies -b\n"
                     , argv[0]);
 
             /* Must manually reset optind if we are going to exit early */
@@ -80,6 +82,16 @@ void i8sak_startpan_cmd(FAR struct i8sak_s *i8sak,
 
           case 'b':
             beaconenabled = true;
+            break;
+
+          case 'o':
+            beaconenabled = true;
+            beaconorder = i8sak_str2luint8(optarg);
+            break;
+
+          case 's':
+            beaconenabled = true;
+            sforder = i8sak_str2luint8(optarg);
             break;
 
           case ':':
@@ -100,9 +112,19 @@ void i8sak_startpan_cmd(FAR struct i8sak_s *i8sak,
         }
     }
 
+  /* The PAN ID follows the options and their arguments */
+
+  argind = optind;
+
   if (argc < argind + 1)
     {
       fprintf(stderr, "ERROR: missing PAN ID\n");
+      i8sak_cmd_error(i8sak);
+    }
+
+  if (beaconenabled && (beaconorder > 14 || sforder > beaconorder))
+    {
+      fprintf(stderr, "ERROR: invalid beacon or superframe order\n");
       i8sak_cmd_error(i8sak);
     }
 
@@ -114,8 +136,8 @@ void i8sak_startpan_cmd(FAR struct i8sak_s *i8sak,
 
   if (beaconenabled)
     {
-      startreq.beaconorder = 8;
-      startreq.superframeorder = 5;
+      startreq.beaconorder = beaconorder;
+      startreq.superframeorder = sforder;
     }
   else
     {

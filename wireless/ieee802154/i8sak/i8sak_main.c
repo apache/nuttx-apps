@@ -899,10 +899,10 @@ static int i8sak_showusage(FAR const char *progname, int exitcode)
           "    regdump [-h]\n"
           "    tracedump [-h]\n"
           "    reset [-h]\n"
-          "    scan [-h|p|a|e|o] minch-maxch\n"
+          "    scan [-h|p|a|e|o] [-d n] minch-maxch\n"
           "    set [-h] param val\n"
           "    sniffer [-h|d]\n"
-          "    startpan [-h|b|s] xx:xx\n"
+          "    startpan [-h|b] [-o BO] [-s SO] xx:xx\n"
           "    tx [-h|d|m] <hex-payload>\n"
           , progname);
   exit(exitcode);
