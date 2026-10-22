@@ -1,0 +1,33 @@
+#
+# For a description of the syntax of this configuration file,
+# see the file kconfig-language.txt in the NuttX tools repository.
+#
+
+config SYSTEM_LSUSB
+	tristate "lsusb command"
+	default n
+	depends on USBHOST_PROCFS
+	---help---
+		Enable the 'lsusb' command.  It lists the devices attached to the
+		USB host stack and decodes their descriptors, reading them from
+		the /proc/usb entries provided by CONFIG_USBHOST_PROCFS.
+
+if SYSTEM_LSUSB
+
+config SYSTEM_LSUSB_PROGNAME
+	string "lsusb program name"
+	default "lsusb"
+
+config SYSTEM_LSUSB_PRIORITY
+	int "lsusb task priority"
+	default 100
+
+config SYSTEM_LSUSB_STACKSIZE
+	int "lsusb stack size"
+	default DEFAULT_TASK_STACKSIZE
+
+config SYSTEM_LSUSB_MOUNTPOINT
+	string "procfs mountpoint"
+	default "/proc"
+
+endif
