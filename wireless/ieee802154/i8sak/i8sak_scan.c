@@ -72,18 +72,19 @@ void i8sak_scan_cmd(FAR struct i8sak_s *i8sak, int argc, FAR char *argv[])
   scan.type = IEEE802154_SCANTYPE_PASSIVE;
 
   argind = 1;
-  while ((option = getopt(argc, argv, ":hpae")) != ERROR)
+  while ((option = getopt(argc, argv, ":hpaeo")) != ERROR)
     {
       argind++;
       switch (option)
         {
           case 'h':
             fprintf(stderr, "Requests association with endpoint\n"
-                    "Usage: %s [-h|p|a|e] minCh-maxCh\n"
+                    "Usage: %s [-h|p|a|e|o] minCh-maxCh\n"
                     "    -h = this help menu\n"
                     "    -p = passive scan (default)\n"
                     "    -a = active scan\n"
                     "    -e = energy scan\n"
+                    "    -o = orphan scan\n"
                     , argv[0]);
 
             /* Must manually reset optind if we are going to exit early */
@@ -101,6 +102,10 @@ void i8sak_scan_cmd(FAR struct i8sak_s *i8sak, int argc, FAR char *argv[])
 
           case 'e':
             scan.type = IEEE802154_SCANTYPE_ED;
+            break;
+
+          case 'o':
+            scan.type = IEEE802154_SCANTYPE_ORPHAN;
             break;
 
           case ':':
@@ -216,6 +221,9 @@ static void scan_eventcb(FAR struct ieee802154_primitive_s *primitive,
       case IEEE802154_SCANTYPE_ED:
         printf("Energy\n");
         break;
+      case IEEE802154_SCANTYPE_ORPHAN:
+        printf("Orphan\n");
+        break;
       default:
         printf("Unknown\n");
         break;
@@ -252,6 +260,18 @@ static void scan_eventcb(FAR struct ieee802154_primitive_s *primitive,
                      PRINTF_FORMAT_EADDR(scan->pandescs[i].coordaddr.eaddr));
             }
         }
+    }
+
+  if (scan->type != IEEE802154_SCANTYPE_ED && scan->numunscanned > 0)
+    {
+      printf("Unscanned channels:");
+
+      for (i = 0; i < scan->numunscanned; i++)
+        {
+          printf(" %u", scan->chlist[i]);
+        }
+
+      printf("\n");
     }
 
   if (scan->type == IEEE802154_SCANTYPE_ED)
