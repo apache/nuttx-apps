@@ -82,11 +82,6 @@ struct ping_priv_s
  * Private Data
  ****************************************************************************/
 
-/* NOTE: This will not work in the kernel build where there will be a
- * separate instance of g_pingid in every process space.
- */
-
-static uint16_t g_pingid;
 static volatile bool g_exiting;
 
 /****************************************************************************
@@ -110,9 +105,13 @@ static void sigexit(int signo)
 
 static inline uint16_t ping_newid(void)
 {
-  /* Revisit:  No thread safe */
+  /* The id is what tells our echo replies from those of another ping, so
+   * it must differ between concurrent ones.  A counter cannot promise that:
+   * the kernel build gives every process its own copy of it.  icmp_ping()
+   * blocks, so a thread holds at most one ping socket at a time.
+   */
 
-  return ++g_pingid;
+  return gettid();
 }
 
 /****************************************************************************
@@ -350,6 +349,12 @@ void icmp_ping(FAR const struct ping_info_s *info)
           goto wait;
         }
 
+      /* Wait for the reply to this request.  info->delay only paces the
+       * requests, so info->timeout alone bounds the wait.  That term also
+       * keeps poll() from being handed a negative timeout below, which
+       * would block forever.
+       */
+
       priv->elapsed = 0;
       do
         {
@@ -407,7 +412,11 @@ void icmp_ping(FAR const struct ping_info_s *info)
 #ifndef CONFIG_SIM_NETUSRSOCK
               if (ntohs(inhdr->id) != result.id)
                 {
-                  icmp_callback(&result, ICMP_W_IDDIFF, ntohs(inhdr->id));
+                  /* A raw socket sees every echo reply on the host, those
+                   * answering another ping included.  Not ours: keep
+                   * waiting without disturbing the statistics.
+                   */
+
                   priv->retry = true;
                 }
               else
@@ -472,8 +481,7 @@ void icmp_ping(FAR const struct ping_info_s *info)
               icmp_callback(&result, ICMP_W_TYPE, inhdr->type);
             }
         }
-      while (priv->retry && info->delay > priv->elapsed / USEC_PER_MSEC &&
-             info->timeout > priv->elapsed / USEC_PER_MSEC);
+      while (priv->retry && info->timeout > priv->elapsed / USEC_PER_MSEC);
 
       /* Wait if necessary to preserved the requested ping rate */
 

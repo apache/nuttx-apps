@@ -58,11 +58,6 @@
  * Private Data
  ****************************************************************************/
 
-/* NOTE: This will not work in the kernel build where there will be a
- * separate instance of g_ping6_id in every process space.
- */
-
-static uint16_t g_ping6_id;
 static volatile bool g_exiting6;
 
 /****************************************************************************
@@ -84,9 +79,13 @@ static void sigexit(int signo)
 
 static inline uint16_t ping6_newid(void)
 {
-  /* Revisit:  No thread safe */
+  /* The id is what tells our echo replies from those of another ping, so
+   * it must differ between concurrent ones.  A counter cannot promise that:
+   * the kernel build gives every process its own copy of it.  icmpv6_ping()
+   * blocks, so a thread holds at most one ping socket at a time.
+   */
 
-  return ++g_ping6_id;
+  return gettid();
 }
 
 /****************************************************************************
@@ -304,6 +303,12 @@ void icmp6_ping(FAR const struct ping6_info_s *info)
 
       result.nrequests++;
 
+      /* Wait for the reply to this request.  info->delay only paces the
+       * requests, so info->timeout alone bounds the wait.  That term also
+       * keeps poll() from being handed a negative timeout below, which
+       * would block forever.
+       */
+
       elapsed = 0;
       do
         {
@@ -349,7 +354,11 @@ void icmp6_ping(FAR const struct ping6_info_s *info)
 #ifndef CONFIG_SIM_NETUSRSOCK
               if (ntohs(inhdr->id) != result.id)
                 {
-                  icmp6_callback(&result, ICMPv6_W_IDDIFF, ntohs(inhdr->id));
+                  /* A raw socket sees every echo reply on the host, those
+                   * answering another ping included.  Not ours: keep
+                   * waiting without disturbing the statistics.
+                   */
+
                   retry = true;
                 }
               else
@@ -414,8 +423,7 @@ void icmp6_ping(FAR const struct ping6_info_s *info)
               icmp6_callback(&result, ICMPv6_W_TYPE, inhdr->type);
             }
         }
-      while (retry && info->delay > elapsed / USEC_PER_MSEC &&
-             info->timeout > elapsed / USEC_PER_MSEC);
+      while (retry && info->timeout > elapsed / USEC_PER_MSEC);
 
       /* Wait if necessary to preserved the requested ping rate */
 
