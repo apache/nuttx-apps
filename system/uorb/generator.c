@@ -26,7 +26,6 @@
 
 #include <nuttx/streams.h>
 
-#include <ctype.h>
 #include <signal.h>
 #include <stdlib.h>
 #include <string.h>
@@ -113,10 +112,18 @@ static int get_play_orb_id(FAR const char *filter,
       object.meta = orb_get_meta(filter);
       if (object.meta)
         {
+          FAR const char *suffix = filter + strlen(object.meta->o_name);
+          FAR char *end;
+
           object.instance = 0;
-          if (isdigit((unsigned char)filter[len - 1]))
+          if (*suffix != '\0')
             {
-              object.instance = filter[len - 1] - '0';
+              object.instance = strtol(suffix, &end, 10);
+              if (*end != '\0')
+                {
+                  uorbinfo_raw("Input error instance:[%s]", filter);
+                  return -EINVAL;
+                }
             }
         }
       else

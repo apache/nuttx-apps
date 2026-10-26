@@ -24,10 +24,10 @@
  * Included Files
  ****************************************************************************/
 
-#include <ctype.h>
 #include <errno.h>
 #include <dirent.h>
 #include <inttypes.h>
+#include <limits.h>
 #include <poll.h>
 #include <signal.h>
 #include <stdio.h>
@@ -86,6 +86,10 @@ static int listener_get_state(FAR struct orb_object *object,
 static int listener_add_object(FAR struct listen_list_s *objlist,
                                FAR struct orb_object *object);
 static void listener_delete_object_list(FAR struct listen_list_s *objlist);
+static int listener_get_instance(FAR const struct orb_metadata *meta,
+                                 FAR const char *name);
+static int listener_scan_object_list(FAR struct listen_list_s *objlist,
+                                     FAR const struct orb_metadata *meta);
 static int listener_generate_object_list(FAR struct listen_list_s *objlist,
                                          FAR const char *filter);
 static int listener_print(FAR const struct orb_metadata *meta, int fd);
@@ -400,6 +404,115 @@ static void listener_delete_object_list(FAR struct listen_list_s *objlist)
 }
 
 /****************************************************************************
+ * Name: listener_get_instance
+ *
+ * Description:
+ *   Parse the instance number following the topic name in a node name.
+ *
+ * Input Parameters:
+ *   meta     Topic metadata the name belongs to.
+ *   name     Node name, e.g. "sensor_accel" or "sensor_accel10".
+ *
+ * Returned Value:
+ *   Instance number (>= 0) if name carries one.
+ *   -ENOENT if name carries no instance number.
+ *   -EINVAL if the suffix is not a valid instance number.
+ ****************************************************************************/
+
+static int listener_get_instance(FAR const struct orb_metadata *meta,
+                                 FAR const char *name)
+{
+  FAR const char *suffix;
+  FAR char *end;
+  unsigned long instance;
+  size_t len;
+
+  /* Split by the topic name rather than by trailing digits, as a topic
+   * name may itself end with a digit.
+   */
+
+  len = strlen(meta->o_name);
+  if (strncmp(name, meta->o_name, len))
+    {
+      return -EINVAL;
+    }
+
+  suffix = name + len;
+  if (*suffix == '\0')
+    {
+      return -ENOENT;
+    }
+
+  instance = strtoul(suffix, &end, 10);
+  if (*end != '\0' || instance > INT_MAX)
+    {
+      return -EINVAL;
+    }
+
+  return (int)instance;
+}
+
+/****************************************************************************
+ * Name: listener_scan_object_list
+ *
+ * Description:
+ *   Update / alloc object list by scan ORB_SENSOR_PATH.
+ *
+ * Input Parameters:
+ *   objlist    List to update / alloc.
+ *   meta       Only scan instances of this topic, NULL for all topics.
+ *
+ * Returned Value:
+ *   Number of objects found.
+ ****************************************************************************/
+
+static int listener_scan_object_list(FAR struct listen_list_s *objlist,
+                                     FAR const struct orb_metadata *meta)
+{
+  FAR struct dirent *entry;
+  struct orb_object object;
+  FAR DIR *dir;
+  int cnt = 0;
+
+  dir = opendir(ORB_SENSOR_PATH);
+  if (!dir)
+    {
+      return 0;
+    }
+
+  while ((entry = readdir(dir)))
+    {
+      if (!strcmp(entry->d_name, ".") || !strcmp(entry->d_name, ".."))
+        {
+          continue;
+        }
+
+      object.meta = orb_get_meta(entry->d_name);
+      if (!object.meta || (meta && object.meta != meta))
+        {
+          continue;
+        }
+
+      object.instance = listener_get_instance(object.meta, entry->d_name);
+      if (object.instance < 0)
+        {
+          continue;
+        }
+
+      if (listener_update(objlist, &object) < 0)
+        {
+          uorbinfo_raw("listener %s failed", object.meta->o_name);
+          continue;
+        }
+
+      cnt++;
+    }
+
+  closedir(dir);
+  return cnt;
+}
+
+/****************************************************************************
  * Name: listener_generate_object_list
  *
  * Description:
@@ -417,127 +530,80 @@ static void listener_delete_object_list(FAR struct listen_list_s *objlist)
 static int listener_generate_object_list(FAR struct listen_list_s *objlist,
                                          FAR const char *filter)
 {
-  FAR struct dirent *entry;
   struct orb_object object;
   char name[ORB_PATH_MAX];
-  FAR DIR *dir;
+  FAR const char *tmp;
   size_t len;
+  int found;
   int cnt = 0;
 
-  /* First traverse all objects in filter */
-
-  if (filter)
+  if (!filter)
     {
-      FAR const char *tmp;
-      FAR const char *member = filter;
-
-      do
-        {
-          while (*member == ',')
-            {
-              member++;
-            }
-
-          tmp = strchr(member, ',');
-          len = tmp ? tmp - member : strlen(member);
-          if (!len)
-            {
-              return cnt;
-            }
-
-          strlcpy(name, member, len + 1);
-          member = tmp;
-          object.meta = orb_get_meta(name);
-          if (object.meta)
-            {
-              object.instance = 0;
-              while (1)
-                {
-                  if (isdigit(name[len - 1]))
-                    {
-                      object.instance = name[len - 1] - '0';
-                    }
-
-                  if (listener_update(objlist, &object) >= 0)
-                    {
-                      cnt++;
-                      if (isdigit(name[len - 1]))
-                        {
-                          break;
-                        }
-                    }
-
-                  if (orb_exists(object.meta, ++object.instance) < 0)
-                    {
-                      break;
-                    }
-                }
-            }
-        }
-      while (tmp);
-
-      return cnt;
+      return listener_scan_object_list(objlist, NULL);
     }
 
-  /* Traverse all objects under ORB_SENSOR_PATH */
+  /* Example:
+   *   objects: aaa0, aaa1, aaa12, bbb0, bbb1
+   *   filter:  "aaa,bbb1"
+   * Object list we get:
+   *   aaa0, aaa1, aaa12, bbb1.
+   */
 
-  dir = opendir(ORB_SENSOR_PATH);
-  if (!dir)
+  do
     {
-      return 0;
-    }
-
-  while ((entry = readdir(dir)))
-    {
-      /* Get meta data and instance number through file name */
-
-      if (!strcmp(entry->d_name, ".") || !strcmp(entry->d_name, ".."))
+      while (*filter == ',')
         {
-          continue;
+          filter++;
         }
 
-      strlcpy(name, entry->d_name, ORB_PATH_MAX);
-
-      len = strlen(name) - 1;
-      object.instance = name[len] - '0';
-      name[len] = 0;
-
-      if (filter)
+      tmp = strchrnul(filter, ',');
+      len = tmp - filter;
+      if (!len)
         {
-          /* Example:
-           *   objects: aaa0, aaa1, aaa2, bbb0, bbb1
-           *   filter:  "aaa bbb1"
-           * Object list we get:
-           *   aaa0, aaa1, aaa2, bbb1.
-           */
-
-          FAR const char *str = strstr(filter, name);
-
-          if (!str || (str[len] && str[len] != ',' &&
-                       str[len] != object.instance + '0'))
-            {
-              continue;
-            }
+          return cnt;
         }
 
-      object.meta = orb_get_meta(entry->d_name);
+      strlcpy(name, filter, len + 1);
+      filter = tmp;
+      object.meta = orb_get_meta(name);
       if (!object.meta)
         {
           continue;
         }
 
-      /* Update object information to list. */
-
-      if (listener_update(objlist, &object) < 0)
+      object.instance = listener_get_instance(object.meta, name);
+      if (object.instance >= 0)
         {
-          uorbinfo_raw("listener %s failed", object.meta->o_name);
+          if (listener_update(objlist, &object) >= 0)
+            {
+              cnt++;
+            }
+
+          continue;
+        }
+      else if (object.instance != -ENOENT)
+        {
           continue;
         }
 
-      cnt++;
-    }
+      /* No instance given: take every instance present, or wait on
+       * instance 0 if none has been advertised yet.
+       */
 
-  closedir(dir);
+      found = listener_scan_object_list(objlist, object.meta);
+      if (found == 0)
+        {
+          object.instance = 0;
+          if (listener_update(objlist, &object) >= 0)
+            {
+              found = 1;
+            }
+        }
+
+      cnt += found;
+    }
+  while (*tmp);
+
   return cnt;
 }
 
