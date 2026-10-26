@@ -46,6 +46,7 @@ endif
 
 ifneq ($(CONFIG_CM_MM_TEST),)
 CFLAGS += -I$(CURDIR)/kernel/mm/include
+CFLAGS += -I$(TOPDIR)/mm/ubsan
 CSRCS += $(wildcard kernel/mm/cases/*.c)
 CSRCS += $(wildcard kernel/mm/common/*.c)
 PROGNAME += cmocka_mm_test
