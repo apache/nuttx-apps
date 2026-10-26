@@ -127,6 +127,10 @@ if(CONFIG_LIB_MQTT5)
 
   target_include_directories(mqtt5 PRIVATE ${MQTT5_INCDIR})
 
+  if(CONFIG_ARCH_TOOLCHAIN_CLANG)
+    target_compile_options(mqtt5 PRIVATE -Wno-misleading-indentation)
+  endif()
+
   target_compile_options(mqtt5 PRIVATE ${MQTT5_FLAGS})
 
   if(CONFIG_LIB_MQTT5_HIGH_PERFORMANCE)

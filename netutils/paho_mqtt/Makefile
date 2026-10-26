@@ -72,6 +72,10 @@ ifeq ($(CONFIG_OPENSSL_MBEDTLS_WRAPPER), y)
 SKIP  = $(SRCDIR)/SHA1.c
 endif
 
+ifeq ($(CONFIG_ARCH_TOOLCHAIN_CLANG),y)
+CFLAGS += -Wno-misleading-indentation
+endif
+
 SKIP += $(SRCDIR)/MQTTClient.c
 SKIP += $(SRCDIR)/MQTTVersion.c
 
