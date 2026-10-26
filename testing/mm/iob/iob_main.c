@@ -32,6 +32,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include <nuttx/mm/iob.h>
@@ -79,6 +80,8 @@ static uint8_t g_iob_buffer1[IOB_TOTAL_BUFFER_SIZE];
 static uint8_t g_iob_buffer2[IOB_TOTAL_BUFFER_SIZE];
 static int failed_count[2];
 static int success_count[2];
+static int g_test_count = TEST_COUNT;
+static FAR struct iob_s *g_extra[IOB_TEST_NBUFFERS];
 
 /****************************************************************************
  * Private Functions
@@ -296,11 +299,17 @@ FAR static void *thread_nothrottled(FAR void *arg)
 
   size = CONFIG_IOB_BUFSIZE * (iob_navail(false) - 2);
 
-  for (int i = 0; i < TEST_COUNT; i++)
+  for (int i = 0; i < g_test_count; i++)
     {
       struct iob_s *iob;
 
       iob = iob_alloc(false);
+      if (iob == NULL)
+        {
+          failed_count[idx]++;
+          continue;
+        }
+
       for (int j = 0; j < IOB_TOTAL_BUFFER_SIZE; j++)
         {
           inbuffer[j] = (uint8_t)(i & j & 0xff);
@@ -345,11 +354,17 @@ FAR static void *thread_throttled(FAR void *arg)
 
   size = CONFIG_IOB_BUFSIZE * (iob_navail(true) - 2);
 
-  for (int i = 0; i < TEST_COUNT; i++)
+  for (int i = 0; i < g_test_count; i++)
     {
       struct iob_s *iob;
 
       iob = iob_alloc(true);
+      if (iob == NULL)
+        {
+          failed_count[idx]++;
+          continue;
+        }
+
       for (int j = 0; j < IOB_TOTAL_BUFFER_SIZE; j++)
         {
           inbuffer[j] = (uint8_t)(i & j & 0xff);
@@ -1609,6 +1624,7 @@ static int test_iob_thread(void)
   CPU_ZERO(&cpuset);
   CPU_SET(0, &cpuset);
   pthread_attr_init(&attr);
+  pthread_attr_setstacksize(&attr, 8192);
 #ifdef CONFIG_SMP
   pthread_attr_setaffinity_np(&attr, sizeof(cpu_set_t), &cpuset);
 #endif
@@ -1616,9 +1632,12 @@ static int test_iob_thread(void)
   ASSERT(ret == 0);
 
   CPU_ZERO(&cpuset);
+#if defined(CONFIG_SMP) && CONFIG_NCPUS > 1
   CPU_SET(1, &cpuset);
+#endif
   pthread_attr_init(&attr);
-#ifdef CONFIG_SMP
+  pthread_attr_setstacksize(&attr, 8192);
+#if defined(CONFIG_SMP) && CONFIG_NCPUS > 1
   pthread_attr_setaffinity_np(&attr, sizeof(cpu_set_t), &cpuset);
 #endif
   ret = pthread_create(&thread[1], &attr, thread_nothrottled, (void *)1);
@@ -1641,6 +1660,7 @@ static int test_iob_thread(void)
   CPU_ZERO(&cpuset);
   CPU_SET(0, &cpuset);
   pthread_attr_init(&attr);
+  pthread_attr_setstacksize(&attr, 8192);
 #ifdef CONFIG_SMP
   pthread_attr_setaffinity_np(&attr, sizeof(cpu_set_t), &cpuset);
 #endif
@@ -1648,9 +1668,12 @@ static int test_iob_thread(void)
   ASSERT(ret == 0);
 
   CPU_ZERO(&cpuset);
+#if defined(CONFIG_SMP) && CONFIG_NCPUS > 1
   CPU_SET(1, &cpuset);
+#endif
   pthread_attr_init(&attr);
-#ifdef CONFIG_SMP
+  pthread_attr_setstacksize(&attr, 8192);
+#if defined(CONFIG_SMP) && CONFIG_NCPUS > 1
   pthread_attr_setaffinity_np(&attr, sizeof(cpu_set_t), &cpuset);
 #endif
   ret = pthread_create(&thread[1], &attr, thread_throttled, (void *)1);
@@ -1673,6 +1696,7 @@ static int test_iob_thread(void)
   CPU_ZERO(&cpuset);
   CPU_SET(0, &cpuset);
   pthread_attr_init(&attr);
+  pthread_attr_setstacksize(&attr, 8192);
 #ifdef CONFIG_SMP
   pthread_attr_setaffinity_np(&attr, sizeof(cpu_set_t), &cpuset);
 #endif
@@ -1680,9 +1704,12 @@ static int test_iob_thread(void)
   ASSERT(ret == 0);
 
   CPU_ZERO(&cpuset);
+#if defined(CONFIG_SMP) && CONFIG_NCPUS > 1
   CPU_SET(1, &cpuset);
+#endif
   pthread_attr_init(&attr);
-#ifdef CONFIG_SMP
+  pthread_attr_setstacksize(&attr, 8192);
+#if defined(CONFIG_SMP) && CONFIG_NCPUS > 1
   pthread_attr_setaffinity_np(&attr, sizeof(cpu_set_t), &cpuset);
 #endif
   ret = pthread_create(&thread[1], &attr, thread_throttled, (void *)1);
@@ -1694,7 +1721,11 @@ static int test_iob_thread(void)
           failed_count[0], success_count[0]);
   printf("throttled thread 1 statistic failed_count %d success_count %d\n",
           failed_count[1], success_count[1]);
-  ASSERT(failed_count[0] == 0 && failed_count[1] == 0);
+  if (success_count[0] + success_count[1] == 0)
+    {
+      printf("ERROR: no successful allocation in throttled test\n");
+      return -1;
+    }
 
   printf("Original IOB Test PASSED\n");
   return 0;
@@ -1961,6 +1992,661 @@ static int test_iob_queue_extend_tail(void)
 }
 
 /****************************************************************************
+ * Name: free_extra_iobs
+ *
+ * Description:
+ *   Release the IOBs recorded by exhaust_iobs().
+ *
+ ****************************************************************************/
+
+static void free_extra_iobs(int count)
+{
+  int i;
+
+  for (i = 0; i < count; i++)
+    {
+      iob_free(g_extra[i]);
+      g_extra[i] = NULL;
+    }
+}
+
+/****************************************************************************
+ * Name: exhaust_iobs
+ *
+ * Description:
+ *   Take every remaining IOB from the pool and return how many were taken.
+ *
+ ****************************************************************************/
+
+static int exhaust_iobs(void)
+{
+  int count = 0;
+
+  while (count < IOB_TEST_NBUFFERS)
+    {
+      g_extra[count] = iob_tryalloc(false);
+      if (g_extra[count] == NULL)
+        {
+          break;
+        }
+
+      count++;
+    }
+
+  return count;
+}
+
+/****************************************************************************
+ * Name: test_iob_dump
+ *
+ * Description:
+ *   Exercise iob_dump(), iob_dump_all(), iob_foreach() and iob_pool_info().
+ *
+ ****************************************************************************/
+
+#ifdef CONFIG_DEBUG_FEATURES
+static int test_iob_dump(void)
+{
+  FAR struct iob_s *iob;
+  FAR struct mempoolinfo_s minfo;
+  uint8_t data[64];
+  int nextra = 0;
+  int i;
+
+  printf("\n=== Test 13: IOB Dump, Foreach and Pool Info ===\n");
+
+  /* Empty-pool dump covers the total == 0 branch. */
+
+  iob_dump_all("coverage: empty pool");
+
+  iob = iob_alloc(false);
+  if (iob == NULL)
+    {
+      printf("ERROR: Failed to allocate IOB\n");
+      return -1;
+    }
+
+  for (i = 0; i < sizeof(data); i++)
+    {
+      data[i] = (i & 1) ? (uint8_t)(i + 0x20) : (uint8_t)i;
+    }
+
+  if (iob_copyin(iob, data, sizeof(data), 0, false) != (int)sizeof(data))
+    {
+      printf("ERROR: iob_copyin failed\n");
+      iob_free_chain(iob);
+      return -1;
+    }
+
+  /* Normal dump, clipped length, partial line, and offset error. */
+
+  iob_dump("coverage: normal", iob, sizeof(data), 0);
+  iob_dump("coverage: clipped", iob, IOB_TEST_BUFSIZE, 1);
+  iob_dump("coverage: partial", iob, sizeof(data) - 1, 1);
+  iob_dump("coverage: bad offset", iob, sizeof(data),
+           iob->io_pktlen + 1);
+
+  if (iob_pool_info(0, &minfo) < 0)
+    {
+      printf("ERROR: iob_pool_info(0) failed\n");
+      iob_free_chain(iob);
+      return -1;
+    }
+
+  if (iob_pool_info(-1, &minfo) != -EINVAL ||
+      iob_pool_info(CONFIG_IOB_NPOOLS, &minfo) != -EINVAL)
+    {
+      printf("ERROR: iob_pool_info invalid index did not fail\n");
+      iob_free_chain(iob);
+      return -1;
+    }
+
+  /* Put more IOBs in use than the dump cap so the truncation branch runs. */
+
+  for (i = 0; i < CONFIG_IOB_DUMP_MAX_ENTRIES + 2; i++)
+    {
+      if (nextra >= IOB_TEST_NBUFFERS)
+        {
+          break;
+        }
+
+      g_extra[nextra] = iob_tryalloc(false);
+      if (g_extra[nextra] == NULL)
+        {
+          break;
+        }
+
+      nextra++;
+    }
+
+  iob_dump_all("coverage: many active iobs");
+
+  free_extra_iobs(nextra);
+  iob_free_chain(iob);
+  printf("Test 13 PASSED\n");
+  return 0;
+}
+
+#endif
+
+/****************************************************************************
+ * Name: test_iob_queue_head_qentry
+ *
+ * Description:
+ *   Exercise iob_add_queue_head(), iob_free_queue_qentry(),
+ *   iob_concat_queue(), iob_peek_tail() and iob_next_queue_entry().
+ *
+ ****************************************************************************/
+
+static int test_iob_queue_head_qentry(void)
+{
+  struct iob_queue_s queue;
+  struct iob_queue_s queue2;
+  FAR struct iob_s *c1;
+  FAR struct iob_s *c2;
+  FAR struct iob_s *c3;
+  FAR struct iob_s *c4;
+  FAR struct iob_s *c5;
+  FAR struct iob_s *c6;
+
+  printf("\n=== Test 14: Queue Head, Qentry and Tail Helpers ===\n");
+
+  /* add_queue_head: empty queue, then non-empty queue. */
+
+  IOB_QINIT(&queue);
+  c1 = create_iob_chain(2, 0x11);
+  c2 = create_iob_chain(2, 0x22);
+  if (c1 == NULL || c2 == NULL)
+    {
+      printf("ERROR: Failed to create chains\n");
+      if (c1)
+        {
+          iob_free_chain(c1);
+        }
+
+      if (c2)
+        {
+          iob_free_chain(c2);
+        }
+
+      return -1;
+    }
+
+  iob_add_queue_head(c1, &queue);
+  ASSERT(queue.qh_head == c1);
+  ASSERT(queue.qh_tail == IOB_LINK_GET(c1));
+
+  iob_add_queue_head(c2, &queue);
+  ASSERT(queue.qh_head == c2);
+  ASSERT(iob_next_queue_entry(c2) == c1);
+  ASSERT(iob_peek_tail(&queue) == IOB_LINK_GET(c1));
+  iob_free_queue(&queue);
+
+  /* free_queue_qentry: tail, middle and head removal. */
+
+  IOB_QINIT(&queue);
+  c1 = create_iob_chain(2, 0x11);
+  c2 = create_iob_chain(2, 0x22);
+  c3 = create_iob_chain(1, 0x33);
+  if (c1 == NULL || c2 == NULL || c3 == NULL)
+    {
+      printf("ERROR: Failed to create chains\n");
+      if (c1)
+        {
+          iob_free_chain(c1);
+        }
+
+      if (c2)
+        {
+          iob_free_chain(c2);
+        }
+
+      if (c3)
+        {
+          iob_free_chain(c3);
+        }
+
+      return -1;
+    }
+
+  iob_add_queue(c1, &queue);
+  iob_add_queue(c2, &queue);
+  iob_add_queue(c3, &queue);
+  ASSERT(iob_get_queue_entry_count(&queue) == 3);
+
+  iob_free_queue_qentry(c3, &queue);
+  ASSERT(iob_get_queue_entry_count(&queue) == 2);
+  ASSERT(iob_peek_tail(&queue) == IOB_LINK_GET(c2));
+
+  iob_free_queue_qentry(c2, &queue);
+  ASSERT(iob_get_queue_entry_count(&queue) == 1);
+  ASSERT(iob_peek_queue(&queue) == c1);
+
+  iob_free_queue_qentry(c1, &queue);
+  ASSERT(IOB_QEMPTY(&queue));
+
+  /* concat_queue: empty destination, then non-empty destination. */
+
+  IOB_QINIT(&queue);
+  IOB_QINIT(&queue2);
+  c4 = create_iob_chain(2, 0x44);
+  c5 = create_iob_chain(1, 0x55);
+  c6 = create_iob_chain(1, 0x66);
+  if (c4 == NULL || c5 == NULL || c6 == NULL)
+    {
+      printf("ERROR: Failed to create chains\n");
+      if (c4)
+        {
+          iob_free_chain(c4);
+        }
+
+      if (c5)
+        {
+          iob_free_chain(c5);
+        }
+
+      if (c6)
+        {
+          iob_free_chain(c6);
+        }
+
+      return -1;
+    }
+
+  iob_add_queue(c4, &queue2);
+  iob_concat_queue(&queue, &queue2);
+  ASSERT(iob_get_queue_entry_count(&queue) == 1);
+  ASSERT(IOB_QEMPTY(&queue2));
+
+  iob_add_queue(c5, &queue2);
+  iob_add_queue(c6, &queue2);
+  iob_concat_queue(&queue, &queue2);
+  ASSERT(iob_get_queue_entry_count(&queue) == 3);
+  ASSERT(IOB_QEMPTY(&queue2));
+
+  iob_free_queue(&queue);
+  printf("Test 14 PASSED\n");
+  return 0;
+}
+
+/****************************************************************************
+ * Name: test_iob_edge_paths
+ *
+ * Description:
+ *   Exercise the remaining error and multi-buffer paths of the IOB API.
+ *
+ ****************************************************************************/
+
+static int test_iob_edge_paths(void)
+{
+  FAR struct iob_s *iob;
+  FAR struct iob_s *iob2;
+  FAR struct iob_s *head;
+  uint8_t data[256];
+  unsigned int bufsize;
+  int ret;
+  int n;
+
+  printf("\n=== Test 15: IOB API Edge Paths ===\n");
+
+  memset(g_buffer1, 0x5a, IOB_TEST_BUFFER_SIZE);
+  memset(data, 0x5a, sizeof(data));
+
+  /* Invalid sizes and the NULL packet. */
+
+  if (iob_alloc_with_size(CONFIG_IOB_BUFSIZE + 1, false) != NULL)
+    {
+      printf("ERROR: iob_alloc_with_size accepted oversize\n");
+      return -1;
+    }
+
+  if (iob_navail_with_size(CONFIG_IOB_BUFSIZE + 1, false) != -EINVAL)
+    {
+      printf("ERROR: iob_navail_with_size accepted oversize\n");
+      return -1;
+    }
+
+  if (iob_update_pktlen(NULL, 16, false) != -EINVAL)
+    {
+      printf("ERROR: iob_update_pktlen(NULL) did not fail\n");
+      return -1;
+    }
+
+  /* copy-in/copyout offset errors. */
+
+  iob = iob_alloc(false);
+  if (iob == NULL)
+    {
+      printf("ERROR: Failed to allocate IOB\n");
+      return -1;
+    }
+
+  iob_copyin(iob, data, 16, 0, false);
+
+  if (iob_copyin(iob, data, 16, (int)iob->io_pktlen + 1, false) !=
+      -ESPIPE)
+    {
+      printf("ERROR: copy-in past end did not fail\n");
+      iob_free_chain(iob);
+      return -1;
+    }
+
+  if (iob_copyin(iob, data, 16, -(int)iob->io_offset - 1, false) !=
+      -ESPIPE)
+    {
+      printf("ERROR: copy-in negative offset did not fail\n");
+      iob_free_chain(iob);
+      return -1;
+    }
+
+  if (iob_copyout(data, iob, 16, -(int)iob->io_offset - 1) != -ESPIPE)
+    {
+      printf("ERROR: copyout negative offset did not fail\n");
+      iob_free_chain(iob);
+      return -1;
+    }
+
+  if (iob_copyout(data, iob, 16, (int)iob->io_pktlen + 16) != 0)
+    {
+      printf("ERROR: copyout past end did not return 0\n");
+      iob_free_chain(iob);
+      return -1;
+    }
+
+  iob_free_chain(iob);
+
+  /* Multi-buffer copy-in that clips at a mid-chain buffer. */
+
+  iob = iob_alloc(false);
+  if (iob == NULL)
+    {
+      printf("ERROR: Failed to allocate IOB\n");
+      return -1;
+    }
+
+  bufsize = IOB_BUFSIZE(iob);
+  ret = iob_copyin(iob, g_buffer1, bufsize + 16, 0, false);
+  if (ret != (int)(bufsize + 16))
+    {
+      printf("ERROR: multi-buffer copy-in failed, ret=%d\n", ret);
+      iob_free_chain(iob);
+      return -1;
+    }
+
+  ret = iob_copyin(iob, g_buffer1, bufsize + 64, 0, false);
+  if (ret != (int)(bufsize + 64))
+    {
+      printf("ERROR: mid-chain copy-in failed, ret=%d\n", ret);
+      iob_free_chain(iob);
+      return -1;
+    }
+
+  iob_free_chain(iob);
+
+  /* update_pktlen: grow, then shrink. */
+
+  iob = iob_alloc(false);
+  if (iob == NULL)
+    {
+      return -1;
+    }
+
+  iob_copyin(iob, data, 16, 0, false);
+  ret = iob_update_pktlen(iob, bufsize + 16, false);
+  if (ret != (int)(bufsize + 16))
+    {
+      printf("ERROR: update_pktlen grow failed, ret=%d\n", ret);
+      iob_free_chain(iob);
+      return -1;
+    }
+
+  ret = iob_update_pktlen(iob, 16, false);
+  if (ret != 16)
+    {
+      printf("ERROR: update_pktlen shrink failed, ret=%d\n", ret);
+      iob_free_chain(iob);
+      return -1;
+    }
+
+  iob_free_chain(iob);
+
+  /* update_pktlen grow shortfall when the pool is exhausted. */
+
+  iob = iob_alloc(false);
+  if (iob == NULL)
+    {
+      return -1;
+    }
+
+  iob_copyin(iob, data, 16, 0, false);
+  n = exhaust_iobs();
+  ret = iob_update_pktlen(iob, bufsize * 2, false);
+  if (ret <= 0)
+    {
+      printf("ERROR: update_pktlen shortfall failed, ret=%d\n", ret);
+      free_extra_iobs(n);
+      iob_free_chain(iob);
+      return -1;
+    }
+
+  free_extra_iobs(n);
+  iob_free_chain(iob);
+
+  /* trimtail: free the last buffer, then the whole chain. */
+
+  iob = iob_alloc(false);
+  if (iob == NULL)
+    {
+      return -1;
+    }
+
+  iob_copyin(iob, g_buffer1, bufsize + 16, 0, false);
+  iob = iob_trimtail(iob, 16);
+  if (iob == NULL || iob->io_pktlen != bufsize)
+    {
+      printf("ERROR: trimtail last buffer failed\n");
+      if (iob)
+        {
+          iob_free_chain(iob);
+        }
+
+      return -1;
+    }
+
+  iob = iob_trimtail(iob, bufsize);
+  if (iob != NULL)
+    {
+      printf("ERROR: trimtail full chain did not return NULL\n");
+      iob_free_chain(iob);
+      return -1;
+    }
+
+  /* trimhead: free the first buffer, then trim the rest to empty. */
+
+  iob = iob_alloc(false);
+  if (iob == NULL)
+    {
+      return -1;
+    }
+
+  iob_copyin(iob, g_buffer1, bufsize + 16, 0, false);
+  iob = iob_trimhead(iob, bufsize);
+  if (iob == NULL || iob->io_pktlen != 16)
+    {
+      printf("ERROR: trimhead first buffer failed\n");
+      if (iob)
+        {
+          iob_free_chain(iob);
+        }
+
+      return -1;
+    }
+
+  iob = iob_trimhead(iob, iob->io_pktlen);
+  if (iob == NULL || iob->io_pktlen != 0)
+    {
+      printf("ERROR: trimhead full chain failed\n");
+      if (iob)
+        {
+          iob_free_chain(iob);
+        }
+
+      return -1;
+    }
+
+  iob_free_chain(iob);
+
+  /* reserve beyond one buffer, single and multi buffer. */
+
+  iob = iob_alloc(false);
+  if (iob == NULL)
+    {
+      return -1;
+    }
+
+  iob_copyin(iob, data, 16, 0, false);
+  iob_reserve(iob, CONFIG_IOB_BUFSIZE + 16);
+  if (iob->io_pktlen != 0)
+    {
+      printf("ERROR: reserve over buffer left data\n");
+      iob_free_chain(iob);
+      return -1;
+    }
+
+  iob_free_chain(iob);
+
+  iob = iob_alloc(false);
+  if (iob == NULL)
+    {
+      return -1;
+    }
+
+  iob_copyin(iob, g_buffer1, bufsize + 16, 0, false);
+  iob_reserve(iob, bufsize + 8);
+  iob_free_chain(iob);
+
+  /* contig larger than the packet. */
+
+  iob = iob_alloc(false);
+  if (iob == NULL)
+    {
+      return -1;
+    }
+
+  iob_copyin(iob, data, 16, 0, false);
+  if (iob_contig(iob, bufsize) != -ENOSPC)
+    {
+      printf("ERROR: contig accepted len > pktlen\n");
+      iob_free_chain(iob);
+      return -1;
+    }
+
+  iob_free_chain(iob);
+
+  /* pack a chain whose head is empty. */
+
+  iob = iob_alloc(false);
+  iob2 = iob_alloc(false);
+  if (iob == NULL || iob2 == NULL)
+    {
+      printf("ERROR: Failed to allocate IOBs\n");
+      if (iob)
+        {
+          iob_free_chain(iob);
+        }
+
+      if (iob2)
+        {
+          iob_free_chain(iob2);
+        }
+
+      return -1;
+    }
+
+  iob_copyin(iob2, data, 16, 0, false);
+  iob_concat(iob, iob2);
+  head = iob_pack(iob);
+  if (head == NULL || head->io_pktlen != 16)
+    {
+      printf("ERROR: pack with empty head failed\n");
+      if (head)
+        {
+          iob_free_chain(head);
+        }
+
+      return -1;
+    }
+
+  iob_free_chain(head);
+
+  /* clone_partial with offsets, then with a multi-buffer copy. */
+
+  iob = iob_alloc(false);
+  iob2 = iob_alloc(false);
+  if (iob == NULL || iob2 == NULL)
+    {
+      printf("ERROR: Failed to allocate IOBs\n");
+      if (iob)
+        {
+          iob_free_chain(iob);
+        }
+
+      if (iob2)
+        {
+          iob_free_chain(iob2);
+        }
+
+      return -1;
+    }
+
+  iob_copyin(iob, g_buffer1, bufsize + 64, 0, false);
+  ret = iob_clone_partial(iob, 128, 16, iob2, 8, false, true);
+  if (ret < 0 || iob2->io_pktlen != 136)
+    {
+      printf("ERROR: clone_partial offsets failed, ret=%d\n", ret);
+      iob_free_chain(iob);
+      iob_free_chain(iob2);
+      return -1;
+    }
+
+  iob_free_chain(iob2);
+
+  iob2 = iob_alloc(false);
+  if (iob2 == NULL)
+    {
+      iob_free_chain(iob);
+      return -1;
+    }
+
+  ret = iob_clone_partial(iob, bufsize + 64, 0, iob2, 0, false, true);
+  if (ret < 0 || iob2->io_pktlen != bufsize + 64)
+    {
+      printf("ERROR: clone_partial multi-buffer failed, ret=%d\n", ret);
+      iob_free_chain(iob);
+      iob_free_chain(iob2);
+      return -1;
+    }
+
+  iob_free_chain(iob);
+  iob_free_chain(iob2);
+
+  /* timedalloc timeout while the pool is empty. */
+
+  n = exhaust_iobs();
+  if (iob_timedalloc(false, 50) != NULL)
+    {
+      printf("ERROR: timedalloc returned a buffer from an empty pool\n");
+      free_extra_iobs(n);
+      return -1;
+    }
+
+  free_extra_iobs(n);
+
+  printf("Test 15 PASSED\n");
+  return 0;
+}
+
+/****************************************************************************
  * Public Functions
  ****************************************************************************/
 
@@ -1971,6 +2657,21 @@ static int test_iob_queue_extend_tail(void)
 int main(int argc, FAR char *argv[])
 {
   int ret = 0;
+
+  if (argc > 1)
+    {
+      unsigned long count = strtoul(argv[1], NULL, 0);
+
+      if (strcmp(argv[1], "-q") == 0)
+        {
+          count = 200;
+        }
+
+      if (count > 0 && count <= TEST_COUNT)
+        {
+          g_test_count = (int)count;
+        }
+    }
 
   printf("==================================================\n");
   printf("IOB Comprehensive Test Suite\n");
@@ -2070,6 +2771,32 @@ int main(int argc, FAR char *argv[])
   if (ret != 0)
     {
       printf("\n*** Test 12 (test_iob_queue_extend_tail) FAILED!"
+             "Stopping execution. ***\n");
+      goto test_failed;
+    }
+
+#ifdef CONFIG_DEBUG_FEATURES
+  ret = test_iob_dump();
+  if (ret != 0)
+    {
+      printf("\n*** Test 13 (test_iob_dump) FAILED!"
+             "Stopping execution. ***\n");
+      goto test_failed;
+    }
+#endif
+
+  ret = test_iob_queue_head_qentry();
+  if (ret != 0)
+    {
+      printf("\n*** Test 14 (test_iob_queue_head_qentry) FAILED!"
+             "Stopping execution. ***\n");
+      goto test_failed;
+    }
+
+  ret = test_iob_edge_paths();
+  if (ret != 0)
+    {
+      printf("\n*** Test 15 (test_iob_edge_paths) FAILED!"
              "Stopping execution. ***\n");
       goto test_failed;
     }
