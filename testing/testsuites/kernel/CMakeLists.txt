@@ -85,7 +85,7 @@ if(CONFIG_CM_SYSCALL_TEST)
 endif()
 
 if(CONFIG_CM_MM_TEST)
-  set(INCDIR ${CMAKE_CURRENT_SOURCE_DIR}/mm/include
+  set(INCDIR ${CMAKE_CURRENT_SOURCE_DIR}/mm/include ${NUTTX_DIR}/mm/ubsan
              ${NUTTX_DIR}/../apps/testing/cmocka/include)
   file(GLOB MM_CSRCS ${CMAKE_CURRENT_SOURCE_DIR}/mm/cases/*.c
        ${CMAKE_CURRENT_SOURCE_DIR}/mm/common/*.c)

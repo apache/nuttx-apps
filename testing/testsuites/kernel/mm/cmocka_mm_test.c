@@ -70,6 +70,16 @@ int main(int argc, char *argv[])
                                       test_nuttx_mm_teardown),
       cmocka_unit_test_setup_teardown(test_nuttx_mm12, test_nuttx_mm_setup,
                                       test_nuttx_mm_teardown),
+#if defined(CONFIG_MM_UBSAN) && !defined(CONFIG_MM_UBSAN_DUMMY)
+      cmocka_unit_test_setup_teardown(test_nuttx_mm13, test_nuttx_mm_setup,
+                                      test_nuttx_mm_teardown),
+#endif
+      cmocka_unit_test_setup_teardown(test_nuttx_mm14, test_nuttx_mm_setup,
+                                      test_nuttx_mm_teardown),
+      cmocka_unit_test_setup_teardown(test_nuttx_mm15, test_nuttx_mm_setup,
+                                      test_nuttx_mm_teardown),
+      cmocka_unit_test_setup_teardown(test_nuttx_mm16, test_nuttx_mm_setup,
+                                      test_nuttx_mm_teardown),
   };
 
   /* Run Test cases */

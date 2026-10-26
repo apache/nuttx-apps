@@ -117,4 +117,24 @@ void test_nuttx_mm11(FAR void **state);
 
 void test_nuttx_mm12(FAR void **state);
 
+/* cases/mm_test_013.c
+ * *****************************************************/
+
+void test_nuttx_mm13(FAR void **state);
+
+/* cases/mm_test_014.c
+ * *****************************************************/
+
+void test_nuttx_mm14(FAR void **state);
+
+/* cases/mm_test_015.c
+ * *****************************************************/
+
+void test_nuttx_mm15(FAR void **state);
+
+/* cases/mm_test_016.c
+ * *****************************************************/
+
+void test_nuttx_mm16(FAR void **state);
+
 #endif
