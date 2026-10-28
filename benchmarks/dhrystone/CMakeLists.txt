@@ -46,10 +46,13 @@ if(CONFIG_BENCHMARK_DHRYSTONE)
     endif()
   endif()
 
-  set(CFLAGS
-      -DMSC_CLOCK -Wno-maybe-uninitialized -Wno-implicit-int
-      -Wno-strict-prototypes -Wno-implicit-function-declaration
-      -Wno-return-type)
+  set(CFLAGS -DMSC_CLOCK -Wno-implicit-int -Wno-strict-prototypes
+             -Wno-implicit-function-declaration -Wno-return-type)
+
+  if(CONFIG_ARCH_TOOLCHAIN_GCC)
+    set(CFLAGS ${CFLAGS} -Wno-maybe-uninitialized)
+  endif()
+
   set(SRCS dhrystone/v2.2/dry.c dhrystone/v2.1/dhry_2.c)
 
   nuttx_add_application(
