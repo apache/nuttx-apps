@@ -37,7 +37,7 @@
     ret = expr; \
     if (ret != value) \
       { \
-        printf("ERROR nxevent test failed, line=%d ret=%x\n", __LINE__, ret); \
+        printf("ERROR nxevent test failed, line=%d ret=%lx\n", __LINE__, ret); \
         ASSERT(false); \
       }
 
@@ -48,7 +48,7 @@ static void nxevent_yield(void)
 
 static void nxevent_test_rule1(nxevent_t *event)
 {
-  int ret;
+  nxevent_mask_t ret;
 
   /* Case 2.1: wait for nxevent_thread bringup
    * post == 0xf, wait == 0
@@ -109,7 +109,7 @@ static void nxevent_test_rule1(nxevent_t *event)
 
 static void nxevent_test_rule0(nxevent_t *event)
 {
-  int ret;
+  nxevent_mask_t ret;
 
   /* Case 2.1: wait for nxevent_thread bringup
    * post == 0xf, wait == 0
@@ -179,7 +179,7 @@ FAR static void *nxevent_thread(pthread_addr_t arg)
 FAR static void *nxevent_thread1(pthread_addr_t arg)
 {
   nxevent_t *event = arg;
-  int ret;
+  nxevent_mask_t ret;
 
   /* Case 3.1: post == 0xff, wait0 == 0xf, wait1 == 0xf0 */
 
@@ -197,7 +197,7 @@ FAR static void *nxevent_thread1(pthread_addr_t arg)
 FAR static void *nxevent_thread2(pthread_addr_t arg)
 {
   nxevent_t *event = arg;
-  int ret;
+  nxevent_mask_t ret;
 
   /* Case 3.1: post == 0xff, wait0 == 0xf, wait1 == 0xf0 */
 
@@ -224,7 +224,7 @@ void nxevent_test(void)
   pthread_t tid;
   pthread_t tid1;
   pthread_t tid2;
-  int ret;
+  nxevent_mask_t ret;
 
   /* 1. Task Local Test */
 
