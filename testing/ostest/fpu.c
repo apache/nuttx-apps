@@ -26,6 +26,7 @@
 
 #include <nuttx/config.h>
 #include <nuttx/arch.h>
+#include <nuttx/spinlock.h>
 #include <sys/wait.h>
 
 #include <assert.h>
@@ -133,6 +134,7 @@ struct fpu_threaddata_s
  ****************************************************************************/
 
 static uint8_t g_fpuno;
+static spinlock_t g_fpulock = SP_UNLOCKED;
 /* static */ struct fpu_threaddata_s g_fputhread[FPU_NTHREADS];
 
 /****************************************************************************
@@ -182,13 +184,14 @@ static int fpu_task(int argc, char *argv[])
 
   int id;
   int i;
+  irqstate_t flags;
 
   /* Which are we? */
 
-  sched_lock();
+  flags = spin_lock_irqsave(&g_fpulock);
   fpu = &g_fputhread[g_fpuno];
   id  = (int)(++g_fpuno);
-  sched_unlock();
+  spin_unlock_irqrestore(&g_fpulock, flags);
 
   /* Seed the flowing point values */
 
