@@ -29,7 +29,9 @@
 #include <sys/types.h>
 #include <sys/mount.h>
 #include <sys/param.h>
+#include <sys/statfs.h>
 
+#include <inttypes.h>
 #include <stdint.h>
 #include <stdbool.h>
 #include <stdlib.h>
@@ -148,6 +150,110 @@ static unsigned long mount_parse_options(FAR char *options)
 #endif
 
 /****************************************************************************
+ * Private Functions
+ ****************************************************************************/
+
+/****************************************************************************
+ * Name: df_print_human
+ ****************************************************************************/
+
+#if !defined(CONFIG_DISABLE_MOUNTPOINT) && !defined(CONFIG_NSH_DISABLE_DF)
+static void df_print_human(FAR struct nsh_vtbl_s *vtbl, uint64_t bytes)
+{
+  static const char labels[] =
+  {
+    'B', 'K', 'M', 'G', 'T'
+  };
+
+  size_t which = 0;
+
+  /* Same scaling as usage_entry() in fs_procfs_mount.c, so that df -h
+   * prints the same unit with and without a path.
+   */
+
+  while ((bytes >= 9999 || ((bytes & 0x3ff) == 0 && bytes != 0)) &&
+         which < sizeof(labels) - 1)
+    {
+      which++;
+      bytes >>= 10;
+    }
+
+  nsh_output(vtbl, " %8" PRIu64 "%c", bytes, labels[which]);
+}
+
+/****************************************************************************
+ * Name: df_statfs_path
+ *
+ * Description:
+ *   'path' may name the mountpoint itself or any file below it: statfs()
+ *   resolves it to the enclosing mountpoint.
+ *
+ ****************************************************************************/
+
+static int df_statfs_path(FAR struct nsh_vtbl_s *vtbl, FAR const char *cmd,
+                          FAR const char *path, bool humanreadable)
+{
+  FAR char *fullpath;
+  struct statfs buf;
+  uint64_t used;
+  int ret;
+
+  fullpath = nsh_getfullpath(vtbl, path);
+  if (fullpath == NULL)
+    {
+      nsh_error(vtbl, g_fmtcmdoutofmemory, cmd);
+      return ERROR;
+    }
+
+  ret = statfs(fullpath, &buf);
+  if (ret < 0)
+    {
+      nsh_error(vtbl, g_fmtcmdfailed, cmd, "statfs", NSH_ERRNO);
+      nsh_freefullpath(fullpath);
+      return ERROR;
+    }
+
+  used = buf.f_bavail <= buf.f_blocks ?
+         buf.f_blocks - buf.f_bavail : 0;
+
+  if (humanreadable)
+    {
+      uint64_t total = (uint64_t)buf.f_bsize * buf.f_blocks;
+
+      /* The file system type is not available to applications, so the
+       * Filesystem column is left as a placeholder.
+       */
+
+      nsh_output(vtbl, "  %-10s", "-");
+      df_print_human(vtbl, total);
+      df_print_human(vtbl, used * buf.f_bsize);
+
+      /* The Available column carries an extra leading space in the shared
+       * header, so match it here.
+       */
+
+      nsh_output(vtbl, " ");
+      df_print_human(vtbl, (uint64_t)buf.f_bsize * buf.f_bavail);
+      nsh_output(vtbl, " %s\n", fullpath);
+    }
+  else
+    {
+      /* f_blocks and f_bavail are fsblkcnt_t, whose width is independent
+       * of off_t, so widen explicitly instead of using PRIuOFF.
+       */
+
+      nsh_output(vtbl, "%6zu %10" PRIu64 " %10" PRIu64 "  %10" PRIu64
+                 " %s\n",
+                 (size_t)buf.f_bsize, (uint64_t)buf.f_blocks, used,
+                 (uint64_t)buf.f_bavail, fullpath);
+    }
+
+  nsh_freefullpath(fullpath);
+  return OK;
+}
+#endif
+
+/****************************************************************************
  * Public Functions
  ****************************************************************************/
 
@@ -158,23 +264,75 @@ static unsigned long mount_parse_options(FAR char *options)
 #if !defined(CONFIG_DISABLE_MOUNTPOINT) && !defined(CONFIG_NSH_DISABLE_DF)
 int cmd_df(FAR struct nsh_vtbl_s *vtbl, int argc, FAR char **argv)
 {
+  bool humanreadable = false;
+  bool badarg = false;
+  int option;
+  int ret = OK;
+  int i;
+
+  while ((option = getopt(argc, argv, "h")) != ERROR)
+    {
+      switch (option)
+        {
+          case 'h':
+            humanreadable = true;
+            break;
+
+          case '?':
+          default:
+            nsh_error(vtbl, g_fmtarginvalid, argv[0]);
+            badarg = true;
+            break;
+        }
+    }
+
+  if (badarg)
+    {
+      return ERROR;
+    }
+
+  /* procfs lists every mountpoint; a single one needs statfs() */
+
+  if (optind < argc)
+    {
+      if (humanreadable)
+        {
+          nsh_output(vtbl,
+            "  Filesystem      Size      Used  Available Mounted on\n");
+        }
+      else
+        {
+          nsh_output(vtbl, "  Block    Number\n");
+          nsh_output(vtbl,
+            "  Size     Blocks       Used   Available Mounted on\n");
+        }
+
+      for (i = optind; i < argc; i++)
+        {
+          if (df_statfs_path(vtbl, argv[0], argv[i], humanreadable) != OK)
+            {
+              ret = ERROR;
+            }
+        }
+
+      return ret;
+    }
+
 #if defined(HAVE_DF_HUMANREADBLE) && defined(HAVE_DF_BLOCKOUTPUT)
-  if (argc > 1 && strcmp(argv[1], "-h") == 0)
-#endif
-#ifdef HAVE_DF_HUMANREADBLE
+  if (humanreadable)
     {
       return nsh_catfile(vtbl, argv[0],
                          CONFIG_NSH_PROC_MOUNTPOINT "/fs/usage");
     }
-#endif
-#if defined(HAVE_DF_HUMANREADBLE) && defined(HAVE_DF_BLOCKOUTPUT)
-  else
-#endif
-#ifdef HAVE_DF_BLOCKOUTPUT
-    {
-      return nsh_catfile(vtbl, argv[0],
-                         CONFIG_NSH_PROC_MOUNTPOINT "/fs/blocks");
-    }
+
+  return nsh_catfile(vtbl, argv[0],
+                     CONFIG_NSH_PROC_MOUNTPOINT "/fs/blocks");
+#elif defined(HAVE_DF_HUMANREADBLE)
+  return nsh_catfile(vtbl, argv[0],
+                     CONFIG_NSH_PROC_MOUNTPOINT "/fs/usage");
+#else
+  return nsh_catfile(vtbl, argv[0],
+                     CONFIG_NSH_PROC_MOUNTPOINT "/fs/blocks");
 #endif
 }
 #endif

@@ -25,6 +25,7 @@
  ****************************************************************************/
 
 #include <nuttx/config.h>
+#include <nuttx/nuttx.h>
 
 #include <sys/types.h>
 #include <sys/ioctl.h>
@@ -34,6 +35,7 @@
 #include <stdbool.h>
 
 #include <sys/stat.h>
+#include <sys/statfs.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <unistd.h>
@@ -1937,11 +1939,20 @@ int cmd_ls(FAR struct nsh_vtbl_s *vtbl, int argc, FAR char **argv)
 #define DU_FLAG_HUMANREADABLE (1 << 0)  /* -h: human readable sizes */
 #define DU_FLAG_ALL           (1 << 1)  /* -a: list all files, not only dirs */
 
-static void du_print(FAR struct nsh_vtbl_s *vtbl, FAR const char *path,
-                     off_t bytes, unsigned int flags)
-{
-  off_t kblocks = (bytes + 1023) / 1024;
+/* Space actually consumed on the media versus the logical size of the data.
+ * They differ by the intra-cluster slack of every object, which can dominate
+ * on file systems with large allocation units.
+ */
 
+struct du_usage_s
+{
+  off_t allocated;
+  off_t apparent;
+};
+
+static void du_format_size(FAR struct nsh_vtbl_s *vtbl, off_t bytes,
+                           unsigned int flags)
+{
   if ((flags & DU_FLAG_HUMANREADABLE) != 0)
     {
       off_t unit;
@@ -1964,51 +1975,84 @@ static void du_print(FAR struct nsh_vtbl_s *vtbl, FAR const char *path,
         }
       else
         {
-          nsh_output(vtbl, "%" PRIdOFF "B\t%s\n", bytes, path);
+          nsh_output(vtbl, "%9" PRIdOFF "B", bytes);
           return;
         }
 
       /* Use integer arithmetic to avoid floating point */
 
-      nsh_output(vtbl, "%" PRIdOFF ".%" PRIdOFF "%c\t%s\n",
-                 bytes / unit, (bytes % unit) * 10 / unit, suffix, path);
+      nsh_output(vtbl, "%7" PRIdOFF ".%" PRIdOFF "%c",
+                 bytes / unit, (bytes % unit) * 10 / unit, suffix);
     }
   else
     {
-      nsh_output(vtbl, "%" PRIdOFF "\t%s\n", kblocks, path);
+      nsh_output(vtbl, "%10" PRIdOFF, (bytes + 1023) / 1024);
     }
 }
 
-static off_t du_recursive(FAR struct nsh_vtbl_s *vtbl, FAR const char *path,
-                          unsigned int flags, int printlimit, int depth)
+static void du_print(FAR struct nsh_vtbl_s *vtbl, FAR const char *path,
+                     FAR const struct du_usage_s *usage, unsigned int flags)
+{
+  du_format_size(vtbl, usage->allocated, flags);
+  nsh_output(vtbl, " ");
+  du_format_size(vtbl, usage->apparent, flags);
+
+  nsh_output(vtbl, "  %s\n", path);
+}
+
+static struct du_usage_s du_recursive(FAR struct nsh_vtbl_s *vtbl,
+                                      FAR const char *path,
+                                      unsigned int flags, int printlimit,
+                                      int depth, off_t blocksize)
 {
   FAR struct dirent *entry;
+  struct du_usage_s usage;
   FAR char *child;
   struct stat st;
-  off_t total;
   DIR *dp;
+
+  usage.allocated = 0;
+  usage.apparent  = 0;
 
   if (lstat(path, &st) < 0)
     {
       nsh_error(vtbl, g_fmtcmdfailed, "du", "stat", NSH_ERRNO);
-      return 0;
+      return usage;
     }
 
-  /* st_size not st_blocks: units differ (NuttX FS=st_blksize, hostfs=512) */
+  /* st_size not st_blocks: units differ (NuttX FS=st_blksize, hostfs=512).
+   * The allocated size is derived from the statfs() block size instead,
+   * which is the unit the file system actually hands out.
+   */
 
-  total = st.st_size;
-
-  /* A file argument (depth 0) is always shown; nested files need -a. */
+  usage.apparent = st.st_size;
 
   if (!S_ISDIR(st.st_mode))
     {
+      usage.allocated = blocksize > 0 ?
+                        ALIGN_UP(st.st_size, blocksize) : st.st_size;
+
+      /* A file argument (depth 0) is always shown; nested files need -a. */
+
       if (depth == 0 ||
           ((flags & DU_FLAG_ALL) != 0 && depth <= printlimit))
         {
-          du_print(vtbl, path, total, flags);
+          du_print(vtbl, path, &usage, flags);
         }
 
-      return total;
+      return usage;
+    }
+
+  /* A directory occupies at least one block even though st_size reports
+   * zero for it on most file systems.  hostfs is the exception: it passes
+   * the host st_size through, which exceeds one block on large
+   * directories, so round up rather than assuming a single block.
+   */
+
+  usage.allocated = blocksize;
+  if (blocksize > 0 && st.st_size > blocksize)
+    {
+      usage.allocated = ALIGN_UP(st.st_size, blocksize);
     }
 
   dp = opendir(path);
@@ -2020,6 +2064,8 @@ static off_t du_recursive(FAR struct nsh_vtbl_s *vtbl, FAR const char *path,
     {
       while ((entry = readdir(dp)) != NULL)
         {
+          struct du_usage_s sub;
+
           if (strcmp(entry->d_name, ".") == 0 ||
               strcmp(entry->d_name, "..") == 0)
             {
@@ -2034,7 +2080,10 @@ static off_t du_recursive(FAR struct nsh_vtbl_s *vtbl, FAR const char *path,
               continue;
             }
 
-          total += du_recursive(vtbl, child, flags, printlimit, depth + 1);
+          sub = du_recursive(vtbl, child, flags, printlimit, depth + 1,
+                             blocksize);
+          usage.allocated += sub.allocated;
+          usage.apparent  += sub.apparent;
           free(child);
         }
 
@@ -2045,10 +2094,45 @@ static off_t du_recursive(FAR struct nsh_vtbl_s *vtbl, FAR const char *path,
 
   if (depth <= printlimit)
     {
-      du_print(vtbl, path, total, flags);
+      du_print(vtbl, path, &usage, flags);
     }
 
-  return total;
+  return usage;
+}
+
+static void du_print_header(FAR struct nsh_vtbl_s *vtbl, unsigned int flags)
+{
+  if ((flags & DU_FLAG_HUMANREADABLE) != 0)
+    {
+      nsh_output(vtbl, "      Used   Apparent  Path\n");
+    }
+  else
+    {
+      nsh_output(vtbl, "  Used(KB)   App.(KB)  Path\n");
+    }
+}
+
+/****************************************************************************
+ * Name: du_walk
+ *
+ * Description:
+ *   The allocation unit is queried once per path argument: it is a property
+ *   of the file system, not of the individual files below it.
+ *
+ ****************************************************************************/
+
+static void du_walk(FAR struct nsh_vtbl_s *vtbl, FAR const char *path,
+                    unsigned int flags, int printlimit)
+{
+  struct statfs sfbuf;
+  off_t blocksize = 0;
+
+  if (statfs(path, &sfbuf) == 0)
+    {
+      blocksize = sfbuf.f_bsize;
+    }
+
+  du_recursive(vtbl, path, flags, printlimit, 0, blocksize);
 }
 #endif
 
@@ -2122,6 +2206,8 @@ int cmd_du(FAR struct nsh_vtbl_s *vtbl, int argc, FAR char **argv)
 
   /* Walk each path argument (default: current directory). */
 
+  du_print_header(vtbl, flags);
+
   if (optind >= argc)
     {
 #ifndef CONFIG_DISABLE_ENVIRON
@@ -2133,7 +2219,7 @@ int cmd_du(FAR struct nsh_vtbl_s *vtbl, int argc, FAR char **argv)
           return ERROR;
         }
 
-      du_recursive(vtbl, fullpath, flags, printlimit, 0);
+      du_walk(vtbl, fullpath, flags, printlimit);
       nsh_freefullpath(fullpath);
 #else
       nsh_error(vtbl, g_fmtargrequired, argv[0]);
@@ -2153,7 +2239,7 @@ int cmd_du(FAR struct nsh_vtbl_s *vtbl, int argc, FAR char **argv)
               continue;
             }
 
-          du_recursive(vtbl, fullpath, flags, printlimit, 0);
+          du_walk(vtbl, fullpath, flags, printlimit);
           nsh_freefullpath(fullpath);
         }
     }

@@ -205,11 +205,8 @@ static const struct cmdmap_s g_cmdmap[] =
 #endif
 
 #if !defined(CONFIG_DISABLE_MOUNTPOINT) && !defined(CONFIG_NSH_DISABLE_DF)
-#if defined(HAVE_DF_HUMANREADBLE) && defined(HAVE_DF_BLOCKOUTPUT)
-  CMD_MAP("df",       cmd_df,       1, 2, "[-h]"),
-#else
-  CMD_MAP("df",       cmd_df,       1, 1, NULL),
-#endif
+  CMD_MAP("df",       cmd_df,       1, CONFIG_NSH_MAXARGUMENTS,
+          "[-h] [<path>...]"),
 #endif
 
 #if defined(CONFIG_RAMLOG_DEVPATH) && !defined(CONFIG_NSH_DISABLE_DMESG)
