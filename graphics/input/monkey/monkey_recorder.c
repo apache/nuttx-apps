@@ -81,6 +81,7 @@ static int monkey_readline(int fd, FAR char *ptr, int maxlen)
   int n;
   int rc;
   char c;
+
   for (n = 1; n < maxlen; n++)
     {
       if ((rc = read(fd, &c, 1)) == 1)
@@ -132,7 +133,7 @@ FAR struct monkey_recorder_s *monkey_recorder_create(FAR const char *path,
   char file_path[PATH_MAX];
   FAR const char *path_ptr;
   int oflag;
-  int fd;
+  int fd = -1;
   FAR struct monkey_recorder_s *recorder;
 
   MONKEY_ASSERT_NULL(path);
