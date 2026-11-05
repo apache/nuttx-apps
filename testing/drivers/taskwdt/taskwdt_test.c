@@ -306,8 +306,7 @@ static int case_stop(unsigned int sec)
       return fail("stop", "WDIOC_STOP");
     }
 
-  ioctl(fd, WDIOC_GETSTATUS, &st);
-  if (st.flags != 0)
+  if (ioctl(fd, WDIOC_GETSTATUS, &st) < 0 || st.flags != 0)
     {
       return fail("stop", "still active after WDIOC_STOP");
     }
@@ -320,8 +319,8 @@ static int case_stop(unsigned int sec)
       return fail("stop", "WDIOC_START");
     }
 
-  ioctl(fd, WDIOC_GETSTATUS, &st);
-  if ((st.flags & WDFLAGS_ACTIVE) == 0 || st.timeleft == 0)
+  if (ioctl(fd, WDIOC_GETSTATUS, &st) < 0 ||
+      (st.flags & WDFLAGS_ACTIVE) == 0 || st.timeleft == 0)
     {
       return fail("stop", "not active after WDIOC_START");
     }
@@ -351,7 +350,11 @@ static int case_status(unsigned int arg)
     }
 
   usleep(1000 * 1000);
-  ioctl(fd, WDIOC_GETSTATUS, &st);
+  if (ioctl(fd, WDIOC_GETSTATUS, &st) < 0)
+    {
+      return fail("status", "WDIOC_GETSTATUS");
+    }
+
   before = st.timeleft;
   if (before > 2200)
     {
@@ -359,8 +362,7 @@ static int case_status(unsigned int arg)
     }
 
   ioctl(fd, WDIOC_KEEPALIVE, 0);
-  ioctl(fd, WDIOC_GETSTATUS, &st);
-  if (st.timeleft <= before)
+  if (ioctl(fd, WDIOC_GETSTATUS, &st) < 0 || st.timeleft <= before)
     {
       return fail("status", "KEEPALIVE did not restart the timeout");
     }
