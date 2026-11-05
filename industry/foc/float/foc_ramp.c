@@ -160,18 +160,31 @@ int foc_ramp_run_f32(FAR struct foc_ramp_f32_s *ramp, float des,
 
       case RAMP_MODE_SOFTSTART:
         {
-          /* Increase setpoin with ramp */
+          /* Increase the setpoint with the ramp. The ramp integrates its
+           * own output: ramping from the measured value would keep the
+           * setpoint one step ahead of the machine and make the
+           * acceleration depend on the controller response, not on the
+           * configured rate.
+           */
 
-          *set = now + sign * ramp->ramp_acc_per;
+          *set = *set + sign * ramp->ramp_acc_per;
+          if ((sign > 0.0f && *set > des) || (sign < 0.0f && *set < des))
+            {
+              *set = des;
+            }
 
           break;
         }
 
       case RAMP_MODE_SOFTSTOP:
         {
-          /* Stop motor with ramp */
+          /* Stop the motor with the ramp */
 
-          *set = now + sign * ramp->ramp_dec_per;
+          *set = *set + sign * ramp->ramp_dec_per;
+          if ((sign > 0.0f && *set > des) || (sign < 0.0f && *set < des))
+            {
+              *set = des;
+            }
 
           break;
         }
