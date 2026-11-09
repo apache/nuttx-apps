@@ -72,6 +72,10 @@
 
 #define IPERF_MAX_DELAY              64
 #define IPERF_SOCKET_RX_TIMEOUT      10
+#define IPERF_ABORT_TIMEOUT          5
+#define IPERF_ABORT_RETRY_MSEC       100
+#define IPERF_ABORT_RETRIES          \
+  (IPERF_ABORT_TIMEOUT * 1000 / IPERF_ABORT_RETRY_MSEC)
 
 /****************************************************************************
  * Private Types
@@ -898,9 +902,9 @@ static int iperf_udp_server(FAR struct iperf_ctrl_t *ctrl,
 #ifdef IPERF_HAVE_NETPOLL
       if ((ctrl->cfg.flag & IPERF_FLAG_NETPOLL) != 0)
         {
-          /* netpoll receive has no cancellation point and cannot be
-           * interrupted by the stop signal.  Avoid entering it after an
-           * abort.
+          /* netpoll receive has no cancellation point.  Avoid entering it
+           * after an abort; an in-progress call is reported by iperf_stop()
+           * when its bounded wait expires.
            */
 
           if (ctrl->finish)
@@ -1388,8 +1392,8 @@ int iperf_start(FAR struct iperf_cfg_t *cfg)
     {
       pthread_join(ctrl.traffic_thread, NULL);
 
-      /* Unlink only after the join, so iperf_stop() can reach the
-       * instance for as long as its traffic thread runs.
+      /* Unlink only after the join: iperf_stop() treats an empty list as
+       * "all stopped" and must never see a ctrl whose stack is gone.
        */
 
       pthread_mutex_lock(&g_iperf_ctrl_mutex);
@@ -1427,20 +1431,48 @@ int iperf_start(FAR struct iperf_cfg_t *cfg)
 int iperf_stop(void)
 {
   FAR sq_entry_t *p;
+  int retry;
+  int count;
 
-  /* Each instance may run in its own task group, so wake it with a
-   * process-directed signal; its traffic thread is the only thread that
-   * accepts it.
+  /* A kill that lands after the traffic thread checked finish but before
+   * it blocked is consumed by the handler without waking it, so keep
+   * re-sending until every instance has unregistered or the retry budget
+   * runs out.  Only interruptible waits can be broken this way.
    */
 
-  pthread_mutex_lock(&g_iperf_ctrl_mutex);
-  sq_for_every(&g_iperf_ctrl_list, p)
+  for (retry = 0; ; retry++)
     {
-      FAR struct iperf_ctrl_t *ctrl = (FAR struct iperf_ctrl_t *)p;
+      count = 0;
+      pthread_mutex_lock(&g_iperf_ctrl_mutex);
+      sq_for_every(&g_iperf_ctrl_list, p)
+        {
+          FAR struct iperf_ctrl_t *ctrl = (FAR struct iperf_ctrl_t *)p;
 
-      kill(ctrl->pid, SIGUSR1);
+          /* ESRCH means the owning task is gone and the instance can no
+           * longer be running, so do not wait for it.
+           */
+
+          if (kill(ctrl->pid, SIGUSR1) == 0 || errno != ESRCH)
+            {
+              count++;
+            }
+        }
+
+      pthread_mutex_unlock(&g_iperf_ctrl_mutex);
+
+      if (count == 0 || retry >= IPERF_ABORT_RETRIES)
+        {
+          break;
+        }
+
+      usleep(IPERF_ABORT_RETRY_MSEC * 1000);
     }
 
-  pthread_mutex_unlock(&g_iperf_ctrl_mutex);
+  if (count > 0)
+    {
+      printf("iperf: %d instance(s) did not stop\n", count);
+      return -ETIMEDOUT;
+    }
+
   return 0;
 }

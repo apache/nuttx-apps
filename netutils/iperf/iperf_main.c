@@ -266,8 +266,15 @@ int main(int argc, FAR char *argv[])
 
   if (iperf.abort != 0)
     {
-      iperf_stop();
+      int ret = iperf_stop();
+
       printf("ERROR: abort: %d\n", iperf.abort);
+      if (ret < 0)
+        {
+          printf("ERROR: abort incomplete: %d\n", -ret);
+          return EXIT_FAILURE;
+        }
+
       goto out;
     }
 
@@ -414,8 +421,7 @@ int main(int argc, FAR char *argv[])
     }
 
   iperf_printcfg(&cfg);
-  iperf_start(&cfg);
-  return 0;
+  return iperf_start(&cfg) < 0 ? EXIT_FAILURE : 0;
 
 out:
   iperf_showusage(argv[0]);
