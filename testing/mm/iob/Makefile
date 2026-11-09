@@ -32,6 +32,7 @@ MODULE    = $(CONFIG_TESTING_IOB)
 # Iob! Example
 
 MAINSRC = iob_main.c
+CSRCS   = iob_refs.c
 
 CFLAGS += -I$(TOPDIR)/mm/iob
 
