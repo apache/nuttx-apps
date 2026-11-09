@@ -86,7 +86,6 @@ struct iperf_ctrl_t
   uintmax_t total_len;
   uint32_t buffer_len;
   FAR uint8_t *buffer;
-  uint32_t sockfd;
 #ifdef IPERF_HAVE_NETPOLL
   struct netpoll_s netpoll;
 #endif
@@ -285,7 +284,9 @@ static int iperf_show_socket_error_reason(FAR const char *str, int sockfd)
 {
   int err = errno;
 
-  if (err != 0)
+  /* EINTR only comes from our own stop signals; it is not an error. */
+
+  if (err != 0 && err != EINTR)
     {
       printf("%s error, error code: %d, reason: %s\n",
              str, err, strerror(err));
@@ -472,6 +473,7 @@ static int iperf_start_report(FAR struct iperf_ctrl_t *ctrl)
 
   ret = pthread_create(&thread, &attr, (FAR void *)iperf_report_task,
                        ctrl);
+  pthread_attr_destroy(&attr);
   if (ret != 0)
     {
       printf("iperf_thread: pthread_create failed: %d, %s\n",
@@ -681,7 +683,7 @@ static int iperf_tcp_server(FAR struct iperf_ctrl_t *ctrl,
           else if (actual_recv < 0)
             {
               iperf_show_socket_error_reason("tcp server recv",
-                                             listen_socket);
+                                             sockfd);
               ctrl->finish = true;
               break;
             }
@@ -1041,7 +1043,11 @@ static int iperf_udp_client(FAR struct iperf_ctrl_t *ctrl,
             }
           else
             {
-              printf("udp client send abort: err=%d\n", err);
+              if (!ctrl->finish)
+                {
+                  printf("udp client send abort: err=%d\n", err);
+                }
+
               break;
             }
         }
@@ -1194,14 +1200,7 @@ static void iperf_task_traffic(FAR void *arg)
       assert(false);
     }
 
-  if (ctrl->buffer)
-    {
-      free(ctrl->buffer);
-      ctrl->buffer = NULL;
-    }
-
   printf("iperf exit\n");
-
   pthread_exit(NULL);
 }
 
@@ -1311,6 +1310,7 @@ int iperf_start(FAR struct iperf_cfg_t *cfg)
 
   ret = pthread_create(&ctrl.traffic_thread, &attr,
                        (FAR void *)iperf_task_traffic, &ctrl);
+  pthread_attr_destroy(&attr);
   if (ret != 0)
     {
       printf("iperf_task_traffic: create task failed: %d\n", ret);
@@ -1343,6 +1343,7 @@ int iperf_start(FAR struct iperf_cfg_t *cfg)
   sigaction(SIGPIPE, &oldpipe, NULL);
   sigaction(SIGUSR1, &oldusr1, NULL);
 
+  free(ctrl.buffer);
   return 0;
 }
 
