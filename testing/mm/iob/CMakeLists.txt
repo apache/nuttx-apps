@@ -31,5 +31,6 @@ if(CONFIG_TESTING_IOB)
     MODULE
     ${CONFIG_TESTING_IOB}
     SRCS
-    iob_main.c)
+    iob_main.c
+    iob_refs.c)
 endif()

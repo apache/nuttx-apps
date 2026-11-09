@@ -37,6 +37,8 @@
 
 #include <nuttx/mm/iob.h>
 
+#include "iob_refs.h"
+
 /****************************************************************************
  * Pre-processor Definitions
  ****************************************************************************/
@@ -2797,6 +2799,14 @@ int main(int argc, FAR char *argv[])
   if (ret != 0)
     {
       printf("\n*** Test 15 (test_iob_edge_paths) FAILED!"
+             "Stopping execution. ***\n");
+      goto test_failed;
+    }
+
+  ret = test_iob_refs();
+  if (ret != 0)
+    {
+      printf("\n*** Test 16 (test_iob_refs) FAILED!"
              "Stopping execution. ***\n");
       goto test_failed;
     }
