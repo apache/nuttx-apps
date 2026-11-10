@@ -908,7 +908,9 @@ typedef uint64_t uintmax_t;
 
 /* Define to 1 if you have the `lchmod' function. */
 
+#ifndef __ANDROID__
 #define HAVE_LCHMOD 1
+#endif
 
 /* Define to 1 if you have the `lchown' function. */
 
