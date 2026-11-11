@@ -318,6 +318,7 @@ int main(int argc, FAR char *argv[])
   pthread_attr_t attr;
 #ifdef CONFIG_ENABLE_ALL_SIGNALS
   struct sigaction sa;
+  sigset_t mask;
 #endif
   struct cu_globals_s cu;
   FAR const char *devname = CONFIG_SYSTEM_CUTERM_DEFAULT_DEVICE;
@@ -477,6 +478,22 @@ int main(int argc, FAR char *argv[])
   attr.priority = CONFIG_SYSTEM_CUTERM_PRIORITY;
   pthread_attr_setstacksize(&attr, CONFIG_SYSTEM_CUTERM_LISTENER_STACKSIZE);
 
+#ifdef CONFIG_ENABLE_ALL_SIGNALS
+  /* SIGINT stays blocked until the listener exists: the tty sends it to
+   * the whole task group, so it can be delivered to any thread that does
+   * not block it.  Only this thread's read() must be interrupted to see
+   * force_exit, and a thread inherits the mask at creation.
+   */
+
+  sigemptyset(&mask);
+  sigaddset(&mask, SIGINT);
+  if (sigprocmask(SIG_BLOCK, &mask, NULL))
+    {
+      cu_error("cu_main: ERROR during sigprocmask(): %d\n", errno);
+      goto errout_with_devfd_retrieve;
+    }
+#endif
+
   ret = pthread_create(&cu.listener, &attr, cu_listener, &cu);
   pthread_attr_destroy(&attr);
   if (ret != 0)
@@ -484,6 +501,17 @@ int main(int argc, FAR char *argv[])
       cu_error("cu_main: Error in thread creation: %d\n", ret);
       goto errout_with_devfd_retrieve;
     }
+
+#ifdef CONFIG_ENABLE_ALL_SIGNALS
+  /* SIGINT was blocked before the creation above; the listener inherited
+   * that mask, so it can no longer take the tty's SIGINT.
+   */
+
+  if (sigprocmask(SIG_UNBLOCK, &mask, NULL))
+    {
+      cu_error("cu_main: ERROR during sigprocmask(): %d\n", errno);
+    }
+#endif
 
   /* Send messages and get responses -- forever */
 
