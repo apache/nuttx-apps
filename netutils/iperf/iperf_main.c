@@ -64,7 +64,7 @@ struct wifi_iperf_s
   FAR char *devname;
   int port;
   int interval;
-  int abort;
+  pid_t abort_pid;
   int time;
   int len;
 };
@@ -83,7 +83,8 @@ struct wifi_iperf_s
 
 static void iperf_showusage(FAR const char *progname)
 {
-  printf("USAGE: %s [-sua] [-c <ip|cpu>] [-p <port>] [-i <interval>] "
+  printf("USAGE: %s [-su] [-a <pid>] [-c <ip|cpu>] [-p <port>] "
+         "[-i <interval>] "
          "[-t <time>] [--local <path>] [--rpmsg <name>] "
          "[--vsock <host/guest>] [--devname <dev>]"
 #ifdef IPERF_HAVE_NETPOLL
@@ -109,7 +110,7 @@ static void iperf_showusage(FAR const char *progname)
          " secs)\n"
          "  -l, --len=<length>   length of buffer in bytes to read or write"
          " (default: TCP 8K, UDP TX 1472, UDP RX 16K)\n"
-         "  -a, --abort          abort running iperf\n",
+         "  -a, --abort=<pid>    abort the running iperf process\n",
          IPERF_DEFAULT_TIME);
 }
 
@@ -188,7 +189,7 @@ int main(int argc, FAR char *argv[])
     {"interval", required_argument, 0, 'i'},
     {"time",     required_argument, 0, 't'},
     {"len",      required_argument, 0, 'l'},
-    {"abort",    no_argument,       0, 'a'},
+    {"abort",    required_argument, 0, 'a'},
     {0, 0, 0, 0}
   };
 
@@ -205,7 +206,7 @@ int main(int argc, FAR char *argv[])
   cfg.sport = IPERF_DEFAULT_PORT;
   cfg.dport = IPERF_DEFAULT_PORT;
 
-  while ((opt = getopt_long(argc, argv, "suac:B:p:i:t:l:",
+  while ((opt = getopt_long(argc, argv, "sua:c:B:p:i:t:l:",
                             loptions, NULL)) != -1)
     {
       switch (opt)
@@ -217,7 +218,12 @@ int main(int argc, FAR char *argv[])
             cfg.flag |= IPERF_FLAG_UDP;
             break;
           case 'a':
-            iperf.abort = 1;
+            iperf.abort_pid = atoi(optarg);
+            if (iperf.abort_pid <= 0)
+              {
+                printf("ERROR: invalid pid: %s\n", optarg);
+                return EXIT_FAILURE;
+              }
             break;
           case 'c':
             cfg.flag |= IPERF_FLAG_CLIENT;
@@ -264,11 +270,11 @@ int main(int argc, FAR char *argv[])
         }
     }
 
-  if (iperf.abort != 0)
+  if (iperf.abort_pid != 0)
     {
-      int ret = iperf_stop();
+      int ret = iperf_stop(iperf.abort_pid);
 
-      printf("ERROR: abort: %d\n", iperf.abort);
+      printf("Abort iperf process: %d\n", iperf.abort_pid);
       if (ret < 0)
         {
           printf("ERROR: abort incomplete: %d\n", -ret);
