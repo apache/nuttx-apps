@@ -28,7 +28,7 @@
  ****************************************************************************/
 
 #include <nuttx/config.h>
-
+#include <sys/types.h>
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
@@ -104,7 +104,7 @@ int iperf_start(FAR struct iperf_cfg_t *cfg);
  *
  ****************************************************************************/
 
-int iperf_stop(void);
+int iperf_stop(pid_t pid);
 
 #ifdef __cplusplus
 }
