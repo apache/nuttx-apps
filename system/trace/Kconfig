@@ -46,6 +46,6 @@ config SYSTEM_TRACE_PRIORITY
 
 config SYSTEM_TRACE_STACKSIZE
 	int "Trace stack size"
-	default DEFAULT_TASK_STACKSIZE
+	default 4096
 
 endif
