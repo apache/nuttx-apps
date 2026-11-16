@@ -152,6 +152,13 @@ int waitpid_test(void);
 int chroot_test(void);
 #endif
 
+/* cwd.c ********************************************************************/
+
+#if defined(CONFIG_FS_CWD_TRACKING) && !defined(CONFIG_DISABLE_MOUNTPOINT) && \
+    !defined(CONFIG_DISABLE_PSEUDOFS_OPERATIONS)
+int cwd_test(void);
+#endif
+
 /* caps.c *******************************************************************/
 
 #if defined(CONFIG_SCHED_CAPABILITIES) && defined(CONFIG_SCHED_WAITPID) && \
