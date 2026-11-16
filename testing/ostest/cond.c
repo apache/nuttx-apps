@@ -187,6 +187,43 @@ static void *thread_signaler(void *parameter)
           signaler_nerrors++;
         }
 
+#if CPU_SETSIZE > 1
+      /* In SMP mode, the signaler and the waiter can run at the same time
+       * on different CPUs.  The signaler can then take the mutex before the
+       * waiter waits for the condition: for example, after the waiter
+       * clears data_available but before it releases the mutex, or before
+       * the waiter takes the mutex again.  The waiter changes waiter_state
+       * to COND_WAIT and clears data_available while it holds the mutex.
+       * Thus, release the mutex and try again until the waiter waits for
+       * the condition.
+       */
+
+      while (waiter_state != COND_WAIT || data_available)
+        {
+          status = pthread_mutex_unlock(&mutex);
+          if (status != 0)
+            {
+              printf("thread_signaler: "
+                     "ERROR pthread_mutex_unlock failed, status=%d\n",
+                     status);
+              ASSERT(false);
+              signaler_nerrors++;
+            }
+
+          usleep(1000);
+
+          status = pthread_mutex_lock(&mutex);
+          if (status != 0)
+            {
+              printf("thread_signaler: "
+                     "ERROR pthread_mutex_lock failed, status=%d\n",
+                     status);
+              ASSERT(false);
+              signaler_nerrors++;
+            }
+        }
+#endif
+
       /* Verify the state */
 
       if (waiter_state != COND_WAIT)
@@ -229,13 +266,9 @@ static void *thread_signaler(void *parameter)
         }
 
 #if CPU_SETSIZE > 1
-      /* Workaround for SMP:
-       * In multi-core environment, thread_signaler would be executed prior
-       * to the thread_waiter, even though priority of thread_signaler is
-       * lower than the thread_waiter. In this case, thread_signaler will
-       * acquire mutex before the thread_waiter acquires it and will show
-       * the error message such as "thread_signaler: ERROR waiter state...".
-       * To avoid this situation, we add the following usleep()
+      /* In SMP mode, wait until the waiter takes the data.  This makes
+       * the retries above less frequent, but it does not prevent them:
+       * the waiter clears data_available before it releases the mutex.
        */
 
       while (data_available == 1)
