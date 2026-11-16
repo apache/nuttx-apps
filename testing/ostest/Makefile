@@ -63,6 +63,14 @@ CSRCS += fpu.c
 endif
 endif
 
+ifeq ($(CONFIG_FS_CWD_TRACKING),y)
+ifneq ($(CONFIG_DISABLE_MOUNTPOINT),y)
+ifneq ($(CONFIG_DISABLE_PSEUDOFS_OPERATIONS),y)
+CSRCS += cwd.c
+endif
+endif
+endif
+
 ifneq ($(CONFIG_STDIO_DISABLE_BUFFERING),y)
 CSRCS += setvbuf.c
 endif
