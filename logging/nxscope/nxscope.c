@@ -993,6 +993,28 @@ void nxscope_lock(FAR struct nxscope_s *s)
 }
 
 /****************************************************************************
+ * Name: nxscope_trylock
+ *
+ * Description:
+ *   Try to lock a nxscope instance without blocking.
+ *
+ * Input Parameters:
+ *   s - a pointer to a nxscope instance
+ *
+ * Returned Value:
+ *   Zero (OK) if the lock was taken, -EBUSY if the instance is already
+ *   locked, or other negated errno value on failure.
+ *
+ ****************************************************************************/
+
+int nxscope_trylock(FAR struct nxscope_s *s)
+{
+  DEBUGASSERT(s);
+
+  return -pthread_mutex_trylock(&s->lock);
+}
+
+/****************************************************************************
  * Name: nxscope_unlock
  *
  * Description:
