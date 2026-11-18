@@ -440,6 +440,27 @@ void nxscope_deinit(FAR struct nxscope_s *s);
 void nxscope_lock(FAR struct nxscope_s *s);
 
 /****************************************************************************
+ * Name: nxscope_trylock
+ *
+ * Description:
+ *   Try to lock a nxscope instance without blocking.
+ *
+ *   Useful for producers that must never block (e.g. a real-time control
+ *   loop) while the nxscope instance may be held by another thread that
+ *   is waiting on a slow or stalled interface.
+ *
+ * Input Parameters:
+ *   s - a pointer to a nxscope instance
+ *
+ * Returned Value:
+ *   Zero (OK) if the lock was taken, -EBUSY if the instance is already
+ *   locked, or other negated errno value on failure.
+ *
+ ****************************************************************************/
+
+int nxscope_trylock(FAR struct nxscope_s *s);
+
+/****************************************************************************
  * Name: nxscope_unlock
  *
  * Description:
