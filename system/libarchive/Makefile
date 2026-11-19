@@ -56,6 +56,14 @@ CFLAGS += -Wno-varargs
 CFLAGS += -UMAX_SIGNO
 CFLAGS += -DZIP_UNCOMPRESSED_BUFFER_SIZE=$(CONFIG_UTILS_LIBARCHIVE_ZIP_DEFLATE_BUFSIZE)
 
+# Namespace bundled BLAKE2s to avoid link clash with kernel crypto BLAKE2s.
+CFLAGS += -Dblake2s_init=__la_blake2s_init
+CFLAGS += -Dblake2s_init_key=__la_blake2s_init_key
+CFLAGS += -Dblake2s_init_param=__la_blake2s_init_param
+CFLAGS += -Dblake2s_update=__la_blake2s_update
+CFLAGS += -Dblake2s_final=__la_blake2s_final
+CFLAGS += -Dblake2s=__la_blake2s
+
 CSRCS += $(wildcard $(LIBARCHIVE_SRC)/libarchive/*.c)
 CSRCS += $(wildcard $(LIBARCHIVE_SRC)/libarchive_fe/*.c)
 
