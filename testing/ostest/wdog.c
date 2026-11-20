@@ -33,6 +33,7 @@
 #include <pthread.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <string.h>
 #include <syslog.h>
 #include <unistd.h>
 
@@ -264,10 +265,9 @@ static void wdog_test_run(FAR wdtest_param_t *param)
   uint64_t             cnt;
   clock_t              rest;
   clock_t              delay;
-  struct wdog_s        test_wdog =
-  {
-    0
-  };
+  struct wdog_s        test_wdog;
+
+  memset(&test_wdog, 0, sizeof(test_wdog));
 
   /* Wrong arguments of the wd_start */
 
@@ -365,10 +365,9 @@ void wdog_test(void)
   unsigned int   thread_id;
   pthread_attr_t attr;
   pthread_t      pthreads[WDOGTEST_THREAD_NR];
-  wdtest_param_t params[WDOGTEST_THREAD_NR] =
-    {
-      0
-    };
+  wdtest_param_t params[WDOGTEST_THREAD_NR];
+
+  memset(params, 0, sizeof(params));
 
   printf("wdog_test start...\n");
 
