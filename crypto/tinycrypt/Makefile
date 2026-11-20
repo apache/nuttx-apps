@@ -40,6 +40,7 @@ $(TINYCRYPT_UNPACKNAME): $(TINYCRYPT_ZIP)
 	$(Q) mv	tinycrypt-$(TINYCRYPT_VERSION) $(TINYCRYPT_UNPACKNAME)
 	$(Q) touch $(TINYCRYPT_UNPACKNAME)
 	$(Q) patch -p0 -d $(TINYCRYPT_UNPACKNAME) < 0001-TinyCrypt-test-resolve-compile-error.patch
+	$(Q) patch -p0 -d $(TINYCRYPT_UNPACKNAME) < 0002-TinyCrypt-ecc_dh-ecc_dsa-include-the-platform-header.patch
 
 ifeq ($(wildcard $(TINYCRYPT_UNPACKNAME)/.git),)
 context:: $(TINYCRYPT_UNPACKNAME)
