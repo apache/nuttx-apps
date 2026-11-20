@@ -1,0 +1,28 @@
+TinyCrypt: ecc_dh.c, ecc_dsa.c: include the platform header
+
+Both files choose their random number function with
+"#if default_RNG_defined", which ecc_platform_specific.h defines, but do
+not include that header (ecc.c does).  The test is then always false:
+uECC_sign() has no random number function and fails, uECC_shared_secret()
+skips its randomization, and -Wundef warns.
+
+--- lib/source/ecc_dh.c
++++ lib/source/ecc_dh.c
+@@ -57,6 +57,7 @@
+ #include <tinycrypt/constants.h>
+ #include <tinycrypt/ecc.h>
+ #include <tinycrypt/ecc_dh.h>
++#include <tinycrypt/ecc_platform_specific.h>
+ #include <string.h>
+ 
+ #if default_RNG_defined
+--- lib/source/ecc_dsa.c
++++ lib/source/ecc_dsa.c
+@@ -56,6 +56,7 @@
+ #include <tinycrypt/constants.h>
+ #include <tinycrypt/ecc.h>
+ #include <tinycrypt/ecc_dsa.h>
++#include <tinycrypt/ecc_platform_specific.h>
+ 
+ #if default_RNG_defined
+ static uECC_RNG_Function g_rng_function = &default_CSPRNG;

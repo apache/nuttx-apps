@@ -40,6 +40,8 @@ if(CONFIG_TINYCRYPT)
       PATCH_COMMAND
         patch -p0 -d ${CMAKE_CURRENT_LIST_DIR}/tinycrypt <
         ${CMAKE_CURRENT_LIST_DIR}/0001-TinyCrypt-test-resolve-compile-error.patch
+        COMMAND patch -p0 -d ${CMAKE_CURRENT_LIST_DIR}/tinycrypt <
+        ${CMAKE_CURRENT_LIST_DIR}/0002-TinyCrypt-ecc_dh-ecc_dsa-include-the-platform-header.patch
       DOWNLOAD_NO_PROGRESS true
       TIMEOUT 30)
 
