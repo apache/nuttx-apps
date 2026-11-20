@@ -33,6 +33,7 @@
 #include <sched.h>
 #include <unistd.h>
 #include <stdlib.h>
+#include <string.h>
 #include <pthread.h>
 
 #include "ostest.h"
@@ -775,11 +776,9 @@ static void hrtimer_test_cancel_periodic(FAR hrtimer_test_t *param)
 
 static void *hrtimer_test_thread(void *arg)
 {
-  hrtimer_test_t param =
-    {
-      0
-    };
+  hrtimer_test_t param;
 
+  memset(&param, 0, sizeof(param));
   hrtimer_init(&param.timer);
 
   /* Test one-shot timers with various delays */
