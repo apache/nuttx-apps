@@ -100,7 +100,7 @@ int foc_ramp_run_b16(FAR struct foc_ramp_b16_s *ramp, b16_t des,
 
       /* If we change direction then the first vel target is 0 */
 
-      if (des * (*set) < 0)
+      if ((des > 0 && *set < 0) || (des < 0 && *set > 0))
         {
           ramp->diff = -now;
           des        = 0;
