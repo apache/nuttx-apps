@@ -1452,7 +1452,11 @@ int foc_motor_init(FAR struct foc_motor_b16_s *motor,
            CONFIG_EXAMPLES_FOC_HALL_DEVPATH,
            motor->envp->id);
 
-  /* Configure hall angle handler */
+  /* Configure hall angle handler. Options left at zero select the
+   * handler defaults.
+   */
+
+  memset(&hl_cfg, 0, sizeof(struct foc_hall_cfg_b16_s));
 
   hl_cfg.devpath = motor->hldpath;
   hl_cfg.per     = motor->per;
@@ -1589,7 +1593,11 @@ int foc_motor_init(FAR struct foc_motor_b16_s *motor,
       goto errout;
     }
 
-  /* Initialize motor alignment data */
+  /* Initialize motor alignment data. Options left at zero select the
+   * routine defaults.
+   */
+
+  memset(&align_cfg, 0, sizeof(struct foc_routine_align_cfg_b16_s));
 
   align_cfg.volt         = ftob16(CONFIG_EXAMPLES_FOC_ALIGN_VOLT / 1000.0f);
   align_cfg.offset_steps = (CONFIG_EXAMPLES_FOC_NOTIFIER_FREQ * \
