@@ -616,6 +616,9 @@ FAR char *nsh_trimspaces(FAR char *str)
 FAR char *nsh_getdirpath(FAR struct nsh_vtbl_s *vtbl,
                          FAR const char *dirpath, FAR const char *path)
 {
+  FAR char *fullpath;
+  int ret;
+
   /* Handle the case where all that is left is '/' */
 
   if (strcmp(dirpath, "/") == 0)
@@ -627,7 +630,21 @@ FAR char *nsh_getdirpath(FAR struct nsh_vtbl_s *vtbl,
       snprintf(vtbl->iobuffer, IOBUFFERSIZE, "%s/%s", dirpath, path);
     }
 
-  return lib_realpath(vtbl->iobuffer, NULL, true);
+  fullpath = malloc(PATH_MAX);
+  if (fullpath == NULL)
+    {
+      return NULL;
+    }
+
+  ret = lib_realpath(vtbl->iobuffer, fullpath, true);
+  if (ret < 0)
+    {
+      free(fullpath);
+      errno = -ret;
+      return NULL;
+    }
+
+  return fullpath;
 }
 #endif
 
