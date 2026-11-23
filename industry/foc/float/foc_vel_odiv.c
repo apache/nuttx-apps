@@ -27,6 +27,7 @@
 #include <nuttx/config.h>
 
 #include <assert.h>
+#include <stdbool.h>
 #include <errno.h>
 #include <stdlib.h>
 
@@ -52,6 +53,7 @@ struct foc_div_f32_s
   struct motor_sobserver_div_f32_s data;
   struct motor_sobserver_f32_s     o;
   float                            sensor_dir;
+  bool                             locked;     /* Previous angle seeded */
 };
 
 /****************************************************************************
@@ -179,6 +181,8 @@ static int foc_velocity_div_cfg_f32(FAR foc_velocity_f32_t *h, FAR void *cfg)
 
   motor_sobserver_init(&div->o, &div->data, div->cfg.per);
 
+  div->locked = false;
+
   /* Initialize with CW direction */
 
   div->sensor_dir = DIR_CW;
@@ -217,6 +221,13 @@ static int foc_velocity_div_zero_f32(FAR foc_velocity_f32_t *h)
                            div->cfg.per);
 
   div->o.speed = 0.0f;
+
+  /* Take the previous angle from the next input: starting from 0 the
+   * observer counted the rotor's present angle as travel within its first
+   * window and reported angle / (samples * per) for a rotor at rest
+   */
+
+  div->locked = false;
 
   return ret;
 }
@@ -278,6 +289,16 @@ static int foc_velocity_div_run_f32(FAR foc_velocity_f32_t *h,
   div = h->data;
 
   /* Run observer */
+
+  if (!div->locked)
+    {
+      float prev = in->angle;
+
+      angle_norm_2pi(&prev, -M_PI_F, M_PI_F);
+
+      div->data.angle_prev = prev;
+      div->locked          = true;
+    }
 
   motor_sobserver_div(&div->o, in->angle);
 
