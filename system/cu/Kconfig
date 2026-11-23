@@ -60,6 +60,13 @@ config SYSTEM_CUTERM_STACKSIZE
 	---help---
 		This is the stack size that will be used when starting the CU terminal.
 
+config SYSTEM_CUTERM_LISTENER_STACKSIZE
+	int "CU terminal listener thread stack size"
+	default PTHREAD_STACK_DEFAULT
+	---help---
+		This is the stack size of the thread that receives data from the
+		serial device.
+
 config SYSTEM_CUTERM_PRIORITY
 	int "CU terminal priority"
 	default 100

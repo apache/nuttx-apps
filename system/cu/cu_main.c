@@ -475,6 +475,7 @@ int main(int argc, FAR char *argv[])
   /* Set priority of listener to configured value */
 
   attr.priority = CONFIG_SYSTEM_CUTERM_PRIORITY;
+  pthread_attr_setstacksize(&attr, CONFIG_SYSTEM_CUTERM_LISTENER_STACKSIZE);
 
   ret = pthread_create(&cu.listener, &attr, cu_listener, &cu);
   pthread_attr_destroy(&attr);
