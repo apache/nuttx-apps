@@ -85,7 +85,7 @@ static void iperf_showusage(FAR const char *progname)
 {
   printf("USAGE: %s [-su] [-a <pid>] [-c <ip|cpu>] [-p <port>] "
          "[-i <interval>] "
-         "[-t <time>] [--local <path>] [--rpmsg <name>] "
+         "[-t <time>] [-w <bytes>] [--local <path>] [--rpmsg <name>] "
          "[--vsock <host/guest>] [--devname <dev>]"
 #ifdef IPERF_HAVE_NETPOLL
          " [--netpoll]"
@@ -110,6 +110,8 @@ static void iperf_showusage(FAR const char *progname)
          " secs)\n"
          "  -l, --len=<length>   length of buffer in bytes to read or write"
          " (default: TCP 8K, UDP TX 1472, UDP RX 16K)\n"
+         "  -w, --window=<bytes> socket send/receive buffer size, 0 = use"
+         " the stack default (default 0)\n"
          "  -a, --abort=<pid>    abort the running iperf process\n",
          IPERF_DEFAULT_TIME);
 }
@@ -189,6 +191,7 @@ int main(int argc, FAR char *argv[])
     {"interval", required_argument, 0, 'i'},
     {"time",     required_argument, 0, 't'},
     {"len",      required_argument, 0, 'l'},
+    {"window",   required_argument, 0, 'w'},
     {"abort",    required_argument, 0, 'a'},
     {0, 0, 0, 0}
   };
@@ -206,7 +209,7 @@ int main(int argc, FAR char *argv[])
   cfg.sport = IPERF_DEFAULT_PORT;
   cfg.dport = IPERF_DEFAULT_PORT;
 
-  while ((opt = getopt_long(argc, argv, "sua:c:B:p:i:t:l:",
+  while ((opt = getopt_long(argc, argv, "sua:c:B:p:i:t:l:w:",
                             loptions, NULL)) != -1)
     {
       switch (opt)
@@ -243,6 +246,9 @@ int main(int argc, FAR char *argv[])
             break;
           case 'l':
             iperf.len = strtoul(optarg, NULL, 0);
+            break;
+          case 'w':
+            cfg.wndsize = atoi(optarg);
             break;
           case 'L':
             cfg.flag |= IPERF_FLAG_LOCAL;

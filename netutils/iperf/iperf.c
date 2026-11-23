@@ -26,6 +26,7 @@
 
 #include <arpa/inet.h>
 #include <assert.h>
+#include <errno.h>
 #include <net/if.h>
 #include <netinet/in.h>
 #include <netpacket/rpmsg.h>
@@ -139,6 +140,41 @@ static uint32_t iperf_get_buffer_len(FAR struct iperf_ctrl_t *ctrl);
 /****************************************************************************
  * Private Functions
  ****************************************************************************/
+
+/****************************************************************************
+ * Name: iperf_set_sockbuf
+ *
+ * Description:
+ *   Apply the send/receive socket buffer size requested by -w.
+ *
+ ****************************************************************************/
+
+static void iperf_set_sockbuf(FAR struct iperf_ctrl_t *ctrl, int sockfd)
+{
+  int buffersize;
+  int ret;
+
+  if (ctrl->cfg.wndsize == 0)
+    {
+      return;
+    }
+
+  buffersize = (int)ctrl->cfg.wndsize;
+
+  ret = setsockopt(sockfd, SOL_SOCKET, SO_RCVBUF,
+                   &buffersize, sizeof(buffersize));
+  if (ret < 0)
+    {
+      iperf_show_socket_error_reason("set SO_RCVBUF", sockfd);
+    }
+
+  ret = setsockopt(sockfd, SOL_SOCKET, SO_SNDBUF,
+                   &buffersize, sizeof(buffersize));
+  if (ret < 0)
+    {
+      iperf_show_socket_error_reason("set SO_SNDBUF", sockfd);
+    }
+}
 
 /****************************************************************************
  * Name: iperf_is_udp_client
@@ -695,6 +731,7 @@ static int iperf_tcp_server(FAR struct iperf_ctrl_t *ctrl,
           t.tv_sec = IPERF_SOCKET_RX_TIMEOUT;
           t.tv_usec = 0;
           setsockopt(sockfd, SOL_SOCKET, SO_RCVTIMEO, &t, sizeof(t));
+          iperf_set_sockbuf(ctrl, sockfd);
         }
 
       while (!ctrl->finish)
@@ -879,6 +916,7 @@ static int iperf_udp_server(FAR struct iperf_ctrl_t *ctrl,
         }
 
       setsockopt(sockfd, SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt));
+      iperf_set_sockbuf(ctrl, sockfd);
 
       if (bind(sockfd, addr, addrlen) != 0)
         {
@@ -1033,6 +1071,7 @@ static int iperf_udp_client(FAR struct iperf_ctrl_t *ctrl,
         }
 
       setsockopt(sockfd, SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt));
+      iperf_set_sockbuf(ctrl, sockfd);
     }
 
   iperf_start_report(ctrl);
@@ -1161,6 +1200,8 @@ static int iperf_tcp_client(FAR struct iperf_ctrl_t *ctrl,
       iperf_show_socket_error_reason("tcp client create", sockfd);
       return -1;
     }
+
+  iperf_set_sockbuf(ctrl, sockfd);
 
   if (connect(sockfd, addr, addrlen) < 0)
     {
