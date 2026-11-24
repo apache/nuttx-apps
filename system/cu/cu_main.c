@@ -156,6 +156,7 @@ static FAR void *cu_listener(FAR void *parameter)
 static void cu_exit(int signo, FAR siginfo_t *siginfo, FAR void *context)
 {
   FAR struct cu_globals_s *cu = siginfo->si_user;
+
   cu->force_exit = true;
 }
 #endif
@@ -278,14 +279,14 @@ static int cu_cmd(FAR struct cu_globals_s *cu, char bcmd)
 {
   switch (bcmd)
     {
-    case '?':
-      print_escape_help(cu);
-      break;
+      case '?':
+        print_escape_help(cu);
+        break;
 
-    case '.':
-      return 1;
+      case '.':
+        return 1;
 
-    /* FIXME: implement other commands such as send/receive file */
+      /* FIXME: implement other commands such as send/receive file */
     }
 
   return 0;
