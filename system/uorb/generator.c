@@ -24,11 +24,13 @@
  * Included Files
  ****************************************************************************/
 
-#include <nuttx/signal.h>
 #include <nuttx/streams.h>
 
 #include <ctype.h>
+#include <signal.h>
 #include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
 #include <uORB/uORB.h>
 
 /****************************************************************************
@@ -51,7 +53,7 @@ struct sensor_gen_info_s
  * Private Data
  ****************************************************************************/
 
-static bool g_gen_should_exit = false;
+static bool g_should_exit = false;
 
 /****************************************************************************
  * Private Functions
@@ -90,20 +92,19 @@ pressure:999.12,temperature:26.34\n\n\
 static void exit_handler(int signo)
 {
   (void)signo;
-  g_gen_should_exit = true;
+  g_should_exit = true;
 }
 
 static int get_play_orb_id(FAR const char *filter,
                            FAR struct sensor_gen_info_s *info)
 {
   struct orb_object object;
-  int len;
-  int idx;
+  size_t len;
 
   if (filter == NULL)
     {
       uorbinfo_raw("The entered built-in topic name is NULL.");
-      return ERROR;
+      return -EINVAL;
     }
 
   len = strlen(filter);
@@ -113,19 +114,15 @@ static int get_play_orb_id(FAR const char *filter,
       if (object.meta)
         {
           object.instance = 0;
-          for (idx = 0; idx < len; idx++)
+          if (isdigit((unsigned char)filter[len - 1]))
             {
-              if (isdigit(filter[idx]))
-                {
-                  object.instance = filter[idx] - '0';
-                  break;
-                }
+              object.instance = filter[len - 1] - '0';
             }
         }
       else
         {
           uorbinfo_raw("The entered built-in topic name is invalid.");
-          return ERROR;
+          return -ENOENT;
         }
 
       info->obj = object;
@@ -133,7 +130,7 @@ static int get_play_orb_id(FAR const char *filter,
     }
 
   uorbinfo_raw("The entered built-in topic name is empty.");
-  return ERROR;
+  return -EINVAL;
 }
 
 /****************************************************************************
@@ -146,7 +143,7 @@ static int get_play_orb_id(FAR const char *filter,
  *   sensor_gen     Generator objects.
  *
  * Returned Value:
- *   0 on success, otherwise -1
+ *   0 on success, negative value on failure
  ****************************************************************************/
 
 static int replay_worker(FAR struct sensor_gen_info_s *sensor_gen)
@@ -159,7 +156,7 @@ static int replay_worker(FAR struct sensor_gen_info_s *sensor_gen)
   FAR char *line;
   int sleep_time;
   int lastc;
-  int ret;
+  int ret = 0;
   int fd;
 
   line = zalloc(GENERATOR_CACHE_BUFF);
@@ -192,21 +189,20 @@ static int replay_worker(FAR struct sensor_gen_info_s *sensor_gen)
     }
 
   fd = orb_advertise_multi_queue_persist(sensor_gen->obj.meta,
-                                         data, &sensor_gen->obj.instance, 1);
+                                         NULL, &sensor_gen->obj.instance, 1);
   if (fd < 0)
     {
-      uorbinfo_raw("Playback orb advertise failed[%d]!", fd);
       ret = fd;
+      uorbinfo_raw("Playback orb advertise failed[%d]!", fd);
       goto out_data;
     }
 
   while (fgets(line, GENERATOR_CACHE_BUFF, sensor_gen->file) != NULL &&
-         !g_gen_should_exit)
+         !g_should_exit)
     {
       lib_meminstream(&meminstream, line, GENERATOR_CACHE_BUFF);
-      ret = lib_oscanf(&meminstream.common, &lastc,
-                       sensor_gen->obj.meta->o_format, data);
-      if (ret >= 0)
+      if (lib_oscanf(&meminstream.common, &lastc,
+                     sensor_gen->obj.meta->o_format, data) >= 0)
         {
           tmp_time = *(uint64_t *)data;
           if (is_first)
@@ -219,16 +215,16 @@ static int replay_worker(FAR struct sensor_gen_info_s *sensor_gen)
               sleep_time = tmp_time - last_time;
               if (sleep_time > 0)
                 {
-                  nxsig_usleep(sleep_time);
+                  usleep(sleep_time);
                 }
 
               last_time = tmp_time;
             }
 
-          if (OK != orb_publish(sensor_gen->obj.meta, fd, data))
+          ret = orb_publish(sensor_gen->obj.meta, fd, data);
+          if (ret < 0)
             {
               uorbinfo_raw("Topic publish error!");
-              ret = ERROR;
               break;
             }
         }
@@ -261,7 +257,7 @@ out_line:
  *   buffer         String data to publish.
  *
  * Returned Value:
- *   0 on success, otherwise -1
+ *   0 on success, negative value on failure
  ****************************************************************************/
 
 static int fake_worker(FAR struct sensor_gen_info_s *sensor_gen,
@@ -271,6 +267,7 @@ static int fake_worker(FAR struct sensor_gen_info_s *sensor_gen,
   FAR uint8_t *data;
   uint64_t interval;
   int lastc;
+  int ret;
   int fd;
   int i;
 
@@ -279,50 +276,51 @@ static int fake_worker(FAR struct sensor_gen_info_s *sensor_gen,
       return -EINVAL;
     }
 
-  data = malloc(sensor_gen->obj.meta->o_size);
+  data = zalloc(sensor_gen->obj.meta->o_size);
   if (data == NULL)
     {
       return -ENOMEM;
     }
 
   lib_meminstream(&meminstream, buffer, strlen(buffer));
-  if (lib_oscanf(&meminstream.common, &lastc,
-                 sensor_gen->obj.meta->o_format, data) < 0)
+  ret = lib_oscanf(&meminstream.common, &lastc,
+                   sensor_gen->obj.meta->o_format, data);
+  if (ret < 0)
     {
       uorbinfo_raw("Input string data parsing error![%s]", buffer);
-      goto error;
+      goto out_data;
     }
 
   fd = orb_advertise_multi_queue_persist(sensor_gen->obj.meta,
-                                         data, &sensor_gen->obj.instance, 1);
+                                         NULL, &sensor_gen->obj.instance, 1);
   if (fd < 0)
     {
+      ret = fd;
       uorbinfo_raw("Fake orb advertise failed[%d]!", fd);
-      goto error;
+      goto out_data;
     }
 
   interval = topic_rate ? (1000000 / topic_rate) : 500000;
 
-  for (i = 0; i < nb_cycle && !g_gen_should_exit; ++i)
+  ret = 0;
+  for (i = 0; i < nb_cycle && !g_should_exit; ++i)
     {
       *(uint64_t *)data = orb_absolute_time();
-      if (OK != orb_publish(sensor_gen->obj.meta, fd, data))
+      ret = orb_publish(sensor_gen->obj.meta, fd, data);
+      if (ret < 0)
         {
           uorbinfo_raw("Topic publish error!");
-          goto error_fd;
+          break;
         }
 
-      nxsig_usleep(interval);
+      usleep(interval);
     }
 
-  free(data);
-  return 0;
-
-error_fd:
   orb_unadvertise(fd);
-error:
+
+out_data:
   free(data);
-  return -1;
+  return ret;
 }
 
 /****************************************************************************
@@ -341,10 +339,10 @@ int main(int argc, FAR char *argv[])
   int opt;
   int ret;
 
-  g_gen_should_exit = false;
+  g_should_exit = false;
   if (signal(SIGINT, exit_handler) == SIG_ERR)
     {
-      return 1;
+      return -errno;
     }
 
   while ((opt = getopt(argc, argv, "f:t:r:n:sh")) != -1)
@@ -393,7 +391,7 @@ int main(int argc, FAR char *argv[])
   ret = get_play_orb_id(topic, &sensor_tmp);
   if (ret < 0)
     {
-      return ERROR;
+      return ret;
     }
 
   if (sim)
@@ -405,8 +403,9 @@ int main(int argc, FAR char *argv[])
       sensor_tmp.file = fopen(path, "r");
       if (sensor_tmp.file == NULL)
         {
+          ret = -errno;
           uorbinfo_raw("Failed to open file:[%s]!", path);
-          return ERROR;
+          return ret;
         }
 
       ret = replay_worker(&sensor_tmp);
@@ -417,5 +416,5 @@ int main(int argc, FAR char *argv[])
 
 error:
   usage();
-  return ERROR;
+  return -EINVAL;
 }
