@@ -499,7 +499,6 @@
 
 /* Suppress unused file utilities */
 
-#define NSH_HAVE_CATFILE          1
 #define NSH_HAVE_WRITEFILE        1
 #define NSH_HAVE_READFILE         1
 #define NSH_HAVE_FOREACH_DIRENTRY 1
@@ -507,7 +506,7 @@
 #define NSH_HAVE_TRIMSPACES       1
 
 #if !defined(CONFIG_FS_PROCFS) || defined(CONFIG_DISABLE_ENVIRON) || \
-     defined(CONFIG_FS_PROCFS_EXCLUDE_ENVIRON) || !defined(NSH_HAVE_CATFILE)
+     defined(CONFIG_FS_PROCFS_EXCLUDE_ENVIRON)
 #  undef CONFIG_NSH_DISABLE_ENV
 #  define CONFIG_NSH_DISABLE_ENV 1
 #endif
@@ -1054,13 +1053,11 @@ int cmd_irqinfo(FAR struct nsh_vtbl_s *vtbl, int argc, FAR char **argv);
       !defined(CONFIG_NSH_DISABLE_MKFIFO)
   int cmd_mkfifo(FAR struct nsh_vtbl_s *vtbl, int argc, FAR char **argv);
 #  endif
-#  ifdef NSH_HAVE_CATFILE
-#    ifndef CONFIG_NSH_DISABLE_DF
+#  ifndef CONFIG_NSH_DISABLE_DF
   int cmd_df(FAR struct nsh_vtbl_s *vtbl, int argc, FAR char **argv);
-#    endif
-#    ifndef CONFIG_NSH_DISABLE_MOUNT
+#  endif
+#  ifndef CONFIG_NSH_DISABLE_MOUNT
   int cmd_mount(FAR struct nsh_vtbl_s *vtbl, int argc, FAR char **argv);
-#    endif
 #  endif
 #  ifndef CONFIG_NSH_DISABLE_UMOUNT
   int cmd_umount(FAR struct nsh_vtbl_s *vtbl, int argc, FAR char **argv);
@@ -1346,12 +1343,10 @@ FAR const char *nsh_extmatch_getname(int index);
  *
  ****************************************************************************/
 
-#ifdef NSH_HAVE_CATFILE
 int nsh_catfile(FAR struct nsh_vtbl_s *vtbl, FAR const char *cmd,
                 FAR const char *filepath);
 int nsh_catfile_oflags(FAR struct nsh_vtbl_s *vtbl, FAR const char *cmd,
                        FAR const char *filepath, int oflags);
-#endif
 
 /****************************************************************************
  * Name: nsh_readfile

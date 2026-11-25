@@ -156,7 +156,6 @@ static unsigned long mount_parse_options(FAR char *options)
  ****************************************************************************/
 
 #if !defined(CONFIG_DISABLE_MOUNTPOINT) && !defined(CONFIG_NSH_DISABLE_DF)
-#ifdef NSH_HAVE_CATFILE
 int cmd_df(FAR struct nsh_vtbl_s *vtbl, int argc, FAR char **argv)
 {
 #if defined(HAVE_DF_HUMANREADBLE) && defined(HAVE_DF_BLOCKOUTPUT)
@@ -179,7 +178,6 @@ int cmd_df(FAR struct nsh_vtbl_s *vtbl, int argc, FAR char **argv)
 #endif
 }
 #endif
-#endif
 
 /****************************************************************************
  * Name: cmd_mount
@@ -201,7 +199,7 @@ int cmd_mount(FAR struct nsh_vtbl_s *vtbl, int argc, FAR char **argv)
 
   /* The mount command behaves differently if no parameters are provided. */
 
-#if defined(NSH_HAVE_CATFILE) && defined(HAVE_MOUNT_LIST)
+#ifdef HAVE_MOUNT_LIST
   if (argc < 2)
     {
       return nsh_catfile(vtbl, argv[0],
