@@ -89,7 +89,8 @@ if(CONFIG_TESTING_NET_TEST)
         ${CMAKE_CURRENT_LIST_DIR}/udp/test_udp_v6only.c
         ${CMAKE_CURRENT_LIST_DIR}/udp/test_udp_family.c
         ${CMAKE_CURRENT_LIST_DIR}/udp/test_udp_bind.c
-        ${CMAKE_CURRENT_LIST_DIR}/udp/test_udp_epoll.c)
+        ${CMAKE_CURRENT_LIST_DIR}/udp/test_udp_epoll.c
+        ${CMAKE_CURRENT_LIST_DIR}/udp/test_udp_name.c)
 
     nuttx_add_application(
       NAME
