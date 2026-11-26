@@ -28,6 +28,7 @@
 #include <netinet/in.h>
 #include <semaphore.h>
 #include <stdbool.h>
+#include <stdio.h>
 #include <sys/ioctl.h>
 #include <sys/param.h>
 #include <sys/select.h>
@@ -285,6 +286,9 @@ static inline bool nettest_mksockets(FAR struct nettest_listener_s *nls)
   nls->listensdv6 = nettest_tcpsocket((FAR struct sockaddr *)&addr, addrlen);
   if (nls->listensdv6 < 0)
     {
+#ifdef CONFIG_NET_IPv4
+      close(nls->listensdv4);
+#endif
       return false;
     }
 
@@ -340,14 +344,8 @@ FAR static void *nettest_lo_listener(pthread_addr_t pvarg)
 
       if (ret < 0)
         {
+          printf("nettest: select() failed: %d\n", errno);
           break;
-        }
-
-      /* Check for timeout */
-
-      if (ret == 0)
-        {
-          continue;
         }
 
       /* Find which descriptors caused the wakeup */
@@ -374,14 +372,15 @@ FAR static void *nettest_lo_listener(pthread_addr_t pvarg)
         }
     }
 
-  /* Close the listening socket */
+  /* Close the listening sockets and the accepted connections */
 
-#ifdef CONFIG_NET_IPv4
-  close(nls.listensdv4);
-#endif
-#ifdef CONFIG_NET_IPv6
-  close(nls.listensdv6);
-#endif
+  for (i = 0; i <= nls.mxsd; i++)
+    {
+      if (FD_ISSET(i, &nls.master))
+        {
+          close(i);
+        }
+    }
 
   /* Keeps some compilers from complaining */
 
