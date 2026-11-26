@@ -56,6 +56,12 @@ int main(int argc, FAR char *argv[])
       cmocka_unit_test_setup_teardown(test_tun_tcp_partack,
                                       test_tun_tcp_setup,
                                       test_tun_tcp_teardown),
+      cmocka_unit_test_setup_teardown(test_tun_signal_read,
+                                      test_tun_signal_setup,
+                                      test_tun_signal_teardown),
+      cmocka_unit_test_setup_teardown(test_tun_signal_write,
+                                      test_tun_signal_setup,
+                                      test_tun_signal_teardown),
     };
 
   return cmocka_run_group_tests(tun_tests, NULL, NULL);

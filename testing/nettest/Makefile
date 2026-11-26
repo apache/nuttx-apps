@@ -153,7 +153,7 @@ endif
 ifeq ($(CONFIG_TESTING_NET_TUN),y)
 MAINSRC  += tun/test_tun.c
 PROGNAME += cmocka_net_tun
-CSRCS    += tun/test_tun_tcp.c
+CSRCS    += tun/test_tun_tcp.c tun/test_tun_signal.c
 endif
 
 # One stack size per program: cmocka_net_local_dgram has its own
