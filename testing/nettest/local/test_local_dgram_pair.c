@@ -180,6 +180,41 @@ static int local_dgram_do_sendwhole(FAR struct local_dgram_job_s *job)
   return send(job->fd, buf, sizeof(buf), 0);
 }
 
+/* getsockname(), getpeername() and the source address of a recvfrom() of
+ * fd, the end of a pair, give an unnamed address.  peer is the other end.
+ */
+
+static void local_dgram_pairname(int fd, int peer)
+{
+  struct sockaddr_un addr;
+  socklen_t len;
+  char buf[4];
+  ssize_t ret;
+
+  memset(&addr, 0x5a, sizeof(addr));
+  len = sizeof(addr);
+  ret = getsockname(fd, (FAR struct sockaddr *)&addr, &len);
+  assert_return_code(ret, errno);
+  assert_int_equal(addr.sun_family, AF_UNIX);
+  assert_int_equal(len, sizeof(sa_family_t));
+
+  memset(&addr, 0x5a, sizeof(addr));
+  len = sizeof(addr);
+  ret = getpeername(fd, (FAR struct sockaddr *)&addr, &len);
+  assert_return_code(ret, errno);
+  assert_int_equal(addr.sun_family, AF_UNIX);
+  assert_int_equal(len, sizeof(sa_family_t));
+
+  assert_int_equal(send(peer, "n", 1, 0), 1);
+  memset(&addr, 0x5a, sizeof(addr));
+  len = sizeof(addr);
+  ret = recvfrom(fd, buf, sizeof(buf), 0, (FAR struct sockaddr *)&addr,
+                 &len);
+  assert_int_equal(ret, 1);
+  assert_int_equal(addr.sun_family, AF_UNIX);
+  assert_int_equal(len, sizeof(sa_family_t));
+}
+
 /****************************************************************************
  * Public Functions
  ****************************************************************************/
@@ -487,5 +522,50 @@ void test_local_dgram_pair_whole(FAR void **state)
   for (i = 0; i < LOCAL_DGRAM_WHOLE; i++)
     {
       assert_int_equal(buf[i], 'w');
+    }
+}
+
+/****************************************************************************
+ * Name: test_local_dgram_pair_name
+ *
+ * Description:
+ *   The ends of a socket pair have no name, as on Linux: getsockname(),
+ *   getpeername() and the source address of recvfrom() give only
+ *   sun_family, with an address length of sizeof(sa_family_t).  For a
+ *   datagram pair, and for a stream pair.
+ *
+ ****************************************************************************/
+
+void test_local_dgram_pair_name(FAR void **state)
+{
+  FAR struct nettest_local_dgram_state_s *st = *state;
+  int types[2];
+  int ntypes = 0;
+  int sv[2];
+  int ret;
+  int i;
+  int j;
+
+  types[ntypes++] = SOCK_DGRAM;
+#ifdef CONFIG_NET_LOCAL_STREAM
+  types[ntypes++] = SOCK_STREAM;
+#endif
+
+  for (i = 0; i < ntypes; i++)
+    {
+      ret = socketpair(AF_UNIX, types[i] | SOCK_CLOEXEC, 0, sv);
+      assert_return_code(ret, errno);
+      st->r2 = sv[0];
+      st->r3 = sv[1];
+
+      for (j = 0; j < 2; j++)
+        {
+          local_dgram_pairname(sv[j], sv[1 - j]);
+        }
+
+      close(st->r2);
+      close(st->r3);
+      st->r2 = -1;
+      st->r3 = -1;
     }
 }
