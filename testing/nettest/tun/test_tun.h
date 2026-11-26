@@ -69,4 +69,28 @@ void test_tun_tcp_lossy(FAR void **state);
 
 void test_tun_tcp_partack(FAR void **state);
 
+/****************************************************************************
+ * Name: test_tun_signal_setup
+ ****************************************************************************/
+
+int test_tun_signal_setup(FAR void **state);
+
+/****************************************************************************
+ * Name: test_tun_signal_teardown
+ ****************************************************************************/
+
+int test_tun_signal_teardown(FAR void **state);
+
+/****************************************************************************
+ * Name: test_tun_signal_read
+ ****************************************************************************/
+
+void test_tun_signal_read(FAR void **state);
+
+/****************************************************************************
+ * Name: test_tun_signal_write
+ ****************************************************************************/
+
+void test_tun_signal_write(FAR void **state);
+
 #endif /* __APPS_TESTING_NETTEST_TUN_TEST_TUN_H */

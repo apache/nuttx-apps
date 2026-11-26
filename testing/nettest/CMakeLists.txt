@@ -299,8 +299,10 @@ if(CONFIG_TESTING_NET_TEST)
   endif()
 
   if(CONFIG_TESTING_NET_TUN)
-    set(SRCS ${CMAKE_CURRENT_LIST_DIR}/tun/test_tun.c
-             ${CMAKE_CURRENT_LIST_DIR}/tun/test_tun_tcp.c)
+    set(SRCS
+        ${CMAKE_CURRENT_LIST_DIR}/tun/test_tun.c
+        ${CMAKE_CURRENT_LIST_DIR}/tun/test_tun_tcp.c
+        ${CMAKE_CURRENT_LIST_DIR}/tun/test_tun_signal.c)
 
     nuttx_add_application(
       NAME

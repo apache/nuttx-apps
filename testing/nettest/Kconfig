@@ -165,5 +165,7 @@ config TESTING_NET_TUN
 		the whole stream with each byte at its own sequence number, and
 		must not reset the connection.  The two cases take about one
 		minute.
+		Two more cases check that a signal ends a read() and a write()
+		that wait on the TUN device (EINTR).
 
 endif
