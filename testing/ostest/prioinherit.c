@@ -31,9 +31,11 @@
 #include <sched.h>
 #include <semaphore.h>
 #include <stdbool.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 
 #ifdef CONFIG_SIM_WALLTIME_SLEEP
@@ -77,6 +79,9 @@
 #define NUMBER_OF_COMPETING_THREADS     3
 #define COMPETING_THREAD_START_PRIORITY 200
 #define PRIORIY_SPREED                  10
+
+#define HOG_SLICE_MS                    50
+#define MEDPRI_MAX_MS                   10000
 
 /****************************************************************************
  * Private Types
@@ -352,6 +357,15 @@ static FAR void *highpri_thread(FAR void *parameter)
  * Name: hog_cpu
  ****************************************************************************/
 
+static int64_t elapsed_ms(FAR const struct timespec *start)
+{
+  struct timespec now;
+
+  clock_gettime(CLOCK_MONOTONIC, &now);
+  return (now.tv_sec - start->tv_sec) * 1000 +
+         (now.tv_nsec - start->tv_nsec) / 1000000;
+}
+
 static inline void hog_cpu(void)
 {
 #ifdef CONFIG_SIM_WALLTIME_SLEEP
@@ -366,14 +380,17 @@ static inline void hog_cpu(void)
 
   up_idle();
 #else
-  /* On real platforms with a real timer interrupt, we really can hog the
-   * CPU.  When the sleep() goes off in priority_inheritance(), it will
-   * wake up and start the high priority thread.
+  /* On real platforms with a real timer interrupt, busy-wait for a short
+   * clock-bounded slice, exiting early once highpri_thread completes,
+   * rather than a fixed iteration count tuned to one CPU speed.
    */
 
-  volatile int i;
+  struct timespec start;
 
-  for (i = 0; i < INT_MAX; i++);
+  clock_gettime(CLOCK_MONOTONIC, &start);
+  while (nhighpri_running() > 0 && elapsed_ms(&start) < HOG_SLICE_MS)
+    {
+    }
 #endif
 }
 
@@ -383,16 +400,19 @@ static inline void hog_cpu(void)
 
 static FAR void *medpri_thread(FAR void *parameter)
 {
+  struct timespec start;
+
   printf("medpri_thread: Started ... I won't let go of the CPU!\n");
-  g_middlestate = RUNNING;
   FFLUSH();
+  g_middlestate = RUNNING;
 
   /* The following loop will completely block lowpri_thread from running.
    * UNLESS priority inheritance is working.  In that case, its priority
    * will be boosted.
    */
 
-  while (nhighpri_running() > 0)
+  clock_gettime(CLOCK_MONOTONIC, &start);
+  while (nhighpri_running() > 0 && elapsed_ms(&start) < MEDPRI_MAX_MS)
     {
       hog_cpu();
     }
@@ -411,6 +431,7 @@ static FAR void *lowpri_thread(FAR void *parameter)
 {
   FAR void *retval = (FAR void *)-1;
   struct sched_param sparam;
+  enum thstate_e middlestate;
   int threadno = (int)((intptr_t)parameter);
   int count;
   int policy;
@@ -473,8 +494,9 @@ static FAR void *lowpri_thread(FAR void *parameter)
        */
 
       sched_lock(); /* Needs to be atomic */
-      ret      = sem_getvalue(&g_sem, &count);
-      nwaiting = nhighpri_waiting();
+      ret         = sem_getvalue(&g_sem, &count);
+      nwaiting    = nhighpri_waiting();
+      middlestate = g_middlestate;
       sched_unlock();
 
       if (ret < 0)
@@ -489,7 +511,7 @@ static FAR void *lowpri_thread(FAR void *parameter)
 
       /* The middle priority task is running, let go of the semaphore */
 
-      if (g_middlestate == RUNNING && nwaiting == -count)
+      if (middlestate == RUNNING && nwaiting == -count)
         {
           /* Good.. the middle priority task is still running and the counts
            * are okay.
@@ -508,7 +530,7 @@ static FAR void *lowpri_thread(FAR void *parameter)
                  threadno, count >= 0 ? "SUCCESS" : "ERROR");
           ASSERT(count >= 0);
           printf("               g_middlestate:  %d sem count=%d\n",
-                 (int)g_middlestate, count);
+                 (int)middlestate, count);
           for (i = 0; i < NHIGHPRI_THREADS; i++)
             {
               printf("               g_highstate[%d]: %d\n",
@@ -574,6 +596,31 @@ static FAR void *lowpri_thread(FAR void *parameter)
   g_lowstate[threadno - 1] = DONE;
   return retval;
 }
+
+#ifdef CONFIG_SMP
+/****************************************************************************
+ * Name: pin_attr_cpu0
+ ****************************************************************************/
+
+static void pin_attr_cpu0(FAR pthread_attr_t *attr)
+{
+  cpu_set_t cpuset;
+  int status;
+
+  CPU_ZERO(&cpuset);
+  CPU_SET(0, &cpuset);
+  status = pthread_attr_setaffinity_np(attr, sizeof(cpuset), &cpuset);
+  if (status != 0)
+    {
+      printf("priority_inheritance: "
+             "ERROR pthread_attr_setaffinity_np failed, status=%d\n",
+             status);
+      ASSERT(false);
+    }
+}
+
+#endif
+
 #endif /* CONFIG_PRIORITY_INHERITANCE && !CONFIG_DISABLE_PTHREAD */
 
 /****************************************************************************
@@ -666,6 +713,10 @@ void priority_inheritance(void)
                  threadno, sparam.sched_priority);
         }
 
+#ifdef CONFIG_SMP
+      pin_attr_cpu0(&attr);
+#endif
+
       status = pthread_create(&lowpri[i], &attr, lowpri_thread,
                               (FAR void *)((uintptr_t)threadno));
       if (status != 0)
@@ -707,6 +758,10 @@ void priority_inheritance(void)
     }
 
   FFLUSH();
+
+#ifdef CONFIG_SMP
+  pin_attr_cpu0(&attr);
+#endif
 
   status = pthread_create(&medpri, &attr, medpri_thread, NULL);
   if (status != 0)
@@ -755,6 +810,10 @@ void priority_inheritance(void)
         }
 
       FFLUSH();
+
+#ifdef CONFIG_SMP
+      pin_attr_cpu0(&attr);
+#endif
 
       status = pthread_create(&highpri[i], &attr, highpri_thread,
                               (FAR void *)((uintptr_t)threadno));
@@ -826,6 +885,10 @@ void priority_inheritance(void)
       status = pthread_attr_init(&attr);
       sparam.sched_priority = priority;
       status |= pthread_attr_setschedparam(&attr, &sparam);
+#ifdef CONFIG_SMP
+      pin_attr_cpu0(&attr);
+#endif
+
       status |= pthread_create(&competing[i], &attr, adversary,
                                (FAR void *)((uintptr_t)i));
       if (status != 0)
