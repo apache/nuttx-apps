@@ -259,6 +259,8 @@ static int syscrc8_update(FAR crypto_context *ctx, FAR const char *s,
 static int syscrc8_finish(FAR crypto_context *ctx, FAR uint8_t *out)
 {
   ctx->cryp.flags = 0;
+  ctx->cryp.len = 0;
+  ctx->cryp.src = NULL;
   ctx->cryp.mac = (caddr_t)out;
 
   if (ioctl(ctx->crypto_fd, CIOCCRYPT, &ctx->cryp) == -1)
