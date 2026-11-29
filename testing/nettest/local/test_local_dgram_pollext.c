@@ -24,6 +24,8 @@
  * Included Files
  ****************************************************************************/
 
+#include <nuttx/config.h>
+
 #include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
@@ -987,8 +989,8 @@ void test_local_dgram_poll_threads(FAR void **state)
  * Name: test_local_dgram_poll_slots
  *
  * Description:
- *   More waiters than the FIFO may have slots for: the call may fail with
- *   EBUSY, but no slot stays taken after it.
+ *   All poll slots of the FIFO work.  One waiter more than the slots gets
+ *   POLLERR, and no slot stays taken after the call.
  *
  ****************************************************************************/
 
@@ -996,25 +998,35 @@ void test_local_dgram_poll_slots(FAR void **state)
 {
   FAR struct nettest_local_dgram_state_s *st = *state;
   struct local_dgram_job_s job;
-  struct pollfd pfd[4];
+  struct pollfd pfd[CONFIG_DEV_PIPE_NPOLLWAITERS + 1];
   int revents;
-  int ret;
   int i;
+  int j;
 
   for (i = 0; i < 20; i++)
     {
-      int j;
-
-      for (j = 0; j < 4; j++)
+      for (j = 0; j <= CONFIG_DEV_PIPE_NPOLLWAITERS; j++)
         {
           pfd[j].fd      = st->r1;
           pfd[j].events  = POLLIN;
           pfd[j].revents = 0;
         }
 
-      errno = 0;
-      ret = poll(pfd, 4, 0);
-      assert_true(ret == 0 || (ret == -1 && errno == EBUSY));
+      /* A slot that an earlier call kept gives POLLERR here */
+
+      assert_int_equal(poll(pfd, CONFIG_DEV_PIPE_NPOLLWAITERS, 0), 0);
+      for (j = 0; j < CONFIG_DEV_PIPE_NPOLLWAITERS; j++)
+        {
+          assert_int_equal(pfd[j].revents, 0);
+        }
+
+      assert_int_equal(poll(pfd, CONFIG_DEV_PIPE_NPOLLWAITERS + 1, 0), 1);
+      for (j = 0; j < CONFIG_DEV_PIPE_NPOLLWAITERS; j++)
+        {
+          assert_int_equal(pfd[j].revents, 0);
+        }
+
+      assert_int_equal(pfd[CONFIG_DEV_PIPE_NPOLLWAITERS].revents, POLLERR);
     }
 
   local_dgram_job_start(&job, local_dgram_do_send, st->s, NULL, 100);
