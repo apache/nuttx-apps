@@ -138,4 +138,9 @@ void test_nuttx_pthread_test19(FAR void **state);
  * ************************************************/
 
 void test_nuttx_pthread_test21(FAR void **state);
+
+/* cases/posix_pthread_test_022.c
+ * ************************************************/
+
+void test_nuttx_pthread_test22(FAR void **state);
 #endif

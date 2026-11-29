@@ -62,6 +62,8 @@ int main(int argc, char *argv[])
                                       NULL),
       cmocka_unit_test_setup_teardown(test_nuttx_pthread_test21, NULL,
                                       NULL),
+      cmocka_unit_test_setup_teardown(test_nuttx_pthread_test22, NULL,
+                                      NULL),
   };
 
   /* Run Test cases */
