@@ -23,10 +23,10 @@
 /* A test of stopped and continued children: SIGCHLD with CLD_STOPPED and
  * CLD_CONTINUED, SA_NOCLDSTOP, SA_NOCLDWAIT, waitpid() with WUNTRACED and
  * WCONTINUED, waitid() with WSTOPPED, WCONTINUED and WNOWAIT, waitpid() of
- * a process group, SIGKILL to a stopped child, and the end of a wait for a
- * signal in a child that is stopped and continued.  The children are this
- * program again, started with posix_spawn(), so the test runs without
- * fork().
+ * a process group, SIGKILL to a stopped child, the end of a wait for a
+ * signal in a child that is stopped and continued, and the status values
+ * of W_EXITCODE() and W_STOPCODE().  The children are this program again,
+ * started with posix_spawn(), so the test runs without fork().
  */
 
 /****************************************************************************
@@ -980,6 +980,58 @@ static void test_stop_sigwait(FAR struct waitstop_s *t)
 #endif
 }
 
+/* W_EXITCODE() and W_STOPCODE() make the status that waitpid() gives */
+
+static void test_wcode(FAR struct waitstop_s *t)
+{
+#if defined(W_EXITCODE) && defined(W_STOPCODE)
+  pid_t pid;
+  pid_t ret;
+  int st = 0;
+
+  /* A failed spawn of the first child does not skip the second check */
+
+  pid = child_start(t, "exit", "0", "5", false);
+  if (pid == 0)
+    {
+      result(t, "w-exitcode", false, "posix_spawn() errno %d%c", errno,
+             ' ');
+    }
+  else
+    {
+      ret = xwaitpid(pid, &st, 0);
+      result(t, "w-exitcode", ret == pid && st == W_EXITCODE(5, 0) &&
+             WIFEXITED(W_EXITCODE(5, 0)) &&
+             WEXITSTATUS(W_EXITCODE(5, 0)) == 5,
+             "waitpid() ok %d, status 0x%x", ret == pid, st);
+      if (ret != pid)
+        {
+          child_kill(pid);
+        }
+    }
+
+  pid = child_start(t, "stop", "7", "", false);
+  if (pid == 0)
+    {
+      result(t, "w-stopcode", false, "posix_spawn() errno %d%c", errno,
+             ' ');
+      return;
+    }
+
+  st  = 0;
+  ret = xwaitpid(pid, &st, WUNTRACED);
+  result(t, "w-stopcode", ret == pid && st == W_STOPCODE(SIGSTOP) &&
+         WIFSTOPPED(W_STOPCODE(SIGSTOP)) &&
+         WSTOPSIG(W_STOPCODE(SIGSTOP)) == SIGSTOP,
+         "waitpid(WUNTRACED) ok %d, status 0x%x", ret == pid, st);
+  child_kill(pid);
+#else
+  printf(NAME ": %-12s W_EXITCODE() or W_STOPCODE() is not defined FAIL\n",
+         "w-exitcode");
+  t->fails++;
+#endif
+}
+
 /****************************************************************************
  * Public Functions
  ****************************************************************************/
@@ -1019,6 +1071,7 @@ int main(int argc, FAR char *argv[])
   test_wait_pgid0(&t);
   test_stop_pgid(&t);
   test_stop_sigwait(&t);
+  test_wcode(&t);
 
   signal(SIGALRM, SIG_DFL);
   printf(NAME ": done, %d failed, %d skipped\n", t.fails, t.skips);
