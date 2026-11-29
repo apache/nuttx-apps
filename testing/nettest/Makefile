@@ -72,6 +72,7 @@ PROGNAME += cmocka_net_udp
 CSRCS    += udp/test_udp_common.c udp/test_udp_v6only.c
 CSRCS    += udp/test_udp_family.c udp/test_udp_bind.c
 CSRCS    += udp/test_udp_epoll.c udp/test_udp_name.c
+CSRCS    += udp/test_udp_procfs.c
 endif
 
 ifeq ($(CONFIG_TESTING_NET_LOCAL),y)

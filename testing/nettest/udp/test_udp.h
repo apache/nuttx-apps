@@ -187,4 +187,14 @@ void test_udp_epollet_send(FAR void **state);
 void test_udp_name_short4(FAR void **state);
 void test_udp_name_short6(FAR void **state);
 
+/****************************************************************************
+ * Name: test_udp_procfs_columns
+ *
+ * Description:
+ *   The lines of /proc/net/udp have the columns of its header.
+ *
+ ****************************************************************************/
+
+void test_udp_procfs_columns(FAR void **state);
+
 #endif /* __APPS_TESTING_NETTEST_UDP_TEST_UDP_H */
