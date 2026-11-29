@@ -34,10 +34,10 @@ config TESTING_WAITSTOP
 		SIGCHLD with CLD_STOPPED and CLD_CONTINUED, SA_NOCLDSTOP and
 		SA_NOCLDWAIT, waitpid() with WUNTRACED and WCONTINUED, waitid()
 		with WSTOPPED, WCONTINUED and WNOWAIT, waitpid() of a process
-		group, SIGKILL to a stopped child, and that a stop and a continue
-		end a sigtimedwait() in a thread of the child with EINTR.  The
-		children are started with posix_spawn(), so the test runs without
-		fork().
+		group, SIGKILL to a stopped child, that a stop and a continue end a
+		sigtimedwait() in a thread of the child with EINTR, and the status
+		values of W_EXITCODE() and W_STOPCODE().  The children are started
+		with posix_spawn(), so the test runs without fork().
 
 if TESTING_WAITSTOP
 
