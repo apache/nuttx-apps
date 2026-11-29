@@ -23,7 +23,8 @@
 /* A test of stopped and continued children: SIGCHLD with CLD_STOPPED and
  * CLD_CONTINUED, SA_NOCLDSTOP, SA_NOCLDWAIT, waitpid() with WUNTRACED and
  * WCONTINUED, waitid() with WSTOPPED, WCONTINUED and WNOWAIT, waitpid() of
- * a process group, and SIGKILL to a stopped child.  The children are this
+ * a process group, SIGKILL to a stopped child, and the end of a wait for a
+ * signal in a child that is stopped and continued.  The children are this
  * program again, started with posix_spawn(), so the test runs without
  * fork().
  */
@@ -35,6 +36,7 @@
 #include <nuttx/config.h>
 
 #include <errno.h>
+#include <pthread.h>
 #include <signal.h>
 #include <spawn.h>
 #include <stdbool.h>
@@ -59,6 +61,17 @@
 
 #define NO_PID        0x7ffffff0
 
+/* The exit code of the child "sigwait": bits */
+
+#define SIGWAIT_NOEINTR   1 /* sigtimedwait() did not fail with EINTR */
+#define SIGWAIT_NOSIG     2 /* sigwaitinfo() did not give SIGUSR2 */
+#define SIGWAIT_DONE      4 /* The thread that waits ended */
+#define SIGWAIT_NOTHREAD  8 /* pthread_create() failed */
+
+/* The parent waits this long for the start of the child "sigwait" */
+
+#define SIGWAIT_START     30
+
 /****************************************************************************
  * Private Types
  ****************************************************************************/
@@ -68,6 +81,14 @@ struct waitstop_s
   FAR char *self;  /* The path of this program */
   int       fails; /* The number of failed checks */
   int       skips; /* The number of skipped cases */
+};
+
+/* The result of the thread of the child "sigwait" */
+
+struct sigwait_s
+{
+  volatile int bits; /* SIGWAIT_* */
+  pid_t        ppid; /* The parent, that gets SIGUSR1 before the wait */
 };
 
 /****************************************************************************
@@ -196,10 +217,96 @@ static int xwaitid(idtype_t idtype, id_t id, FAR siginfo_t *info,
   return ret;
 }
 
+#ifndef CONFIG_DISABLE_PTHREAD
+/* A thread of the child "sigwait" sends SIGUSR1 to the parent, then waits
+ * for SIGUSR2 (blocked) with sigtimedwait() (3 s), then with
+ * sigwaitinfo().  The parent stops and continues the child in the first
+ * wait, and sends SIGUSR2 after the 3 s: the timeout of the first wait
+ * must not end the second wait.
+ */
+
+static FAR void *sigwait_thread(FAR void *arg)
+{
+  FAR struct sigwait_s *w = arg;
+  struct timespec ts;
+  sigset_t set;
+
+  sigemptyset(&set);
+  sigaddset(&set, SIGUSR2);
+
+  ts.tv_sec  = 3;
+  ts.tv_nsec = 0;
+  kill(w->ppid, SIGUSR1);
+  if (sigtimedwait(&set, NULL, &ts) >= 0 || errno != EINTR)
+    {
+      w->bits |= SIGWAIT_NOEINTR;
+    }
+
+  if (sigwaitinfo(&set, NULL) != SIGUSR2)
+    {
+      w->bits |= SIGWAIT_NOSIG;
+    }
+
+  w->bits |= SIGWAIT_DONE;
+  return NULL;
+}
+
+/* The other thread of the child "sigwait".  It gets the stop of the child,
+ * and the stop takes the first thread out of its wait.  This is a NuttX
+ * implementation detail, not a guarantee: group_signal() gives the stop to
+ * the first thread of the group that has it unblocked, and a new thread
+ * goes to the head of that list.  If the thread that waits gets the stop
+ * itself, the case still passes.
+ */
+
+static FAR void *sleep_thread(FAR void *arg)
+{
+  FAR struct sigwait_s *w = arg;
+
+  while ((w->bits & SIGWAIT_DONE) == 0)
+    {
+      msleep(10);
+    }
+
+  return NULL;
+}
+
+/* The child "sigwait" of the parent ppid: exit with SIGWAIT_* bits,
+ * SIGWAIT_DONE alone when the two waits gave the right result.
+ */
+
+static int child_sigwait(pid_t ppid)
+{
+  struct sigwait_s w;
+  pthread_t tid[2];
+  sigset_t set;
+
+  sigemptyset(&set);
+  sigaddset(&set, SIGUSR2);
+  sigprocmask(SIG_BLOCK, &set, NULL);
+
+  w.bits = 0;
+  w.ppid = ppid;
+  if (pthread_create(&tid[0], NULL, sigwait_thread, &w) != 0)
+    {
+      return SIGWAIT_NOTHREAD;
+    }
+
+  if (pthread_create(&tid[1], NULL, sleep_thread, &w) != 0)
+    {
+      return SIGWAIT_NOTHREAD;
+    }
+
+  pthread_join(tid[0], NULL);
+  pthread_join(tid[1], NULL);
+  return w.bits;
+}
+#endif
+
 /* A child: "stop code" waits 200 ms (the parent then waits already),
  * stops itself with SIGSTOP, and exits with code 300 ms after SIGCONT.
- * "exit ms code" exits with code after ms.  "pause" waits for a signal
- * that ends it.
+ * "exit ms code" exits with code after ms.  "sigwait ppid" waits for
+ * signals (child_sigwait()).  "pause" waits for a signal that ends it.
  */
 
 static int child_main(FAR const char *cmd, FAR const char *arg1,
@@ -217,6 +324,12 @@ static int child_main(FAR const char *cmd, FAR const char *arg1,
       msleep(atoi(arg1));
       return atoi(arg2);
     }
+#ifndef CONFIG_DISABLE_PTHREAD
+  else if (strcmp(cmd, "sigwait") == 0)
+    {
+      return child_sigwait(atoi(arg1));
+    }
+#endif
 
   for (; ; )
     {
@@ -724,6 +837,149 @@ static void test_stop_pgid(FAR struct waitstop_s *t)
     }
 }
 
+#ifndef CONFIG_DISABLE_PTHREAD
+/* Print why the child "sigwait" failed: exited is false when waitpid()
+ * did not return it, st is its status.
+ */
+
+static void sigwait_why(bool exited, int st)
+{
+  int code = WEXITSTATUS(st);
+
+  if (!exited || !WIFEXITED(st))
+    {
+      printf(NAME ": %-12s the child did not exit\n", "stop-sigwait");
+      return;
+    }
+
+  if ((code & SIGWAIT_NOTHREAD) != 0)
+    {
+      printf(NAME ": %-12s pthread_create() failed\n", "stop-sigwait");
+    }
+  else if ((code & SIGWAIT_DONE) == 0)
+    {
+      printf(NAME ": %-12s the thread did not end\n", "stop-sigwait");
+    }
+
+  if ((code & SIGWAIT_NOEINTR) != 0)
+    {
+      printf(NAME ": %-12s sigtimedwait() did not fail with EINTR\n",
+             "stop-sigwait");
+    }
+
+  if ((code & SIGWAIT_NOSIG) != 0)
+    {
+      printf(NAME ": %-12s sigwaitinfo() did not give SIGUSR2\n",
+             "stop-sigwait");
+    }
+}
+
+/* The parent side of test_stop_sigwait(); SIGUSR1 (in set) is blocked */
+
+static void stop_sigwait(FAR struct waitstop_s *t, FAR const sigset_t *set)
+{
+  struct timespec ts;
+  char ppid[16];
+  pid_t pid;
+  pid_t ret;
+  bool ok;
+  int st = 0;
+  int sig;
+
+  snprintf(ppid, sizeof(ppid), "%d", (int)getpid());
+  pid = child_start(t, "sigwait", ppid, "", false);
+  if (pid == 0)
+    {
+      result(t, "stop-sigwait", false, "posix_spawn() errno %d%c", errno,
+             ' ');
+      return;
+    }
+
+  /* The thread of the child sends SIGUSR1 just before its sigtimedwait().
+   * Wait for it, then give the thread time to start the wait, so that a
+   * slow start of the child does not stop it before the wait.
+   */
+
+  ts.tv_sec  = SIGWAIT_START;
+  ts.tv_nsec = 0;
+  do
+    {
+      sig = sigtimedwait(set, NULL, &ts);
+    }
+  while (sig < 0 && errno == EINTR);
+
+  if (sig != SIGUSR1)
+    {
+      result(t, "stop-sigwait", false, "no SIGUSR1 from the child: ret %d, "
+             "errno %d", sig, errno);
+      child_kill(pid);
+      return;
+    }
+
+  msleep(200);
+  kill(pid, SIGSTOP);
+  ret = xwaitpid(pid, &st, WUNTRACED);
+  if (ret != pid || !WIFSTOPPED(st))
+    {
+      result(t, "stop-sigwait", false, "no stop: ok %d, status 0x%x",
+             ret == pid, st);
+      child_kill(pid);
+      return;
+    }
+
+  /* The thread then waits in sigwaitinfo(), past the 3 s */
+
+  kill(pid, SIGCONT);
+  msleep(4000);
+  kill(pid, SIGUSR2);
+  st  = 0;
+  ret = xwaitpid(pid, &st, 0);
+  ok  = ret == pid && WIFEXITED(st) && WEXITSTATUS(st) == SIGWAIT_DONE;
+  if (!ok)
+    {
+      sigwait_why(ret == pid, st);
+    }
+
+  result(t, "stop-sigwait", ok, "exit ok %d, status 0x%x", ret == pid, st);
+  if (ret != pid)
+    {
+      child_kill(pid);
+    }
+}
+#endif
+
+/* A stop and a continue end a wait for a signal in a thread of the
+ * child: the wait fails with EINTR, as on Linux (signal(7)).  The timeout
+ * of that wait must not end the next wait of the thread.
+ */
+
+static void test_stop_sigwait(FAR struct waitstop_s *t)
+{
+#ifndef CONFIG_DISABLE_PTHREAD
+  struct timespec ts;
+  sigset_t set;
+
+  sigemptyset(&set);
+  sigaddset(&set, SIGUSR1);
+  sigprocmask(SIG_BLOCK, &set, NULL);
+
+  stop_sigwait(t, &set);
+
+  /* Take a SIGUSR1 that is still pending before the unblock */
+
+  ts.tv_sec  = 0;
+  ts.tv_nsec = 0;
+  while (sigtimedwait(&set, NULL, &ts) == SIGUSR1)
+    {
+    }
+
+  sigprocmask(SIG_UNBLOCK, &set, NULL);
+#else
+  printf(NAME ": %-12s no pthreads SKIP\n", "stop-sigwait");
+  t->skips++;
+#endif
+}
+
 /****************************************************************************
  * Public Functions
  ****************************************************************************/
@@ -762,6 +1018,7 @@ int main(int argc, FAR char *argv[])
   test_wait_pgid(&t);
   test_wait_pgid0(&t);
   test_stop_pgid(&t);
+  test_stop_sigwait(&t);
 
   signal(SIGALRM, SIG_DFL);
   printf(NAME ": done, %d failed, %d skipped\n", t.fails, t.skips);
