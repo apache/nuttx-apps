@@ -209,6 +209,16 @@ void test_nuttx_fs_truncate01(FAR void **state);
 
 void test_nuttx_fs_unlink01(FAR void **state);
 
+/* cases/fs_shmlink_test.c
+ * ************************************************/
+
+void test_nuttx_fs_shmlink01(FAR void **state);
+
+/* cases/fs_fifolink_test.c
+ * ************************************************/
+
+void test_nuttx_fs_fifolink01(FAR void **state);
+
 /* cases/fs_write_test.c
  * ************************************************/
 

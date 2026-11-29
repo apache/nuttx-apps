@@ -165,6 +165,16 @@ int main(int argc, char *argv[])
       cmocka_unit_test_setup_teardown(test_nuttx_fs_unlink01,
                                       test_nuttx_fs_test_group_setup,
                                       test_nuttx_fs_test_group_teardown),
+#ifdef CONFIG_FS_SHMFS
+      cmocka_unit_test_setup_teardown(test_nuttx_fs_shmlink01,
+                                      test_nuttx_fs_test_group_setup,
+                                      test_nuttx_fs_test_group_teardown),
+#endif
+#ifdef CONFIG_PIPES
+      cmocka_unit_test_setup_teardown(test_nuttx_fs_fifolink01,
+                                      test_nuttx_fs_test_group_setup,
+                                      test_nuttx_fs_test_group_teardown),
+#endif
       cmocka_unit_test_setup_teardown(test_nuttx_fs_write01,
                                       test_nuttx_fs_test_group_setup,
                                       test_nuttx_fs_test_group_teardown),
