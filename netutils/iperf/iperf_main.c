@@ -281,7 +281,7 @@ int main(int argc, FAR char *argv[])
           return EXIT_FAILURE;
         }
 
-      goto out;
+      return EXIT_SUCCESS;
     }
 
   /* Default to TCP when neither UDP nor TCP was requested. */
