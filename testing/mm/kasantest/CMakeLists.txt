@@ -30,12 +30,15 @@ if(CONFIG_TESTING_KASAN)
       -Wno-free-nonheap-object
       "-O0")
 
-  # -Wuse-after-free and -Wstringop-overflow exist only in GCC; clang rejects
-  # the -Wno- forms with -Wunknown-warning-option.  Passing
-  # -Wno-unknown-warning-option instead is not a fix either, because GCC does
-  # not know that flag and warns about it in turn.
+  # -Wuse-after-free and -Wstringop-overflow exist only in GCC, and Clang warns
+  # about the -Wno- forms (-Wunknown-warning-option).
+  # -Wno-unknown-warning-option does not help: GCC does not know it either, and
+  # kasantest always emits other diagnostics, so GCC then prints a note about
+  # it.  Not every GCC toolchain selects ARCH_TOOLCHAIN_GCC (the RISC-V GNU
+  # toolchains select only ARCH_TOOLCHAIN_GNU), so leave the flags out only for
+  # the Clang toolchains.
 
-  if(CONFIG_ARCH_TOOLCHAIN_GCC)
+  if(NOT CONFIG_ARCH_TOOLCHAIN_CLANG AND NOT CONFIG_ARCH_TOOLCHAIN_ARMCLANG)
     list(APPEND CFLAGS -Wno-use-after-free -Wno-stringop-overflow)
   endif()
 
