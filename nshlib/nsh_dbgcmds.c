@@ -80,6 +80,12 @@ static int mem_parse(FAR struct nsh_vtbl_s *vtbl, int argc, FAR char **argv,
   FAR char *pcvalue = strchr(argv[1], '=');
   unsigned long lvalue = 0;
 
+  /* Set every field before any return, so that the callers never see an
+   * uninitialized one.
+   */
+
+  memset(mem, 0, sizeof(*mem));
+
   /* Check if we are writing a value */
 
   if (pcvalue)
@@ -95,11 +101,6 @@ static int mem_parse(FAR struct nsh_vtbl_s *vtbl, int argc, FAR char **argv,
 
       mem->dm_write = true;
       mem->dm_value = (uint32_t)lvalue;
-    }
-  else
-    {
-      mem->dm_write = false;
-      mem->dm_value = 0;
     }
 
   /* Get the address to be accessed */
