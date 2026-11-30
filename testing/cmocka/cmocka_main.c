@@ -34,6 +34,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <spawn.h>
 #include <syslog.h>
 #include <sys/wait.h>
 #include <builtin/builtin.h>
@@ -69,7 +70,8 @@ static void cm_usage(void)
         "                   the random number generator\n"
         "Example: cmocka --suite mm|sched "
         "--test Test* --skip TestNuttxMm0[123]\n\n";
-    printf("%s", mesg);
+
+  printf("%s", mesg);
 }
 
 static int cm_regexmatch(FAR const char *pattern, FAR const char *str)
@@ -105,6 +107,9 @@ int main(int argc, FAR char *argv[])
   FAR char *xml_path = NULL;
   FAR char *shuffle_seed = NULL;
   int num_bypass = 1;
+#ifdef CONFIG_LIBC_EXECFUNCS
+  pid_t pid;
+#endif
   int ret;
   int i;
   int list_tests = 0;
@@ -153,7 +158,7 @@ int main(int argc, FAR char *argv[])
       else if (argv[i][0] == '-')
         {
           printf("Unrecognized arguments: %s\nGet more"
-                 " infomation by --help\n", argv[i]);
+                 " information by --help\n", argv[i]);
           return 0;
         }
       else
@@ -201,11 +206,19 @@ int main(int argc, FAR char *argv[])
         }
 
       bypass[0] = (FAR char *)builtin->name;
+#ifdef CONFIG_LIBC_EXECFUNCS
+      ret = posix_spawn(&pid, builtin->name, NULL, NULL, bypass, NULL);
+      if (ret == 0)
+        {
+          waitpid(pid, &ret, WUNTRACED);
+        }
+#else
       ret = exec_builtin(builtin->name, bypass, NULL);
       if (ret >= 0)
         {
           waitpid(ret, &ret, WUNTRACED);
         }
+#endif
     }
 
   print_message("Cmocka Test Completed.");
