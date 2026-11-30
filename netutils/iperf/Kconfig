@@ -27,7 +27,7 @@
 config NETUTILS_IPERF
 	bool "iperf example"
 	default n
-	depends on NET && !DISABLE_SIGNALS
+	depends on NET && !DISABLE_ALL_SIGNALS
 	select NETUTILS_NETLIB
 	select LIBC_FLOATINGPOINT
 	---help---
