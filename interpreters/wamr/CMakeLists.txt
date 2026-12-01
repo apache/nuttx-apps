@@ -55,7 +55,20 @@ if(CONFIG_INTERPRETERS_WAMR)
     PROPERTY NUTTX_INCLUDE_DIRECTORIES
              ${CMAKE_CURRENT_SOURCE_DIR}/wamr/core/iwasm/include)
 
+  # NuttX has no mremap() even though sys/mman.h is there.  Skip WAMR's
+  # check_symbol_exists() so that it uses its generic os_mremap() from
+  # common/memory, as the Makefile build (wamr.mk) does.
+
+  set(MREMAP_EXISTS 0)
+
   include(${WAMR_DIR}/product-mini/platforms/nuttx/CMakeLists.txt)
+
+  # NuttX provides os_mmap() in nuttx_platform.c and has no MAP_32BIT, so
+  # posix_memmap.c must not be built.  WAMR's shared_platform.cmake means to
+  # drop it, but the list(REMOVE_ITEM) there dereferences the list name and
+  # removes nothing.  wamr.mk does not compile it either.
+
+  list(FILTER WAMR_SOURCES EXCLUDE REGEX "/common/posix/posix_memmap\\.c$")
   target_sources(wamr PRIVATE ${WAMR_SOURCES})
   target_compile_options(wamr PRIVATE ${WAMR_CFLAGS})
 
