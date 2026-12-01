@@ -111,7 +111,7 @@ static int getpid_callback(FAR struct nsh_vtbl_s *vtbl,
   if (strncmp(buffer, arg->name, len) == 0 &&
       (isspace(buffer[len]) || buffer[len] == '\0'))
     {
-        arg->pids[arg->next++] = atoi(entryp->d_name);
+      arg->pids[arg->next++] = atoi(entryp->d_name);
     }
 
   lib_put_pathbuffer(buffer);
@@ -212,6 +212,7 @@ int nsh_catfile(FAR struct nsh_vtbl_s *vtbl, FAR const char *cmd,
             {
               ssize_t n = nsh_write(vtbl, buffer + nbyteswritten,
                                     nbytesread - nbyteswritten);
+
               if (n < 0)
                 {
                   int errcode = errno;
@@ -326,6 +327,7 @@ int nsh_readfile(FAR struct nsh_vtbl_s *vtbl, FAR const char *cmd,
           /* Read error */
 
           int errcode = errno;
+
           DEBUGASSERT(errcode > 0);
 
           /* EINTR is not a read error.  It simply means that a signal was
@@ -481,6 +483,7 @@ int nsh_foreach_direntry(FAR struct nsh_vtbl_s *vtbl, FAR const char *cmd,
   for (; ; )
     {
       FAR struct dirent *entryp = readdir(dirp);
+
       if (entryp == NULL)
         {
           /* Finished with this directory */
@@ -524,6 +527,7 @@ void nsh_trimdir(FAR char *dirpath)
   /* Skip any trailing '/' characters (unless it is also the leading '/') */
 
   int len = strlen(dirpath) - 1;
+
   while (len > 0 && dirpath[len] == '/')
     {
       dirpath[len] = '\0';
