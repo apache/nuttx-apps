@@ -354,6 +354,8 @@ int main(int argc, FAR char *argv[])
   if (ret)
     {
       printf("thread created failed %d\n", ret);
+      pthread_attr_destroy(&attr);
+      return ret;
     }
 
   pthread_join(thread, NULL);
