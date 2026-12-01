@@ -294,6 +294,7 @@ int main(int argc, FAR char *argv[])
   if (fd < 0)
     {
       int errcode = errno;
+
       fprintf(stderr, "ERROR: Failed to open %s: %d\n", devpath, errcode);
       return EXIT_FAILURE;
     }
@@ -306,6 +307,7 @@ int main(int argc, FAR char *argv[])
       if (ret < 0)
         {
           int errcode = errno;
+
           fprintf(stderr, "ERROR: Failed to set pintype on %s: %d\n",
                   devpath, errcode);
           close(fd);
@@ -319,6 +321,7 @@ int main(int argc, FAR char *argv[])
   if (ret < 0)
     {
       int errcode = errno;
+
       fprintf(stderr, "ERROR: Failed to read pintype from %s: %d\n", devpath,
               errcode);
       close(fd);
@@ -331,6 +334,7 @@ int main(int argc, FAR char *argv[])
   if (ret < 0)
     {
       int errcode = errno;
+
       fprintf(stderr, "ERROR: Failed to read value from %s: %d\n",
               devpath, errcode);
       close(fd);
@@ -494,6 +498,7 @@ int main(int argc, FAR char *argv[])
               if (ret < 0)
                 {
                   int errcode = errno;
+
                   if (errcode == EAGAIN)
                     {
                       printf("  [Five second timeout with no signal]\n");
@@ -558,6 +563,7 @@ int main(int argc, FAR char *argv[])
           if (ret < 0)
             {
               int errcode = errno;
+
               fprintf(stderr,
                       "ERROR: Failed to re-read value from %s: %d\n",
                       devpath, errcode);
