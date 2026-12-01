@@ -28,7 +28,9 @@
 
 #include <assert.h>
 #include <errno.h>
+#include <pthread.h>
 #include <sched.h>
+#include <semaphore.h>
 #include <signal.h>
 #include <stdbool.h>
 #include <stdio.h>
@@ -87,6 +89,13 @@ static FAR volatile int *g_forkstackptr;
 /* The handler calls that the child of fork_signal_test() counts */
 
 static volatile sig_atomic_t g_forksignals;
+#endif
+
+#if !defined(CONFIG_DISABLE_PTHREAD) && defined(CONFIG_SCHED_WAITPID)
+/* A semaphore that a thread of the parent waits on during fork() */
+
+static sem_t g_forksem;
+static volatile int g_forkwoken;
 #endif
 
 /****************************************************************************
@@ -234,6 +243,111 @@ static int fork_signal_test(void)
 }
 #endif
 
+#if !defined(CONFIG_DISABLE_PTHREAD) && defined(CONFIG_SCHED_WAITPID)
+/****************************************************************************
+ * Name: fork_semwaiter
+ *
+ * Description:
+ *   A thread of the parent that waits on g_forksem.
+ *
+ ****************************************************************************/
+
+static FAR void *fork_semwaiter(FAR void *arg)
+{
+  sem_wait(&g_forksem);
+  g_forkwoken = 1;
+  return NULL;
+}
+
+/****************************************************************************
+ * Name: fork_waiter_test
+ *
+ * Description:
+ *   fork() while a thread of the parent waits on a semaphore.  The copy of
+ *   the semaphore in the child must not wake that thread: the child posts
+ *   its copy and then takes it, and the thread of the parent wakes only on
+ *   the post of the parent.  Returns 0 on success.
+ *
+ ****************************************************************************/
+
+static int fork_waiter_test(void)
+{
+  pthread_t waiter;
+  pid_t pid;
+  int status;
+  int ret = 0;
+  int i;
+
+  g_forkwoken = 0;
+  sem_init(&g_forksem, 0, 0);
+  if (pthread_create(&waiter, NULL, fork_semwaiter, NULL) != 0)
+    {
+      printf("fork_test: ERROR Failed to create the waiter\n");
+      sem_destroy(&g_forksem);
+      return -1;
+    }
+
+  /* Let the waiter block in sem_wait() */
+
+  usleep(300 * 1000);
+
+  pid = fork();
+  if (pid == 0)
+    {
+      if (sem_post(&g_forksem) != 0 || sem_wait(&g_forksem) != 0)
+        {
+          printf("fork_test: ERROR Child could not use the copy of "
+                 "a semaphore: %d\n", errno);
+          _exit(1);
+        }
+
+      _exit(0);
+    }
+  else if (pid < 0)
+    {
+      printf("fork_test: ERROR fork() failed: %d\n", errno);
+      sem_post(&g_forksem);
+      pthread_join(waiter, NULL);
+      sem_destroy(&g_forksem);
+      return -1;
+    }
+
+  /* The child ends at once.  It waits for ever if its post woke the
+   * thread of the parent.
+   */
+
+  for (i = 0; i < 30 && waitpid(pid, &status, WNOHANG) == 0; i++)
+    {
+      usleep(100 * 1000);
+    }
+
+  if (i >= 30)
+    {
+      printf("fork_test: ERROR Child waits on the copy of a semaphore\n");
+      kill(pid, SIGKILL);
+      waitpid(pid, &status, 0);
+      ret = -1;
+    }
+
+  if (g_forkwoken)
+    {
+      /* The post of the child woke the thread of the parent.  Do not post:
+       * the semaphore of the parent still has the thread in its list.
+       */
+
+      printf("fork_test: ERROR The post of the child woke a thread of "
+             "the parent\n");
+      pthread_join(waiter, NULL);
+      return -1;
+    }
+
+  sem_post(&g_forksem);
+  pthread_join(waiter, NULL);
+  sem_destroy(&g_forksem);
+  return ret;
+}
+#endif
+
 /****************************************************************************
  * Public Functions
  ****************************************************************************/
@@ -260,6 +374,16 @@ int fork_test(void)
   volatile int stackvar = FORK_STACKPARENT;
 
   printf("fork_test: Started\n");
+
+#if !defined(CONFIG_DISABLE_PTHREAD) && defined(CONFIG_SCHED_WAITPID)
+  /* A thread of the parent waits on a semaphore during fork() */
+
+  if (fork_waiter_test() < 0)
+    {
+      ASSERT(false);
+      return -1;
+    }
+#endif
 
   /* Publish its address before forking.  See g_forkstackptr. */
 
