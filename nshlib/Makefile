@@ -24,9 +24,15 @@ include $(APPDIR)/Make.defs
 
 # NSH Library
 
-CSRCS  = nsh_init.c nsh_parse.c nsh_console.c nsh_script.c nsh_system.c
+CSRCS  = nsh_init.c nsh_console.c nsh_script.c nsh_system.c
 CSRCS += nsh_command.c nsh_execute.c nsh_fscmds.c nsh_proccmds.c nsh_mmcmds.c
 CSRCS += nsh_timcmds.c nsh_envcmds.c nsh_syscmds.c nsh_dbgcmds.c nsh_prompt.c
+
+ifeq ($(CONFIG_NSH_MINIPARSER),y)
+CSRCS += nsh_miniparse.c
+else
+CSRCS += nsh_parse.c
+endif
 
 ifeq ($(CONFIG_SCHED_USER_IDENTITY),y)
 CSRCS += nsh_identity.c

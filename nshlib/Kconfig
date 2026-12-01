@@ -38,6 +38,17 @@ config NSH_LIBRARY
 
 if NSH_LIBRARY
 
+config NSH_MINIPARSER
+	bool "Minimal command parser"
+	default n
+	depends on NSH_DISABLESCRIPT
+	---help---
+		Build nsh_miniparse.c instead of nsh_parse.c, for small targets
+		that only need to run single commands.  One input line is one
+		command: it is split at white space and run.  Quoting, ';', '&',
+		pipes, redirection, comments, variable and alias expansion are not
+		supported.  The session, console and command code is the same.
+
 menuconfig NSH_MOTD
 	bool "Message of the Day (MOTD)"
 	default n
