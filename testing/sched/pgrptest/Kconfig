@@ -31,8 +31,9 @@ config TESTING_PGRPTEST
 	---help---
 		Test setpgid(), getpgid(), setsid(), getsid(), kill() and
 		killpg() to a process group, POSIX_SPAWN_SETPGROUP and
-		POSIX_SPAWN_SETSID.  The children are started with posix_spawn(),
-		so most cases run without fork().
+		POSIX_SPAWN_SETSID, and that SIGTSTP does not stop a process of
+		an orphaned process group.  The children are started with
+		posix_spawn(), so most cases run without fork().
 
 if TESTING_PGRPTEST
 

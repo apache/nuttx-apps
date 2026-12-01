@@ -22,9 +22,10 @@
 
 /* A test of process groups and sessions: setpgid(), getpgid(), setsid(),
  * getsid(), kill() and killpg() to a process group, POSIX_SPAWN_SETPGROUP
- * and POSIX_SPAWN_SETSID, and the INTR character of a terminal.  The
- * children are this program again, started with posix_spawn(), so most
- * cases run without fork().  The fork() cases print SKIP without it.
+ * and POSIX_SPAWN_SETSID, the INTR character of a terminal, and SIGTSTP in
+ * an orphaned process group.  The children are this program again,
+ * started with posix_spawn(), so most cases run without fork().  The
+ * fork() cases print SKIP without it.
  */
 
 /****************************************************************************
@@ -638,6 +639,87 @@ static void test_terminal(FAR struct pgrptest_s *t)
 #endif
 }
 
+/* Wait at most 1 s for a stop of a child by signo */
+
+#if defined(CONFIG_SIG_SIGSTOP_ACTION) && defined(CONFIG_SCHED_CHILD_STATUS)
+static bool child_stopped(FAR struct child_s *child, int signo)
+{
+  int status;
+  int i;
+
+  for (i = 0; i < 10; i++)
+    {
+      if (waitpid(child->pid, &status, WUNTRACED | WNOHANG) == child->pid)
+        {
+          return WIFSTOPPED(status) && WSTOPSIG(status) == signo;
+        }
+
+      usleep(100 * 1000);
+    }
+
+  return false;
+}
+#endif
+
+/* SIGTSTP does not stop a process whose process group is orphaned: no
+ * process of its session can continue it.  SIGSTOP still stops it.
+ */
+
+static void test_orphan(FAR struct pgrptest_s *t)
+{
+#if defined(CONFIG_SIG_SIGSTOP_ACTION) && defined(CONFIG_SCHED_CHILD_STATUS)
+  struct child_s c;
+  bool stopped;
+  int ret;
+
+  /* A new session: the parent of the child is in another session */
+
+  ret = child_start(t, &c, "wait", "", POSIX_SPAWN_SETSID, 0);
+  if (ret != 0)
+    {
+      result(t, "orphan", false, "posix_spawn() %d%c", ret, ' ');
+      return;
+    }
+
+  kill(c.pid, SIGTSTP);
+  stopped = child_stopped(&c, SIGTSTP);
+  result(t, "orphan", !stopped, "SIGTSTP, child stopped %d%c", stopped,
+         ' ');
+  if (stopped)
+    {
+      kill(c.pid, SIGCONT);
+    }
+
+  kill(c.pid, SIGSTOP);
+  stopped = child_stopped(&c, SIGSTOP);
+  result(t, "orphan-stop", stopped, "SIGSTOP, child stopped %d%c",
+         stopped, ' ');
+  kill(c.pid, SIGKILL);
+  child_reap(&c);
+
+  /* A new process group of this session is not orphaned: the parent is
+   * in another process group of the same session.
+   */
+
+  ret = child_start(t, &c, "wait", "", POSIX_SPAWN_SETPGROUP, 0);
+  if (ret != 0)
+    {
+      result(t, "orphan-no", false, "posix_spawn() %d%c", ret, ' ');
+      return;
+    }
+
+  kill(c.pid, SIGTSTP);
+  stopped = child_stopped(&c, SIGTSTP);
+  result(t, "orphan-no", stopped, "SIGTSTP, child stopped %d%c", stopped,
+         ' ');
+  kill(c.pid, SIGKILL);
+  child_reap(&c);
+#else
+  skip(t, "orphan", "no CONFIG_SIG_SIGSTOP_ACTION or "
+       "CONFIG_SCHED_CHILD_STATUS");
+#endif
+}
+
 /* The parent moves its children before they exec(): this needs fork() */
 
 static void test_fork(FAR struct pgrptest_s *t)
@@ -730,6 +812,7 @@ int main(int argc, FAR char *argv[])
   test_kill_self(&t);
   test_spawn_setsid(&t);
   test_terminal(&t);
+  test_orphan(&t);
   test_fork(&t);
 
   printf(NAME ": done, %d failed, %d skipped\n", t.fails, t.skips);
