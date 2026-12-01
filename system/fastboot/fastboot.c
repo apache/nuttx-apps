@@ -63,6 +63,22 @@
  * Pre-processor Definitions
  ****************************************************************************/
 
+/* Host libsparse (sparse_file_resparse) splits a chunk only when the
+ * remaining budget r is larger than len / 8 and rounds the split length
+ * down to the 4096-byte block size.  When len / 8 < r < 4096 the rounded
+ * split is zero, producing a zero-length data chunk that makes
+ * sparse_file_len() fail ("Sparse file is too large or invalid" on the
+ * host, reported as 4194303 KB on the device).  max-download-size is
+ * half of this buffer because the two halves alternate to overlap flash
+ * writes with downloads, and with len = max-download-size - 56 the
+ * window is empty iff len / 8 >= 4095, i.e. max-download-size >= 32816,
+ * i.e. SYSTEM_FASTBOOTD_DOWNLOAD_MAX >= 65632.
+ */
+
+#if CONFIG_SYSTEM_FASTBOOTD_DOWNLOAD_MAX / 2 < 32816
+#  error "SYSTEM_FASTBOOTD_DOWNLOAD_MAX must be >= 65632 (libsparse zero-length split window)"
+#endif
+
 #define FASTBOOT_USBDEV             "/dev/fastboot"
 #define FASTBOOT_BLKDEV             "/dev/%s"
 
