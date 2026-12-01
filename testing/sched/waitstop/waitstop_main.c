@@ -492,7 +492,10 @@ static void test_untraced_no(FAR struct waitstop_s *t)
     }
 }
 
-/* SIGTSTP from the parent, then SIGKILL ends the stopped child */
+/* SIGTSTP from the parent, then SIGKILL ends the stopped child.  The
+ * child leads a new process group: the process group of the shell can be
+ * orphaned, and SIGTSTP does not stop a process of such a group.
+ */
 
 static void test_tstp(FAR struct waitstop_s *t)
 {
@@ -500,7 +503,7 @@ static void test_tstp(FAR struct waitstop_s *t)
   pid_t ret;
   int st = 0;
 
-  pid = child_start(t, "pause", "", "", false);
+  pid = child_start(t, "pause", "", "", true);
   if (pid == 0)
     {
       result(t, "tstp", false, "posix_spawn() errno %d%c", errno, ' ');
