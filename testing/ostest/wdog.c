@@ -44,6 +44,7 @@
 #define WDOGTEST_RAND_ITER           1024
 #define WDOGTEST_THREAD_NR           (CONFIG_SMP_NCPUS * 4)
 #define WDOGTEST_TOLERENT_TICK       10
+#define WDOGTEST_CRITSECT_ITER       1000
 
 #define wdtest_assert(x)             _ASSERT(x, __FILE__, __LINE__, #x)
 
@@ -66,6 +67,7 @@ typedef struct wdtest_param_s
   clock_t            interval;
   uint64_t           callback_cnt;
   clock_t            triggered_tick;
+  volatile uint8_t   state;
 } wdtest_param_t;
 
 /****************************************************************************
@@ -260,6 +262,63 @@ static void wdtest_recursive(FAR struct wdog_s *wdog,
                 (long long)(param->triggered_tick - wdset_tick));
 }
 
+#ifdef CONFIG_SMP
+/* The callback of the first start expects state 0, the one of the second
+ * start state 1.  Each flips the state inside the critical section.
+ */
+
+static void wdtest_callback_crita(wdparm_t arg)
+{
+  FAR wdtest_param_t *param = (FAR wdtest_param_t *)arg;
+  irqstate_t flags = enter_critical_section();
+
+  wdtest_assert(param->state == 0);
+  param->state = 1;
+  leave_critical_section(flags);
+}
+
+static void wdtest_callback_critb(wdparm_t arg)
+{
+  FAR wdtest_param_t *param = (FAR wdtest_param_t *)arg;
+  irqstate_t flags = enter_critical_section();
+
+  wdtest_assert(param->state == 1);
+  param->state = 0;
+  leave_critical_section(flags);
+}
+
+/* Restart a wdog that may be expiring on another CPU.  Once wd_cancel() and
+ * wd_start() have run in a critical section, the callback of the previous
+ * start must not run any more, otherwise it sees the state of the next one.
+ */
+
+static void wdtest_critical_section(FAR struct wdog_s *wdog,
+                                    FAR wdtest_param_t *param)
+{
+  irqstate_t flags;
+  int cnt;
+
+  for (cnt = 0; cnt < WDOGTEST_CRITSECT_ITER; cnt++)
+    {
+      flags = enter_critical_section();
+      param->state = 0;
+      wd_cancel(wdog);
+      wd_start(wdog, 0, wdtest_callback_crita, (wdparm_t)param);
+      leave_critical_section(flags);
+
+      flags = enter_critical_section();
+      param->state = 1;
+      wd_cancel(wdog);
+      wd_start(wdog, 0, wdtest_callback_critb, (wdparm_t)param);
+      leave_critical_section(flags);
+
+      wdtest_delay(NSEC_PER_TICK);
+    }
+
+  wd_cancel(wdog);
+}
+#endif
+
 static void wdog_test_run(FAR wdtest_param_t *param)
 {
   uint64_t             cnt;
@@ -301,6 +360,12 @@ static void wdog_test_run(FAR wdtest_param_t *param)
 
   wdtest_once(&test_wdog, param, 100000);
   wdtest_once(&test_wdog, param, 1000000);
+
+#ifdef CONFIG_SMP
+  /* Restart while the previous start may be expiring on another CPU */
+
+  wdtest_critical_section(&test_wdog, param);
+#endif
 
   /* Delay > 0, maximum */
 
