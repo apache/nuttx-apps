@@ -36,6 +36,9 @@
 #include <setjmp.h>
 #include <cmocka.h>
 #include <sys/epoll.h>
+#include <sys/select.h>
+#include <errno.h>
+#include <poll.h>
 #include "fstest.h"
 
 /****************************************************************************
@@ -76,4 +79,74 @@ void test_nuttx_fs_poll01(FAR void **state)
 
   close(poll01_fd1);
   close(poll01_fd2);
+}
+
+/****************************************************************************
+ * Name: test_nuttx_fs_poll02
+ *
+ * Description:
+ *   poll() gives POLLNVAL for a descriptor that is not open, and it still
+ *   reports the descriptor after it.
+ *
+ ****************************************************************************/
+
+void test_nuttx_fs_poll02(FAR void **state)
+{
+  struct pollfd fds[2];
+  int closedfd;
+  int fd;
+  int ret;
+
+  /* Open the file first, so that the closed descriptor is another number */
+
+  fd = open(I_FILE2, O_RDWR | O_CREAT | O_CLOEXEC, 0666);
+  assert_true(fd >= 0);
+
+  closedfd = open(I_FILE1, O_RDWR | O_CREAT | O_CLOEXEC, 0666);
+  assert_true(closedfd >= 0);
+  close(closedfd);
+
+  fds[0].fd      = closedfd;
+  fds[0].events  = POLLIN;
+  fds[0].revents = -1;
+  fds[1].fd      = fd;
+  fds[1].events  = POLLIN;
+  fds[1].revents = -1;
+
+  ret = poll(fds, 2, 0);
+  close(fd);
+
+  assert_int_equal(ret, 2);
+  assert_int_equal(fds[0].revents, POLLNVAL);
+  assert_int_equal(fds[1].revents, POLLIN);
+}
+
+/****************************************************************************
+ * Name: test_nuttx_fs_poll03
+ *
+ * Description:
+ *   select() fails with EBADF for a descriptor that is not open.
+ *
+ ****************************************************************************/
+
+void test_nuttx_fs_poll03(FAR void **state)
+{
+  struct timeval timeout;
+  fd_set rfds;
+  int closedfd;
+  int ret;
+
+  closedfd = open(I_FILE1, O_RDWR | O_CREAT | O_CLOEXEC, 0666);
+  assert_true(closedfd >= 0);
+  close(closedfd);
+
+  FD_ZERO(&rfds);
+  FD_SET(closedfd, &rfds);
+  timeout.tv_sec  = 0;
+  timeout.tv_usec = 0;
+
+  errno = 0;
+  ret = select(closedfd + 1, &rfds, NULL, NULL, &timeout);
+  assert_int_equal(ret, -1);
+  assert_int_equal(errno, EBADF);
 }

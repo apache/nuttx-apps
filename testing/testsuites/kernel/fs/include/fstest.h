@@ -268,5 +268,7 @@ void test_nuttx_fs_ppoll01(FAR void **state);
  * ************************************************/
 
 void test_nuttx_fs_poll01(FAR void **state);
+void test_nuttx_fs_poll02(FAR void **state);
+void test_nuttx_fs_poll03(FAR void **state);
 
 #endif

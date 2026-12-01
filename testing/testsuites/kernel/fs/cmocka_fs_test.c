@@ -235,6 +235,12 @@ int main(int argc, char *argv[])
       cmocka_unit_test_setup_teardown(test_nuttx_fs_poll01,
                                       test_nuttx_fs_test_group_setup,
                                       test_nuttx_fs_test_group_teardown),
+      cmocka_unit_test_setup_teardown(test_nuttx_fs_poll02,
+                                      test_nuttx_fs_test_group_setup,
+                                      test_nuttx_fs_test_group_teardown),
+      cmocka_unit_test_setup_teardown(test_nuttx_fs_poll03,
+                                      test_nuttx_fs_test_group_setup,
+                                      test_nuttx_fs_test_group_teardown),
   };
 
   /* Run Test cases */
