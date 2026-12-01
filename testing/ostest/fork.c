@@ -28,6 +28,8 @@
 
 #include <assert.h>
 #include <errno.h>
+#include <sched.h>
+#include <signal.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -52,6 +54,18 @@
 #define FORK_STACKPARENT 0x1234
 #define FORK_STACKCHILD  0x5678
 
+/* fork_signal_test() sends signals to a child that runs user code.  It
+ * needs the exit status of the child.
+ */
+
+#if defined(CONFIG_ENABLE_ALL_SIGNALS) && defined(CONFIG_SCHED_WAITPID) && \
+    defined(CONFIG_SCHED_CHILD_STATUS)
+#  define FORK_SIGNAL_TEST
+#endif
+
+#define FORK_NSIGNALS    3
+#define FORK_SIGEXIT     42
+
 /****************************************************************************
  * Private Data
  ****************************************************************************/
@@ -68,6 +82,12 @@ static FAR unsigned char *g_forkheap;
  */
 
 static FAR volatile int *g_forkstackptr;
+
+#ifdef FORK_SIGNAL_TEST
+/* The handler calls that the child of fork_signal_test() counts */
+
+static volatile sig_atomic_t g_forksignals;
+#endif
 
 /****************************************************************************
  * Private Functions
@@ -127,6 +147,92 @@ static int fork_child(void)
 
   return 0;
 }
+
+#ifdef FORK_SIGNAL_TEST
+/****************************************************************************
+ * Name: fork_sighandler
+ ****************************************************************************/
+
+static void fork_sighandler(int signo)
+{
+  g_forksignals++;
+}
+
+/****************************************************************************
+ * Name: fork_signal_test
+ *
+ * Description:
+ *   Send signals with a handler to a fork() child that runs user code, not
+ *   a system call.  The handler must run each time and the child must go
+ *   on to its exit.  SIGCHLD gets its default action for the time of the
+ *   test, so that the parent gets the exit status (see fork_test()).
+ *
+ ****************************************************************************/
+
+static int fork_signal_test(void)
+{
+  struct sched_param param;
+  struct sigaction act;
+  struct sigaction oldusr1;
+  struct sigaction oldchld;
+  pid_t pid;
+  int status = 0;
+  int ret = 0;
+  int i;
+
+  memset(&act, 0, sizeof(act));
+  act.sa_handler = SIG_DFL;
+  sigaction(SIGCHLD, &act, &oldchld);
+
+  act.sa_handler = fork_sighandler;
+  sigaction(SIGUSR1, &act, &oldusr1);
+
+  g_forksignals = 0;
+  pid = fork();
+  if (pid == 0)
+    {
+      /* Run below the parent, so that it runs while this loop runs, also
+       * with one CPU and no round robin.
+       */
+
+      sched_getparam(0, &param);
+      param.sched_priority--;
+      sched_setparam(0, &param);
+
+      while (g_forksignals < FORK_NSIGNALS)
+        {
+        }
+
+      _exit(FORK_SIGEXIT);
+    }
+  else if (pid < 0)
+    {
+      printf("fork_test: ERROR fork() failed: %d\n", errno);
+      ret = -1;
+    }
+  else
+    {
+      for (i = 0; i < FORK_NSIGNALS; i++)
+        {
+          usleep(100 * 1000);
+          kill(pid, SIGUSR1);
+        }
+
+      if (waitpid(pid, &status, 0) != pid || !WIFEXITED(status) ||
+          WEXITSTATUS(status) != FORK_SIGEXIT)
+        {
+          printf("fork_test: ERROR The child did not run its signal "
+                 "handler %d times: status 0x%04x\n", FORK_NSIGNALS,
+                 status);
+          ret = -1;
+        }
+    }
+
+  sigaction(SIGUSR1, &oldusr1, NULL);
+  sigaction(SIGCHLD, &oldchld, NULL);
+  return ret;
+}
+#endif
 
 /****************************************************************************
  * Public Functions
@@ -264,6 +370,13 @@ int fork_test(void)
 
   free(g_forkheap);
   g_forkheap = NULL;
+
+#ifdef FORK_SIGNAL_TEST
+  if (fork_signal_test() < 0)
+    {
+      ret = -1;
+    }
+#endif
 
   if (ret < 0)
     {
