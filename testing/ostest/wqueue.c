@@ -37,6 +37,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
@@ -60,6 +61,8 @@
 #define MULTI_QUEUE_LOOPS       4
 #define MULTI_WORK_PER_QUEUE    8
 #define CUSTOM_PRIORITY         100
+#define RECURSIVE_DEPTH         3
+#define RECURSIVE_CHILDREN      3
 
 #if defined(CONFIG_BUILD_FLAT) && defined(CONFIG_HRTIMER)
 #  define CSECTION_LOOPS        2000
@@ -733,6 +736,80 @@ static void parallel_cancel_test(FAR void *wq)
   ASSERT(sem_destroy(&test.worker[0].release) == OK);
   ASSERT(sem_destroy(&test.worker[0].started) == OK);
   ASSERT(sem_destroy(&test.finished) == OK);
+}
+
+/* Each work queues RECURSIVE_CHILDREN new works until RECURSIVE_DEPTH */
+
+struct recursive_s
+{
+  struct work_s work;
+  FAR struct kwork_wqueue_s *wqueue;
+  FAR sem_t *done;
+  int depth;
+};
+
+static void recursive_worker(FAR void *arg)
+{
+  FAR struct recursive_s *node = arg;
+  FAR struct recursive_s *child;
+  FAR sem_t *done = node->done;
+  int i;
+
+  if (node->depth < RECURSIVE_DEPTH)
+    {
+      for (i = 0; i < RECURSIVE_CHILDREN; i++)
+        {
+          child = calloc(1, sizeof(*child));
+          ASSERT(child != NULL);
+          child->wqueue = node->wqueue;
+          child->done   = done;
+          child->depth  = node->depth + 1;
+          ASSERT(work_queue_wq(child->wqueue, &child->work,
+                               recursive_worker, child, 0) == OK);
+        }
+    }
+
+  free(node);
+  sem_post(done);
+}
+
+static void recursive_test(void)
+{
+  FAR struct kwork_wqueue_s *wqueue;
+  FAR struct recursive_s *root;
+  sem_t done;
+  int expect = 0;
+  int level = 1;
+  int i;
+
+  /* 1 + n + n^2 + ... + n^depth works in total */
+
+  for (i = 0; i <= RECURSIVE_DEPTH; i++)
+    {
+      expect += level;
+      level  *= RECURSIVE_CHILDREN;
+    }
+
+  printf("wqueue_test: recursive work, expect %d works\n", expect);
+  ASSERT(sem_init(&done, 0, 0) == OK);
+  wqueue = work_queue_create("test", CUSTOM_PRIORITY, NULL, STACKSIZE, 2);
+  ASSERT(wqueue != NULL);
+
+  root = calloc(1, sizeof(*root));
+  ASSERT(root != NULL);
+  root->wqueue = wqueue;
+  root->done   = &done;
+  ASSERT(work_queue_wq(wqueue, &root->work, recursive_worker, root, 0)
+         == OK);
+
+  for (i = 0; i < expect; i++)
+    {
+      ASSERT(wait_sem(&done) == OK);
+    }
+
+  ASSERT(work_queue_free(wqueue) == OK);
+  ASSERT(sem_destroy(&done) == OK);
+  printf("wqueue_test: recursive work done\n");
 }
 
 static void self_free_test(void)
@@ -1499,6 +1576,7 @@ static FAR void *wqueue_test_entry(FAR void *arg)
     }
 
   multiple_queue_test();
+  recursive_test();
   self_free_test();
   teardown_test();
 #if defined(CONFIG_BUILD_FLAT) && defined(CONFIG_HRTIMER)
