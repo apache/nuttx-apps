@@ -61,6 +61,7 @@
 #include <nuttx/clock.h>
 #include <nuttx/ethtool.h>
 #include <nuttx/net/netconfig.h>
+#include <nuttx/timers/ptp_clock.h>
 #include <netutils/ptpd.h>
 
 #include "netutils/netlib.h"
@@ -233,6 +234,10 @@ struct ptp_state_s
   struct ptp_sync_s twostep_packet;
   struct timespec twostep_rxtime;
   FAR const struct ptpd_config_s *config;
+
+  /* Statistics passed to the PTP clock driver (PTP_CLOCK_SETSTATS) */
+
+  struct ptp_statistics_s stats;
 };
 
 /****************************************************************************
@@ -257,6 +262,46 @@ static pthread_mutex_t g_statusreq_lock = PTHREAD_MUTEX_INITIALIZER;
 /****************************************************************************
  * Private Functions
  ****************************************************************************/
+
+/****************************************************************************
+ * Name: ptp_record_stats
+ *
+ * Description:
+ *   Push a sample to the front of a PTP_STATS_NUM history array, dropping
+ *   the oldest one.
+ *
+ ****************************************************************************/
+
+static void ptp_record_stats(FAR void *buffer, FAR const void *data,
+                             size_t esize)
+{
+  memmove((FAR char *)buffer + esize, buffer, (PTP_STATS_NUM - 1) * esize);
+  memcpy(buffer, data, esize);
+}
+
+/****************************************************************************
+ * Name: ptp_set_stats
+ *
+ * Description:
+ *   Hand the statistics to the PTP clock driver, where PTP_CLOCK_GETSTATS
+ *   can read them.  Only a PTP clock device takes them; ptpd driving the
+ *   system clock has nothing to pass them to.
+ *
+ ****************************************************************************/
+
+static void ptp_set_stats(FAR struct ptp_state_s *state)
+{
+  if (state->clockid < 0 || (state->clockid & CLOCK_MASK) != CLOCK_FD)
+    {
+      return;
+    }
+
+  if (ioctl(state->clockid >> CLOCK_SHIFT, PTP_CLOCK_SETSTATS,
+            (unsigned long)&state->stats) < 0)
+    {
+      ptpinfo("PTP_CLOCK_SETSTATS failed: %d\n", errno);
+    }
+}
 
 /* Convert from timespec to PTP format */
 
@@ -1638,6 +1683,7 @@ static int ptp_update_local_clock(FAR struct ptp_state_s *state,
       int interval_ms = 0;
       int max_avg_period_ms;
       int64_t adjustment_ns;
+      int32_t drift32;
       const int64_t max_adjust_ns =
         (int64_t)CONFIG_CLOCK_ADJTIME_SLEWLIMIT_PPM *
         CONFIG_CLOCK_ADJTIME_PERIOD_NS / NSEC_PER_MSEC;
@@ -1750,6 +1796,12 @@ static int ptp_update_local_clock(FAR struct ptp_state_s *state,
               (long long)state->last_adjtime_ns,
               (long long)state->drift_ppb);
 
+      ptp_record_stats(state->stats.delta_ns, &delta_ns, sizeof(delta_ns));
+      ptp_record_stats(state->stats.adjustment_ns, &adjustment_ns,
+                       sizeof(adjustment_ns));
+      drift32 = (int32_t)state->drift_ppb;
+      ptp_record_stats(state->stats.drift_ppb, &drift32, sizeof(drift32));
+
       ret = ptp_adjtime(state, adjustment_ns,
                          absdelta_ns >
                          CONFIG_NETUTILS_PTPD_ADJTIME_THRESHOLD_NS ?
@@ -1807,6 +1859,7 @@ static int ptp_process_sync(FAR struct ptp_state_s *state,
     {
       /* This packet wasn't from the currently selected source */
 
+      state->stats.sync_error++;
       return OK;
     }
 
@@ -1849,6 +1902,7 @@ static int ptp_process_followup(FAR struct ptp_state_s *state,
   if (ptp_get_sequence(&msg->header)
       != ptp_get_sequence(&state->twostep_packet.header))
     {
+      state->stats.follow_up_error++;
       ptpwarn("PTP follow-up packet sequence %ld does not match initial "
               "sync packet sequence %ld, ignoring\n",
               (long)ptp_get_sequence(&msg->header),
@@ -1861,10 +1915,14 @@ static int ptp_process_followup(FAR struct ptp_state_s *state,
    */
 
   ptp_format_to_timespec(msg->origintimestamp, &remote_time);
+  ptp_record_stats(state->stats.origin_time, &remote_time,
+                   sizeof(remote_time));
 
   /* add correction time */
 
   ptp_add_correction_time(msg->header.correction, &remote_time);
+  ptp_record_stats(state->stats.correction_time, &remote_time,
+                   sizeof(remote_time));
 
   /* Store (t2 - t1) for canonical IEEE 1588-2008 §11.3 path delay */
 
@@ -2285,26 +2343,31 @@ static int ptp_process_rx_packet(FAR struct ptp_state_s *state,
   switch (state->rxbuf.header.messagetype & PTP_MSGTYPE_MASK)
     {
       case PTP_MSGTYPE_ANNOUNCE:
+        state->stats.announce++;
         ptpinfo("Got announce packet, seq %d\n",
                 ptp_get_sequence(&state->rxbuf.header));
         return ptp_process_announce(state, &state->rxbuf.announce);
 
       case PTP_MSGTYPE_SYNC:
+        state->stats.sync++;
         ptpinfo("Got sync packet, seq %d\n",
                 ptp_get_sequence(&state->rxbuf.header));
         return ptp_process_sync(state, &state->rxbuf.sync);
 
       case PTP_MSGTYPE_FOLLOW_UP:
+        state->stats.follow_up++;
         ptpinfo("Got follow-up packet, seq %d\n",
                 ptp_get_sequence(&state->rxbuf.header));
         return ptp_process_followup(state, &state->rxbuf.follow_up);
 
       case PTP_MSGTYPE_DELAY_RESP:
+        state->stats.delay_resp++;
         ptpinfo("Got delay-resp, seq %d\n",
                 ptp_get_sequence(&state->rxbuf.header));
         return ptp_process_delay_resp(state, &state->rxbuf.delay_resp);
 
       case PTP_MSGTYPE_DELAY_REQ:
+        state->stats.delay_req++;
         ptpinfo("Got delay req, seq %d\n",
                 ptp_get_sequence(&state->rxbuf.header));
         return ptp_process_delay_req(state, &state->rxbuf.delay_req);
@@ -2326,6 +2389,7 @@ static int ptp_process_rx_packet(FAR struct ptp_state_s *state,
                  state, &state->rxbuf.pdelay_resp_fup);
 
       default:
+        state->stats.unknown++;
         ptpwarn("Ignoring unknown PTP packet type: 0x%02x "
                 "(masked: 0x%02x)\n",
                 state->rxbuf.header.messagetype,
@@ -2642,6 +2706,7 @@ int ptpd_start(FAR const struct ptpd_config_s *config)
       ptp_periodic_send(state);
 
       state->selected_source_valid = is_selected_source_valid(state);
+      ptp_set_stats(state);
 #ifdef CONFIG_BUILD_FLAT
       ptp_process_statusreq(state);
 #else
