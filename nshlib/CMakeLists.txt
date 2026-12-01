@@ -28,7 +28,6 @@ if(CONFIG_NSH_LIBRARY)
     APPEND
     CSRCS
     nsh_init.c
-    nsh_parse.c
     nsh_console.c
     nsh_script.c
     nsh_system.c
@@ -48,6 +47,12 @@ if(CONFIG_NSH_LIBRARY)
   endif()
 
   list(APPEND CSRCS nsh_session.c)
+
+  if(CONFIG_NSH_MINIPARSER)
+    list(APPEND CSRCS nsh_miniparse.c)
+  else()
+    list(APPEND CSRCS nsh_parse.c)
+  endif()
 
   if(CONFIG_NSH_CONSOLE_LOGIN)
     list(APPEND CSRCS nsh_login.c)
