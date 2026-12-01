@@ -48,4 +48,13 @@ config BENCHMARK_RAMSPEED_STACKSIZE
 	int "RAM speed test stack size"
 	default DEFAULT_TASK_STACKSIZE
 
+config BENCHMARK_RAMSPEED_PERFTIME
+	bool "Measure with perf_gettime()"
+	default n
+	---help---
+		Take the timestamps with perf_gettime() instead of
+		clock_gettime(CLOCK_MONOTONIC).  The performance counter usually
+		has a much finer resolution than the system clock, which helps
+		with the small sizes.
+
 endif

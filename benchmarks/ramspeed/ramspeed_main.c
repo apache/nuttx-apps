@@ -25,6 +25,7 @@
  ****************************************************************************/
 
 #include <nuttx/config.h>
+#include <nuttx/clock.h>
 #include <nuttx/irq.h>
 #include <stdio.h>
 #include <stdint.h>
@@ -361,7 +362,11 @@ static uint32_t get_timestamp(void)
   struct timespec ts;
   uint32_t us;
 
+#ifdef CONFIG_BENCHMARK_RAMSPEED_PERFTIME
+  perf_convert(perf_gettime(), &ts);
+#else
   clock_gettime(CLOCK_MONOTONIC, &ts);
+#endif
   us = ts.tv_sec * 1000000 + ts.tv_nsec / 1000;
   return us;
 }
