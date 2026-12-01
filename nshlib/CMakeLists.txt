@@ -33,6 +33,7 @@ if(CONFIG_NSH_LIBRARY)
     nsh_script.c
     nsh_system.c
     nsh_command.c
+    nsh_execute.c
     nsh_fscmds.c
     nsh_proccmds.c
     nsh_mmcmds.c
