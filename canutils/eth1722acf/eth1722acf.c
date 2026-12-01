@@ -138,15 +138,15 @@ static void print_usage(char *prg)
   fprintf(stderr, "          -t  <stream type> (set type of stream)\n");
   fprintf(stderr, "          -M  <mac> (destination MAC address,"
                   " e.g. 01:02:03:04:05:06)\n");
-  fprintf(stderr, "          -I  <stream_id> (IEEE 1722 stream identifier,"
-                  " decimal u16)\n");
+  fprintf(stderr, "          -I  <stream_id> (64-bit IEEE 1722 stream"
+                  " identifier, decimal or 0x hex, default 0)\n");
   fprintf(stderr, "\n");
   fprintf(stderr, "<stream type> is one of the:\n");
   fprintf(stderr, "  '0x05'-TSCF / '0x82'-NTSCF \n");
   fprintf(stderr, "\n");
   fprintf(stderr, "Examples:\n");
   fprintf(stderr, "   %s -A -d eth0 -i 1 -c 1000 -t 0x82"
-                  " -M 01:00:5e:00:00:01 -I 100\n", prg);
+                  " -M 01:00:5e:00:00:01 -I 0x020000000001c001\n", prg);
   fprintf(stderr, "   %s -D -d eth0 -i 1\n", prg);
   fprintf(stderr, "\n");
 }
@@ -171,7 +171,8 @@ int main(int argc, char **argv)
   uint8_t msgcnt_limit = 0;
   uint8_t stream_type = 0;
   uint16_t stream_send_cycletime = 0;
-  uint16_t stream_id_val = 0;
+  uint64_t stream_id_val = 0;
+  char *end;
   uint8_t dest_mac[6];
   int have_mac = 0;
   int have_stream_id = 0;
@@ -254,7 +255,10 @@ int main(int argc, char **argv)
           break;
 
         case 'I':
-          if (sscanf(optarg, "%hu", &stream_id_val) != 1)
+          errno = 0;
+          stream_id_val = strtoull(optarg, &end, 0);
+          if (errno != 0 || end == optarg || *end != '\0' ||
+              strchr(optarg, '-') != NULL)
             {
               fprintf(stderr, "Invalid stream ID: '%s'\n", optarg);
               exit(1);
