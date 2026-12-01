@@ -376,6 +376,7 @@ int main(int argc, char *argv[])
           test_nuttx_syscall_time02,
           test_nuttx_syscall_test_group_setup,
           test_nuttx_syscall_test_group_teardown),
+#ifndef CONFIG_DISABLE_POSIX_TIMERS
       cmocka_unit_test_setup_teardown(
           test_nuttx_syscall_timercreate01,
           test_nuttx_syscall_test_group_setup,
@@ -388,6 +389,7 @@ int main(int argc, char *argv[])
           test_nuttx_syscall_timergettime01,
           test_nuttx_syscall_test_group_setup,
           test_nuttx_syscall_test_group_teardown),
+#endif
       cmocka_unit_test_setup_teardown(
           test_nuttx_syscall_mkdir01,
           test_nuttx_syscall_test_group_setup,
