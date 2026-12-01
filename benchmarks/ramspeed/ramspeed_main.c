@@ -250,7 +250,7 @@ static void parse_commandline(int argc, FAR char **argv,
   return;
 
 out:
-    show_usage(argv[0], EXIT_FAILURE);
+  show_usage(argv[0], EXIT_FAILURE);
 }
 
 /****************************************************************************
@@ -261,6 +261,7 @@ static uint32_t get_timestamp(void)
 {
   struct timespec ts;
   uint32_t us;
+
   clock_gettime(CLOCK_MONOTONIC, &ts);
   us = ts.tv_sec * 1000000 + ts.tv_nsec / 1000;
   return us;
@@ -420,6 +421,7 @@ static void print_rate(FAR const char *name, uint64_t bytes,
                        uint32_t cost_time)
 {
   double rate;
+
   if (cost_time == 0)
     {
       printf(RAMSPEED_PREFIX
