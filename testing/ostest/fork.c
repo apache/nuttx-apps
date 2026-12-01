@@ -68,6 +68,11 @@
 #define FORK_NSIGNALS    3
 #define FORK_SIGEXIT     42
 
+/* fork() while other threads of the parent use the heap */
+
+#define FORK_HEAPTHREADS 2
+#define FORK_HEAPROUNDS  20
+
 /****************************************************************************
  * Private Data
  ****************************************************************************/
@@ -96,11 +101,140 @@ static volatile sig_atomic_t g_forksignals;
 
 static sem_t g_forksem;
 static volatile int g_forkwoken;
+
+/* Set to stop the threads that use the heap */
+
+static volatile bool g_forkheapstop;
 #endif
 
 /****************************************************************************
  * Private Functions
  ****************************************************************************/
+
+#if !defined(CONFIG_DISABLE_PTHREAD) && defined(CONFIG_SCHED_WAITPID)
+/****************************************************************************
+ * Name: fork_heapuser
+ *
+ * Description:
+ *   A thread of the parent that uses the heap until g_forkheapstop.
+ *
+ ****************************************************************************/
+
+static FAR void *fork_heapuser(FAR void *arg)
+{
+  FAR void *mem;
+  size_t size = 16;
+
+  while (!g_forkheapstop)
+    {
+      mem = malloc(size);
+      free(mem);
+      size = size < 4096 ? size * 2 : 16;
+    }
+
+  return NULL;
+}
+
+/****************************************************************************
+ * Name: fork_heap_test
+ *
+ * Description:
+ *   fork() while other threads of the parent use the heap.  The heap of
+ *   each child must be whole, with a free lock: the child uses the heap
+ *   and ends at once.  Returns 0 on success.
+ *
+ ****************************************************************************/
+
+static int fork_heap_test(void)
+{
+  pthread_t users[FORK_HEAPTHREADS];
+  struct sched_param param;
+  pthread_attr_t attr;
+  FAR void *mem;
+  pid_t pid;
+  int status;
+  int ret = 0;
+  int n;
+  int i;
+  int j;
+
+  /* The heap users run at a lower priority: they run while the main
+   * thread waits, and the main thread can stop one of them in malloc().
+   */
+
+  sched_getparam(0, &param);
+  param.sched_priority--;
+  pthread_attr_init(&attr);
+  pthread_attr_setschedparam(&attr, &param);
+
+  g_forkheapstop = false;
+  for (n = 0; n < FORK_HEAPTHREADS; n++)
+    {
+      if (pthread_create(&users[n], &attr, fork_heapuser, NULL) != 0)
+        {
+          printf("fork_test: ERROR Failed to create a heap user\n");
+          ret = -1;
+          break;
+        }
+    }
+
+  pthread_attr_destroy(&attr);
+  usleep(10 * 1000);
+
+  for (i = 0; ret == 0 && i < FORK_HEAPROUNDS; i++)
+    {
+      pid = fork();
+      if (pid == 0)
+        {
+          for (j = 0; j < 8; j++)
+            {
+              mem = malloc(64 << j);
+              if (mem == NULL)
+                {
+                  printf("fork_test: ERROR Child could not malloc()\n");
+                  _exit(1);
+                }
+
+              free(mem);
+            }
+
+          _exit(0);
+        }
+      else if (pid < 0)
+        {
+          printf("fork_test: ERROR fork() failed: %d\n", errno);
+          ret = -1;
+          break;
+        }
+
+      /* The child ends at once.  It waits for ever if its heap lock has
+       * the holder that it had in the parent.
+       */
+
+      for (j = 0; j < 30 && waitpid(pid, &status, WNOHANG) == 0; j++)
+        {
+          usleep(100 * 1000);
+        }
+
+      if (j >= 30)
+        {
+          printf("fork_test: ERROR Child %d waits for its heap (round %d)\n",
+                 pid, i);
+          kill(pid, SIGKILL);
+          waitpid(pid, &status, 0);
+          ret = -1;
+        }
+    }
+
+  g_forkheapstop = true;
+  while (n-- > 0)
+    {
+      pthread_join(users[n], NULL);
+    }
+
+  return ret;
+}
+#endif
 
 /****************************************************************************
  * Name: fork_child
@@ -497,6 +631,15 @@ int fork_test(void)
 
 #ifdef FORK_SIGNAL_TEST
   if (fork_signal_test() < 0)
+    {
+      ret = -1;
+    }
+#endif
+
+#if !defined(CONFIG_DISABLE_PTHREAD) && defined(CONFIG_SCHED_WAITPID)
+  /* Other threads of the parent use the heap during fork() */
+
+  if (fork_heap_test() < 0)
     {
       ret = -1;
     }
