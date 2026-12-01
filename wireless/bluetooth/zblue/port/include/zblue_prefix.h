@@ -182,4 +182,13 @@
 #define uuid_from_string zblue_uuid_from_string
 #define uuid_to_string   zblue_uuid_to_string
 
+/* Exception stack frame: <zephyr/bluetooth/hci_vs.h> uses struct
+ * arch_esf in a prototype without declaring it.  Zephyr declares it in
+ * <zephyr/arch/arch_interface.h>, which the porting layer does not
+ * provide, so without this declaration the struct is only in scope of
+ * the prototype and GCC warns in every file that includes hci_vs.h.
+ */
+
+struct arch_esf;
+
 #endif
