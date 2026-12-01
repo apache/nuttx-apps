@@ -366,7 +366,8 @@ if(CONFIG_TESTING_LTP)
       -Wno-overflow
       -Wno-int-to-pointer-cast)
 
-    if(APPLE)
+    # Clang specific warnings (also the compiler on the macOS host)
+    if(APPLE OR CMAKE_C_COMPILER_ID MATCHES "Clang")
       add_compile_options(-Wno-integer-overflow -Wno-absolute-value)
     endif()
 
