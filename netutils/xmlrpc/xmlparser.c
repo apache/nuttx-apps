@@ -148,7 +148,7 @@ static int xmlrpc_getelement(struct parsebuf_s *pbuf, char *data, int size)
 
   data[j++] = pbuf->buf[pbuf->index++];
 
-  while (j < size)
+  while (j < size && pbuf->index < pbuf->len)
     {
       if (pbuf->buf[pbuf->index] == '>')
         {
@@ -168,6 +168,11 @@ static int xmlrpc_getelement(struct parsebuf_s *pbuf, char *data, int size)
               ret = XMLRPC_PARSE_ERROR;
             }
         }
+    }
+
+  if (ret == TAG && data[j - 1] != '>')
+    {
+      ret = XMLRPC_PARSE_ERROR;
     }
 
   data[j] = 0;
