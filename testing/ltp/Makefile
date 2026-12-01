@@ -255,8 +255,8 @@ CFLAGS += -Wno-int-conversion -Wno-shadow
 CFLAGS += -Wno-incompatible-pointer-types -Wno-overflow -Wno-int-to-pointer-cast
 CFLAGS += -Wno-shift-count-overflow
 
-# Specific compilation errors ignored in MacOS platform
-ifneq ($(CONFIG_HOST_MACOS),)
+# Clang specific warnings (also the compiler on the macOS host)
+ifneq ($(CONFIG_HOST_MACOS)$(CONFIG_ARCH_TOOLCHAIN_CLANG),)
 CFLAGS += -Wno-integer-overflow -Wno-absolute-value
 endif
 
