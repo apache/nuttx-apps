@@ -124,7 +124,7 @@ static int getpid_callback(FAR struct nsh_vtbl_s *vtbl,
  ****************************************************************************/
 
 /****************************************************************************
- * Name: nsh_catfile
+ * Name: nsh_catfile_oflags
  *
  * Description:
  *   Dump the contents of a file to the current NSH terminal.
@@ -140,8 +140,8 @@ static int getpid_callback(FAR struct nsh_vtbl_s *vtbl,
  ****************************************************************************/
 
 #ifdef NSH_HAVE_CATFILE
-int nsh_catfile(FAR struct nsh_vtbl_s *vtbl, FAR const char *cmd,
-                FAR const char *filepath)
+int nsh_catfile_oflags(FAR struct nsh_vtbl_s *vtbl, FAR const char *cmd,
+                       FAR const char *filepath, int oflags)
 {
   FAR char *buffer;
   int fd;
@@ -149,7 +149,7 @@ int nsh_catfile(FAR struct nsh_vtbl_s *vtbl, FAR const char *cmd,
 
   /* Open the file for reading */
 
-  fd = open(filepath, O_RDONLY | O_CLOEXEC);
+  fd = open(filepath, oflags);
   if (fd < 0)
     {
 #if defined(CONFIG_NSH_PROC_MOUNTPOINT)
@@ -185,6 +185,13 @@ int nsh_catfile(FAR struct nsh_vtbl_s *vtbl, FAR const char *cmd,
       if (nbytesread < 0)
         {
           int errval = errno;
+
+          /* With O_NONBLOCK, EAGAIN means that all data has been read */
+
+          if (errval == EAGAIN && (oflags & O_NONBLOCK) != 0)
+            {
+              break;
+            }
 
           /* EINTR is not an error (but will stop stop the cat) */
 
@@ -266,6 +273,20 @@ errout:
   close(fd);
   free(buffer);
   return ret;
+}
+
+/****************************************************************************
+ * Name: nsh_catfile
+ *
+ * Description:
+ *   Dump the contents of a file to the current NSH terminal.
+ *
+ ****************************************************************************/
+
+int nsh_catfile(FAR struct nsh_vtbl_s *vtbl, FAR const char *cmd,
+                FAR const char *filepath)
+{
+  return nsh_catfile_oflags(vtbl, cmd, filepath, O_RDONLY | O_CLOEXEC);
 }
 #endif
 
