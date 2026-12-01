@@ -64,6 +64,7 @@
 
 #include <sys/types.h>
 #include <sys/param.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <stdbool.h>
 
@@ -1554,6 +1555,31 @@ int main(int argc, FAR char *argv[])
       else
         {
           tests_err += 1;
+        }
+    }
+
+  /* Test the t modifier: the whole ptrdiff_t is stored.  The variable
+   * starts with bits that differ from the value.
+   */
+
+  printf("\nTesting scanf()'s t modifier...\n");
+  for (t = 0; t < 2; ++t)
+    {
+      ptrdiff_t want = t == 0 ? PTRDIFF_MAX : PTRDIFF_MIN;
+      ptrdiff_t pd = t == 0 ? -1 : 0;
+
+      snprintf(s1, sizeof(s1), "%td", want);
+      c = sscanf(s1, "%td", &pd);
+      if (c != 1 || pd != want)
+        {
+          printf("Test #%u of t returned %d and assigned %td instead of "
+                 "%td.\n", t + 1, c, pd, want);
+          tests_err += 1;
+        }
+      else
+        {
+          tests_ok += 1;
+          printf("Test #%u of t PASSED.\n", t + 1);
         }
     }
 
