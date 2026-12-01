@@ -1325,6 +1325,8 @@ FAR const char *nsh_extmatch_getname(int index);
 #ifdef NSH_HAVE_CATFILE
 int nsh_catfile(FAR struct nsh_vtbl_s *vtbl, FAR const char *cmd,
                 FAR const char *filepath);
+int nsh_catfile_oflags(FAR struct nsh_vtbl_s *vtbl, FAR const char *cmd,
+                       FAR const char *filepath, int oflags);
 #endif
 
 /****************************************************************************

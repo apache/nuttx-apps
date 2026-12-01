@@ -1085,7 +1085,8 @@ int cmd_dmesg(FAR struct nsh_vtbl_s *vtbl, int argc, FAR char **argv)
       switch (option)
         {
           case 'c':
-            ret = nsh_catfile(vtbl, argv[0], CONFIG_SYSLOG_DEVPATH);
+            ret = nsh_catfile_oflags(vtbl, argv[0], CONFIG_SYSLOG_DEVPATH,
+                                     O_RDONLY | O_CLOEXEC | O_NONBLOCK);
 
             /* Go through */
 
@@ -1109,7 +1110,8 @@ int cmd_dmesg(FAR struct nsh_vtbl_s *vtbl, int argc, FAR char **argv)
     }
   else
     {
-      ret = nsh_catfile(vtbl, argv[0], CONFIG_SYSLOG_DEVPATH);
+      ret = nsh_catfile_oflags(vtbl, argv[0], CONFIG_SYSLOG_DEVPATH,
+                               O_RDONLY | O_CLOEXEC | O_NONBLOCK);
     }
 
   return ret;
