@@ -57,6 +57,7 @@
 #include <pthread.h>
 #include <sched.h>
 #include <semaphore.h>
+#include <nuttx/wqueue.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
