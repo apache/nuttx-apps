@@ -40,6 +40,7 @@
 #include <string.h>
 #include <sys/param.h>
 #include <sys/poll.h>
+#include <unistd.h>
 
 #include <nuttx/atomic.h>
 #include <nuttx/mutex.h>
@@ -80,6 +81,12 @@ static size_t pthread_switch_performance(void);
 static size_t pthread_cond_signal_performance(void);
 static size_t pthread_cond_signal_switch_performance(void);
 static size_t context_switch_performance(void);
+#ifdef CONFIG_SMP
+static size_t smp_same_core_switch_performance(void);
+#  if CONFIG_SMP_NCPUS > 1
+static size_t smp_cross_core_switch_performance(void);
+#  endif
+#endif
 static size_t hpwork_performance(void);
 static size_t poll_performance(void);
 static size_t pipe_performance(void);
@@ -105,6 +112,12 @@ static const struct performance_entry_s g_entry_list[] =
   {"pthread-cond-signal", pthread_cond_signal_performance},
   {"pthread-cond-signal-switch", pthread_cond_signal_switch_performance},
   {"context-switch", context_switch_performance},
+#ifdef CONFIG_SMP
+  {"smp-same-core-switch", smp_same_core_switch_performance},
+#  if CONFIG_SMP_NCPUS > 1
+  {"smp-cross-core-switch", smp_cross_core_switch_performance},
+#  endif
+#endif
   {"hpwork", hpwork_performance},
   {"poll-write", poll_performance},
   {"pipe-rw", pipe_performance},
@@ -312,6 +325,100 @@ static size_t context_switch_performance(void)
   pthread_join(tid, NULL);
   return performance_gettime(&time);
 }
+
+#ifdef CONFIG_SMP
+
+/****************************************************************************
+ * SMP context switch performance
+ *
+ * Both threads are pinned to a CPU.  The child waits on wake_sem and the
+ * time runs from sem_post(wake_sem) until the child runs, on the same CPU
+ * or on another one.
+ ****************************************************************************/
+
+struct smp_switch_args_s
+{
+  sem_t ready_sem;
+  sem_t wake_sem;
+  struct performance_time_s time;
+};
+
+static FAR void *smp_switch_task(FAR void *arg)
+{
+  FAR struct smp_switch_args_s *ctx = arg;
+
+  sem_post(&ctx->ready_sem);
+  sem_wait(&ctx->wake_sem);
+  performance_end(&ctx->time);
+  return NULL;
+}
+
+static size_t smp_switch_performance(int child_cpu, int parent_cpu)
+{
+  struct smp_switch_args_s ctx;
+  struct sched_param param;
+  FAR struct tcb_s *tcb;
+  pthread_attr_t attr;
+  cpu_set_t oldset;
+  cpu_set_t cpuset;
+  pthread_t tid;
+
+  sem_init(&ctx.ready_sem, 0, 0);
+  sem_init(&ctx.wake_sem, 0, 0);
+
+  pthread_getaffinity_np(pthread_self(), sizeof(cpu_set_t), &oldset);
+  CPU_ZERO(&cpuset);
+  CPU_SET(parent_cpu, &cpuset);
+  pthread_setaffinity_np(pthread_self(), sizeof(cpu_set_t), &cpuset);
+  DEBUGASSERT(sched_getcpu() == parent_cpu);
+
+  param.sched_priority = CONFIG_BENCHMARK_OSPERF_PRIORITY + 1;
+  pthread_attr_init(&attr);
+  pthread_attr_setschedpolicy(&attr, SCHED_FIFO);
+  pthread_attr_setschedparam(&attr, &param);
+  CPU_ZERO(&cpuset);
+  CPU_SET(child_cpu, &cpuset);
+  pthread_attr_setaffinity_np(&attr, sizeof(cpu_set_t), &cpuset);
+  pthread_create(&tid, &attr, smp_switch_task, &ctx);
+  pthread_attr_destroy(&attr);
+  DEBUGASSERT(tid > 0);
+
+  sem_wait(&ctx.ready_sem);
+
+  /* On the same CPU the child has the higher priority, so it is already
+   * blocked on wake_sem.  On another CPU it may still be on its way there.
+   * Sleep instead of spinning: performance_run() holds the critical
+   * section, and the child needs it to block.
+   */
+
+  tcb = nxsched_get_tcb(tid);
+  while (tcb != NULL && tcb->task_state != TSTATE_WAIT_SEM)
+    {
+      usleep(1000);
+    }
+
+  performance_start(&ctx.time);
+  sem_post(&ctx.wake_sem);
+  pthread_join(tid, NULL);
+
+  pthread_setaffinity_np(pthread_self(), sizeof(cpu_set_t), &oldset);
+  sem_destroy(&ctx.ready_sem);
+  sem_destroy(&ctx.wake_sem);
+  return performance_gettime(&ctx.time);
+}
+
+static size_t smp_same_core_switch_performance(void)
+{
+  return smp_switch_performance(0, 0);
+}
+
+#  if CONFIG_SMP_NCPUS > 1
+static size_t smp_cross_core_switch_performance(void)
+{
+  return smp_switch_performance(1, 0);
+}
+#  endif
+#endif /* CONFIG_SMP */
 
 /****************************************************************************
  * wdog performance
