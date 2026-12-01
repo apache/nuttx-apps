@@ -27,6 +27,8 @@
 config SYSTEM_PTPD
 	tristate "PTP daemon commands"
 	default n
+	depends on NET_IPv4 && NET_IGMP && (NET_UDP || NET_PKT)
+	depends on CLOCK_ADJTIME
 	select NETUTILS_PTPD
 	---help---
 		Enable 'ptpd' command to start the PTP daemon

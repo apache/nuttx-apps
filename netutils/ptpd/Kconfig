@@ -30,6 +30,7 @@ config NETUTILS_PTPD
 	depends on NET_IPv4
 	depends on NET_IGMP
 	depends on NET_UDP || NET_PKT
+	depends on CLOCK_ADJTIME
 	---help---
 		Build a minimal implementation of IEEE-1588 precision time protocol.
 		Uses system gettimeofday() and adjtime() calls to synchronize clock
