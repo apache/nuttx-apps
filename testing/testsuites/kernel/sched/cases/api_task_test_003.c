@@ -54,6 +54,7 @@
 static int schedtask03routine(int argc, char *argv[])
 {
   int i;
+
   for (i = 0; i < 100; ++i)
     {
       usleep(20000);
@@ -85,6 +86,7 @@ void test_nuttx_sched_task03(FAR void **state)
   assert_true(pid > 0);
 
   int i;
+
   for (i = 0; i < 5; ++i)
     {
       usleep(2000);

@@ -197,10 +197,14 @@ static int cmtestfillfilewithfd(int fd, char pattern, size_t bs,
 
   buf = (char *)malloc(bs);
   if (buf == NULL)
+    {
       return -1;
+    }
 
   for (i = 0; i < bs; i++)
-    buf[i] = pattern;
+    {
+      buf[i] = pattern;
+    }
 
   /* Filling the file */
 
@@ -229,7 +233,9 @@ int cmtestfillfile(const char *path, char pattern, size_t bs,
 
   fd = open(path, O_CREAT | O_WRONLY | O_TRUNC, S_IRUSR | S_IWUSR);
   if (fd < 0)
+    {
       return -1;
+    }
 
   if (cmtestfillfilewithfd(fd, pattern, bs, bcount))
     {
@@ -255,12 +261,15 @@ int cmtestfillfile(const char *path, char pattern, size_t bs,
 int checknames(char *pfilnames, DIR *ddir)
 {
   struct dirent *dir;
+
   while ((dir = readdir(ddir)) != NULL)
     {
       /* cout << "file name=" << dir->d_name << endl; */
 
       if (strcmp(pfilnames, dir->d_name) == 0)
+        {
           return 0;
+        }
     }
 
   return -1;
@@ -321,10 +330,14 @@ int tst_fill_fd(int fd, char pattern, size_t bs, size_t bcount)
 
   buf = (char *)malloc(bs);
   if (buf == NULL)
+    {
       return -1;
+    }
 
   for (i = 0; i < bs; i++)
-    buf[i] = pattern;
+    {
+      buf[i] = pattern;
+    }
 
   /* Filling the file */
 
@@ -353,7 +366,9 @@ int tst_fill_file(const char *path, char pattern, size_t bs,
 
   fd = open(path, O_CREAT | O_WRONLY | O_TRUNC, S_IRUSR | S_IWUSR);
   if (fd < 0)
+    {
       return -1;
+    }
 
   if (tst_fill_fd(fd, pattern, bs, bcount))
     {
@@ -509,61 +524,69 @@ char *sock_addr(const struct sockaddr *sa, socklen_t salen, char *res,
 
   switch (sa->sa_family)
     {
-    case AF_INET:
-      {
-        struct sockaddr_in *sin = (struct sockaddr_in *)sa;
+      case AF_INET:
+        {
+          struct sockaddr_in *sin = (struct sockaddr_in *)sa;
 
-        if (!inet_ntop(AF_INET, &sin->sin_addr, res, len))
-          return NULL;
+          if (!inet_ntop(AF_INET, &sin->sin_addr, res, len))
+            {
+              return NULL;
+            }
 
-        if (ntohs(sin->sin_port) != 0)
-          {
-            snprintf(portstr, sizeof(portstr), ":%d",
-                     ntohs(sin->sin_port));
-            strcat(res, portstr);
-          }
+          if (ntohs(sin->sin_port) != 0)
+            {
+              snprintf(portstr, sizeof(portstr), ":%d",
+                       ntohs(sin->sin_port));
+              strcat(res, portstr);
+            }
 
-        return res;
-      }
+          return res;
+        }
 
-    case AF_INET6:
-      {
-        struct sockaddr_in6 *sin6 = (struct sockaddr_in6 *)sa;
+      case AF_INET6:
+        {
+          struct sockaddr_in6 *sin6 = (struct sockaddr_in6 *)sa;
 
-        res[0] = '[';
-        if (!inet_ntop(AF_INET6, &sin6->sin6_addr, res + 1, len - 1))
-          return NULL;
+          res[0] = '[';
+          if (!inet_ntop(AF_INET6, &sin6->sin6_addr, res + 1, len - 1))
+            {
+              return NULL;
+            }
 
-        if (ntohs(sin6->sin6_port) != 0)
-          {
-            snprintf(portstr, sizeof(portstr), "]:%d",
-                     ntohs(sin6->sin6_port));
-            strcat(res, portstr);
-            return res;
-          }
+          if (ntohs(sin6->sin6_port) != 0)
+            {
+              snprintf(portstr, sizeof(portstr), "]:%d",
+                       ntohs(sin6->sin6_port));
+              strcat(res, portstr);
+              return res;
+            }
 
-        return res + 1;
-      }
+          return res + 1;
+        }
 
-    case AF_UNIX:
-      {
-        struct sockaddr_un *unp = (struct sockaddr_un *)sa;
+      case AF_UNIX:
+        {
+          struct sockaddr_un *unp = (struct sockaddr_un *)sa;
 
-        if (unp->sun_path[0] == '\0')
-          strcpy(res, "(no pathname bound)");
-        else
-          snprintf(res, len, "%s", unp->sun_path);
+          if (unp->sun_path[0] == '\0')
+            {
+              strcpy(res, "(no pathname bound)");
+            }
+          else
+            {
+              snprintf(res, len, "%s", unp->sun_path);
+            }
 
-        return res;
-      }
+          return res;
+        }
 
-    default:
-      {
-        snprintf(res, len, "sock_ntop: unknown AF_xxx: %d, len: %d\n",
-                 sa->sa_family, salen);
+      default:
+        {
+          snprintf(res, len, "sock_ntop: unknown AF_xxx: %d, len: %d\n",
+                   sa->sa_family, salen);
 
-        return res;
-      }
+          return res;
+        }
     }
 }
 
@@ -586,24 +609,24 @@ unsigned short get_unused_port(void(cleanup_fn)(void),
 
   switch (family)
     {
-    case AF_INET:
-      addr4->sin_family = AF_INET;
-      addr4->sin_port = 0;
-      addr4->sin_addr.s_addr = INADDR_ANY;
-      slen = sizeof(*addr4);
-      break;
+      case AF_INET:
+        addr4->sin_family = AF_INET;
+        addr4->sin_port = 0;
+        addr4->sin_addr.s_addr = INADDR_ANY;
+        slen = sizeof(*addr4);
+        break;
 
-    case AF_INET6:
-      addr6->sin6_family = AF_INET6;
-      addr6->sin6_port = 0;
-      addr6->sin6_addr = in6addr_any;
-      slen = sizeof(*addr6);
-      break;
+      case AF_INET6:
+        addr6->sin6_family = AF_INET6;
+        addr6->sin6_port = 0;
+        addr6->sin6_addr = in6addr_any;
+        slen = sizeof(*addr6);
+        break;
 
-    default:
-      syslog(LOG_ERR, "nknown family\n");
-      fail_msg("test fail !");
-      return -1;
+      default:
+        syslog(LOG_ERR, "unknown family\n");
+        fail_msg("test fail !");
+        return -1;
     }
 
   sock = socket(addr->sa_family, type, 0);
@@ -637,12 +660,12 @@ unsigned short get_unused_port(void(cleanup_fn)(void),
 
   switch (family)
     {
-    case AF_INET:
-      return addr4->sin_port;
-    case AF_INET6:
-      return addr6->sin6_port;
-    default:
-      return -1;
+      case AF_INET:
+        return addr4->sin_port;
+      case AF_INET6:
+        return addr6->sin6_port;
+      default:
+        return -1;
     }
 }
 
@@ -722,7 +745,9 @@ int safe_bind(int socket, const struct sockaddr *address,
   for (i = 0; i < 120; i++)
     {
       if (!bind(socket, address, address_len))
+        {
           return 0;
+        }
 
       if (errno != EADDRINUSE)
         {

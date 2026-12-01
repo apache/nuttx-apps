@@ -62,7 +62,9 @@ void test_nuttx_syscall_read01(FAR void **state)
   assert_int_equal(read(fd, buf, 512), (ssize_t)512);
 
   if (fd > 0)
-    assert_int_equal(close(fd), 0);
+    {
+      assert_int_equal(close(fd), 0);
+    }
 
   assert_int_equal(unlink(filename), 0);
 }
