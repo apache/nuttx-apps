@@ -65,6 +65,7 @@ static FAR void *nsem_peer(void *parameter)
   if (sem1 == SEM_FAILED)
     {
       int errcode = errno;
+
       printf("nsem_peer: ERROR: sem_open(1) failed: %d\n", errcode);
       ASSERT(false);
       return NULL;
@@ -77,6 +78,7 @@ static FAR void *nsem_peer(void *parameter)
   if (sem1 == SEM_FAILED)
     {
       int errcode = errno;
+
       printf("nsem_peer: ERROR: sem_open(2) failed: %d\n", errcode);
       ASSERT(false);
       return NULL;
@@ -123,6 +125,7 @@ void nsem_test(void)
   if (sem1 == SEM_FAILED)
     {
       int errcode = errno;
+
       printf("nsem_peer: ERROR: sem_open(1) failed: %d\n", errcode);
       ASSERT(false);
       return;
@@ -170,6 +173,7 @@ void nsem_test(void)
   if (status < 0)
     {
       int errcode = errno;
+
       printf("nsem_test: ERROR: sem_wait(1) failed: %d\n",  errcode);
       ASSERT(false);
       pthread_cancel(peer);
@@ -190,6 +194,7 @@ void nsem_test(void)
   if (sem2 == SEM_FAILED)
     {
       int errcode = errno;
+
       printf("nsem_test: ERROR: sem_open(2) failed: %d\n", errcode);
       ASSERT(false);
       pthread_cancel(peer);
@@ -203,6 +208,7 @@ void nsem_test(void)
   if (status < 0)
     {
       int errcode = errno;
+
       printf("nsem_test: ERROR: sem_wait(1) failed: %d\n",  errcode);
       ASSERT(false);
       pthread_cancel(peer);
