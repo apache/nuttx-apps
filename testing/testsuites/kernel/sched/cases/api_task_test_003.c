@@ -76,6 +76,10 @@ void test_nuttx_sched_task03(FAR void **state)
 {
   pid_t pid;
   int res;
+#ifdef CONFIG_SCHED_WAITPID
+  int status;
+#endif
+
   pid = task_create("schedtask03routine", TASK_PRIORITY,
                     DEFAULT_STACKSIZE, schedtask03routine, NULL);
   assert_true(pid > 0);
@@ -88,4 +92,12 @@ void test_nuttx_sched_task03(FAR void **state)
 
   res = task_delete(pid);
   assert_int_equal(res, 0);
+
+#ifdef CONFIG_SCHED_WAITPID
+  /* Reap the deleted task so that it does not leave a child status
+   * behind.  waitpid() may fail with ECHILD if no status was retained.
+   */
+
+  waitpid(pid, &status, 0);
+#endif
 }
