@@ -67,7 +67,9 @@ if(CONFIG_TESTING_CMOCKA)
   set(CFLAGS -Dprint_error=nx_print_error -DCMOCKA_PLATFORM_INCLUDE
              -DHAVE_CLOCK_REALTIME=1 -DHAVE_STRUCT_TIMESPEC=1)
   if(CONFIG_TESTING_CMOCKA_LEAKDETECT)
-    list(APPEND CFLAGS -DUNIT_TESTING=ON)
+    # Like Make.defs, define UNIT_TESTING for every app so that the tests pick
+    # up the cmocka allocation wrappers, not only libcmocka itself.
+    nuttx_compile_options_for_all_apps(-DUNIT_TESTING=ON)
   endif()
 
   target_sources(cmocka PRIVATE ${SRCS})
