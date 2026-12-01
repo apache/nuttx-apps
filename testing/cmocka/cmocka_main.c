@@ -29,6 +29,7 @@
 #include <unistd.h>
 #include <string.h>
 #include <stdarg.h>
+#include <stdbool.h>
 #include <stddef.h>
 #include <setjmp.h>
 #include <stdint.h>
@@ -36,7 +37,10 @@
 #include <stdlib.h>
 #include <spawn.h>
 #include <syslog.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
+#include <dirent.h>
+#include <limits.h>
 #include <builtin/builtin.h>
 #include <regex.h>
 #include <cmocka.h>
@@ -60,7 +64,8 @@ static void cm_usage(void)
         " -p, --skip B     don't run cases where case function "
         "name matches B pattern\n"
         " -s, --suite C    only run suites where PROGNAME "
-        "matches C pattern\n"
+        "matches C pattern,\n"
+        "                  or the test program at path C\n"
         " -f, --output-path use xml report instead of standard "
         "output\n"
         " -d, --shuffle-seed shuffling test sequence,between "
@@ -91,6 +96,78 @@ static int cm_regexmatch(FAR const char *pattern, FAR const char *str)
   return ret == 0;
 }
 
+#ifdef CONFIG_LIBC_EXECFUNCS
+static void cm_spawn(FAR const char *path, FAR char *argv[])
+{
+  pid_t pid;
+  int status;
+
+  if (posix_spawn(&pid, path, NULL, NULL, argv, NULL) == 0)
+    {
+      waitpid(pid, &status, WUNTRACED);
+    }
+}
+
+#ifdef CONFIG_BUILD_KERNEL
+/* There are no builtin applications in the kernel build: run the programs
+ * in the PATH directories whose names start with the prefix.
+ */
+
+static bool cm_runpath(FAR const char *prefix, FAR const char *suite,
+                       FAR char *argv[])
+{
+  FAR const char *path = getenv("PATH");
+  FAR struct dirent *entry;
+  char filepath[PATH_MAX];
+  bool found = false;
+  FAR DIR *dir;
+  size_t len;
+
+  while (path != NULL && *path != '\0')
+    {
+      len = strcspn(path, ":");
+      if (len > 0 && len < sizeof(filepath) - 1)
+        {
+          memcpy(filepath, path, len);
+          filepath[len] = '\0';
+
+          dir = opendir(filepath);
+          if (dir != NULL)
+            {
+              filepath[len] = '/';
+              while ((entry = readdir(dir)) != NULL)
+                {
+                  if (!DIRENT_ISFILE(entry->d_type) ||
+                      strncmp(entry->d_name, prefix, strlen(prefix)) != 0 ||
+                      (suite != NULL &&
+                       !cm_regexmatch(suite, entry->d_name)))
+                    {
+                      continue;
+                    }
+
+                  strlcpy(&filepath[len + 1], entry->d_name,
+                          sizeof(filepath) - len - 1);
+                  argv[0] = entry->d_name;
+                  cm_spawn(filepath, argv);
+                  found = true;
+                }
+
+              closedir(dir);
+            }
+        }
+
+      path += len;
+      if (*path == ':')
+        {
+          path++;
+        }
+    }
+
+  return found;
+}
+#endif /* CONFIG_BUILD_KERNEL */
+#endif /* CONFIG_LIBC_EXECFUNCS */
+
 /****************************************************************************
  * cmocka_main
  ****************************************************************************/
@@ -98,7 +175,9 @@ static int cm_regexmatch(FAR const char *pattern, FAR const char *str)
 int main(int argc, FAR char *argv[])
 {
   const char prefix[] = CONFIG_TESTING_CMOCKA_PROGNAME"_";
+#ifndef CONFIG_BUILD_KERNEL
   FAR const struct builtin_s *builtin;
+#endif
   int prefix_len  = strlen(prefix);
   FAR char *testcase = NULL;
   FAR char *bypass[argc + 1];
@@ -107,10 +186,10 @@ int main(int argc, FAR char *argv[])
   FAR char *xml_path = NULL;
   FAR char *shuffle_seed = NULL;
   int num_bypass = 1;
-#ifdef CONFIG_LIBC_EXECFUNCS
-  pid_t pid;
-#endif
+  bool found = false;
+#ifndef CONFIG_LIBC_EXECFUNCS
   int ret;
+#endif
   int i;
   int list_tests = 0;
 
@@ -184,6 +263,11 @@ int main(int argc, FAR char *argv[])
     }
 
   print_message("Cmocka Test Start.");
+#ifdef CONFIG_BUILD_KERNEL
+#  ifdef CONFIG_LIBC_EXECFUNCS
+  found = cm_runpath(prefix, suite, bypass);
+#  endif
+#else
   for (i = 0; (builtin = builtin_for_index(i)) != NULL; i++)
     {
       if (builtin->main == NULL ||
@@ -200,12 +284,9 @@ int main(int argc, FAR char *argv[])
         }
 
       bypass[0] = (FAR char *)builtin->name;
+      found = true;
 #ifdef CONFIG_LIBC_EXECFUNCS
-      ret = posix_spawn(&pid, builtin->name, NULL, NULL, bypass, NULL);
-      if (ret == 0)
-        {
-          waitpid(pid, &ret, WUNTRACED);
-        }
+      cm_spawn(builtin->name, bypass);
 #else
       ret = exec_builtin(builtin->name, bypass, NULL);
       if (ret >= 0)
@@ -214,6 +295,24 @@ int main(int argc, FAR char *argv[])
         }
 #endif
     }
+#endif
+
+#ifdef CONFIG_LIBC_EXECFUNCS
+  /* No program matched: the suite may be the path of a test program */
+
+  if (!found && suite != NULL)
+    {
+      struct stat st;
+
+      if (stat(suite, &st) == 0 && S_ISREG(st.st_mode))
+        {
+          bypass[0] = suite;
+          cm_spawn(suite, bypass);
+        }
+    }
+#else
+  UNUSED(found);
+#endif
 
   print_message("Cmocka Test Completed.");
   return 0;
