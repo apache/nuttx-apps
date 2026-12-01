@@ -538,12 +538,12 @@ static int ptp_adjtime(FAR struct ptp_state_s *state, int64_t delta_ns,
       /* delta_ns passed here is adjustment_ns, which already
        * combines frequency drift and current phase error clamped
        * to max_adjust_ns. Converting it to ppb over
-       * CONFIG_CLOCK_ADJTIME_PERIOD_MS produces the rate needed to
+       * CONFIG_CLOCK_ADJTIME_PERIOD_NS produces the rate needed to
        * pull the hardware counter into phase lock.
        */
 
-      hw_ppb = delta_ns * MSEC_PER_SEC /
-               CONFIG_CLOCK_ADJTIME_PERIOD_MS;
+      hw_ppb = delta_ns * NSEC_PER_SEC /
+               CONFIG_CLOCK_ADJTIME_PERIOD_NS;
 
       if (hw_ppb > slew_limit_ppb)
         {
@@ -1640,7 +1640,7 @@ static int ptp_update_local_clock(FAR struct ptp_state_s *state,
       int64_t adjustment_ns;
       const int64_t max_adjust_ns =
         (int64_t)CONFIG_CLOCK_ADJTIME_SLEWLIMIT_PPM *
-        CONFIG_CLOCK_ADJTIME_PERIOD_MS;
+        CONFIG_CLOCK_ADJTIME_PERIOD_NS / NSEC_PER_MSEC;
 
 #if CONFIG_NETUTILS_PTPD_OUTLIER_THRESHOLD_NS > 0
       if (ptp_is_outlier(state, delta_ns))
@@ -1721,7 +1721,7 @@ static int ptp_update_local_clock(FAR struct ptp_state_s *state,
            */
 
           adjustment_ns = (int64_t)state->drift_ppb *
-                          CONFIG_CLOCK_ADJTIME_PERIOD_MS / MSEC_PER_SEC;
+                          CONFIG_CLOCK_ADJTIME_PERIOD_NS / NSEC_PER_SEC;
           adjustment_ns += delta_ns;
         }
 
