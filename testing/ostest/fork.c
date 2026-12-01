@@ -68,6 +68,10 @@
 #define FORK_NSIGNALS    3
 #define FORK_SIGEXIT     42
 
+/* errno of the thread that calls fork(), to check the TLS of the child */
+
+#define FORK_THREADERRNO 4321
+
 /****************************************************************************
  * Private Data
  ****************************************************************************/
@@ -348,6 +352,71 @@ static int fork_waiter_test(void)
 }
 #endif
 
+#ifndef CONFIG_DISABLE_PTHREAD
+/****************************************************************************
+ * Name: fork_thread
+ *
+ * Description:
+ *   A thread that is not the main task calls fork().  The child is a copy
+ *   of this thread:  it runs on the copy of the stack of this thread, at
+ *   the same address, and it has the TLS of this thread.
+ *
+ ****************************************************************************/
+
+static FAR void *fork_thread(FAR void *arg)
+{
+  volatile int stackvar = FORK_STACKPARENT;
+  int status = 0;
+  pid_t pid;
+
+  g_forkstackptr = &stackvar;
+  errno = FORK_THREADERRNO;
+
+  pid = fork();
+  if (pid == 0)
+    {
+      if (errno != FORK_THREADERRNO)
+        {
+          printf("fork_test: ERROR Child of a thread has another TLS: "
+                 "errno %d (expected %d)\n", errno, FORK_THREADERRNO);
+          _exit(1);
+        }
+
+      *g_forkstackptr = FORK_STACKCHILD;
+      if (stackvar != FORK_STACKCHILD)
+        {
+          printf("fork_test: ERROR Child of a thread runs on another "
+                 "stack: wrote through %p, local at %p reads %d\n",
+                 g_forkstackptr, &stackvar, stackvar);
+          _exit(1);
+        }
+
+      _exit(0);
+    }
+  else if (pid < 0)
+    {
+      printf("fork_test: ERROR fork() in a thread failed: %d\n", errno);
+      return (FAR void *)1;
+    }
+
+#ifdef CONFIG_SCHED_WAITPID
+  /* ECHILD is no failure: see fork_test() */
+
+  if (waitpid(pid, &status, 0) == pid &&
+      (!WIFEXITED(status) || WEXITSTATUS(status) != 0))
+    {
+      printf("fork_test: ERROR Child of a thread failed, status 0x%04x\n",
+             status);
+      return (FAR void *)1;
+    }
+#else
+  sleep(1);
+#endif
+
+  return NULL;
+}
+#endif
+
 /****************************************************************************
  * Public Functions
  ****************************************************************************/
@@ -365,6 +434,10 @@ static int fork_waiter_test(void)
 
 int fork_test(void)
 {
+#ifndef CONFIG_DISABLE_PTHREAD
+  pthread_t thread;
+  FAR void *result;
+#endif
   pid_t pid;
   int status = 0;
   int ret = 0;
@@ -509,5 +582,26 @@ int fork_test(void)
     }
 
   printf("fork_test: Parent and child had independent memory\n");
+
+#ifndef CONFIG_DISABLE_PTHREAD
+  /* fork() from a thread that is not the main task */
+
+  if (pthread_create(&thread, NULL, fork_thread, NULL) != 0)
+    {
+      printf("fork_test: ERROR pthread_create() failed\n");
+      ASSERT(false);
+      return -1;
+    }
+
+  pthread_join(thread, &result);
+  if (result != NULL)
+    {
+      ASSERT(false);
+      return -1;
+    }
+
+  printf("fork_test: The child of a thread had the stack of the thread\n");
+#endif
+
   return 0;
 }
