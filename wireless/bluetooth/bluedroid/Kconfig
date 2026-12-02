@@ -1,0 +1,152 @@
+############################################################################
+# apps/wireless/bluetooth/bluedroid/Kconfig
+#
+# SPDX-License-Identifier: Apache-2.0
+#
+# Licensed to the Apache Software Foundation (ASF) under one or more
+# contributor license agreements.  See the NOTICE file distributed with
+# this work for additional information regarding copyright ownership.  The
+# ASF licenses this file to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance with the
+# License.  You may obtain a copy of the License at
+#
+#   http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS, WITHOUT
+# WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.  See the
+# License for the specific language governing permissions and limitations
+# under the License.
+#
+############################################################################
+
+menuconfig BLUEDROID
+	bool "Bluedroid Bluetooth host stack (from ESP-IDF)"
+	default n
+	depends on !WIRELESS_BLUETOOTH_HOST && !NIMBLE
+	depends on !DISABLE_PTHREAD
+	select DEV_URANDOM if !DEV_RANDOM
+	---help---
+		Bluedroid, the Bluetooth host stack of Espressif's ESP-IDF, for
+		Classic Bluetooth (BR/EDR) and Bluetooth Low Energy.  Its sources
+		are downloaded at build time.  It runs in user space and talks
+		to an external controller through a character device that
+		carries H4 packets, such as the /dev/ttyHCIn of NuttX's
+		Bluetooth UART driver.  Applications use the API of ESP-IDF:
+		esp_bluedroid_init(), esp_bt_gap_*(), esp_a2d_*(),
+		esp_ble_gap_*(), esp_ble_gattc_*() and so on.
+
+		The stack draws random numbers (keys, LE random addresses) from
+		/dev/random, or else /dev/urandom, which it selects.
+
+if BLUEDROID
+
+config BLUEDROID_VERSION
+	string "ESP-IDF commit"
+	default "051e4c4eb20346e043cdd47bc388fde75ff8af63"
+	---help---
+		The ESP-IDF commit (full SHA-1) whose components/bt is
+		downloaded.  The patches in this directory are made for the
+		default, ESP-IDF v6.1.1.
+
+config BLUEDROID_STORAGE_PATH
+	string "Storage directory"
+	default "/data/bluedroid"
+	---help---
+		The directory where the stack keeps its settings and the bonds
+		(link keys).  It must be on a writable file system.  It is
+		created if it does not exist.
+
+config BLUEDROID_PRIORITY
+	int "Priority of the stack's threads"
+	default 110
+	---help---
+		The priority of the thread that reads the HCI device, the
+		highest of the stack's threads.  The stack's own threads run
+		a few levels below it, in the order ESP-IDF gives them.
+
+config BLUEDROID_STACKSIZE_MIN
+	int "Smallest stack of the stack's threads"
+	default 8192
+	---help---
+		ESP-IDF sizes its threads' stacks for 32-bit targets.  Each
+		size is scaled by the size of a pointer and raised to at
+		least this value.
+
+config BLUEDROID_TRACE_LEVEL
+	int "Trace level"
+	default 2
+	range 0 6
+	---help---
+		The level of the stack's messages, written to the system log:
+		0 none, 1 errors, 2 warnings, 3 API calls, 4 events,
+		5 debug, 6 verbose.
+
+config BLUEDROID_CLASSIC
+	bool "Classic Bluetooth (BR/EDR)"
+	default y
+
+if BLUEDROID_CLASSIC
+
+config BLUEDROID_A2DP
+	bool "A2DP and AVRCP (audio streaming and remote control)"
+	default y
+	---help---
+		Advanced Audio Distribution Profile, source and sink, with the
+		SBC codec, and the Audio/Video Remote Control Profile.
+
+config BLUEDROID_HID_HOST
+	bool "HID host (keyboards, mice)"
+	default n
+
+endif # BLUEDROID_CLASSIC
+
+config BLUEDROID_BLE
+	bool "Bluetooth Low Energy"
+	default y
+
+if BLUEDROID_BLE
+
+config BLUEDROID_GATTS
+	bool "GATT server"
+	default y
+
+config BLUEDROID_GATTC
+	bool "GATT client"
+	default y
+
+config BLUEDROID_BLE_SMP
+	bool "Security Manager (pairing and bonding)"
+	default y
+
+choice
+	prompt "LE advertising and scanning commands"
+	default BLUEDROID_BLE_42
+
+config BLUEDROID_BLE_42
+	bool "Legacy (Bluetooth 4.2)"
+	---help---
+		The legacy LE advertising and scanning commands, which every
+		LE controller supports.
+
+config BLUEDROID_BLE_50
+	bool "Extended (Bluetooth 5.0)"
+	---help---
+		The extended LE advertising and scanning commands, and
+		periodic advertising.  The controller must support them.
+
+endchoice
+
+endif # BLUEDROID_BLE
+
+config BLUEDROID_SMP
+	bool
+	default y if BLUEDROID_CLASSIC || BLUEDROID_BLE_SMP
+	select TINYCRYPT
+	select TINYCRYPT_AES
+	select TINYCRYPT_AES_CMAC
+	select TINYCRYPT_ECC_DH
+	---help---
+		The Security Manager computes its keys with TinyCrypt.
+
+endif # BLUEDROID

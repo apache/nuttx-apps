@@ -1,0 +1,90 @@
+bluedroid: copy only what each A2DP event carries
+
+BTA AV passes most events with the member of tBTA_AV the event carries
+(a tBTA_AV_ENABLE, a tBTA_AV_OPEN ...) cast to a tBTA_AV, and
+bte_av_callback() copies sizeof(tBTA_AV) bytes from it: a read past the
+end of the caller's variable (reported by AddressSanitizer at the first
+event, BTA_AV_ENABLE_EVT).  Copy the size of what the event carries into
+a whole, zeroed tBTA_AV, and pass that on.
+
+diff --git a/components/bt/host/bluedroid/btc/profile/std/a2dp/btc_av.c b/components/bt/host/bluedroid/btc/profile/std/a2dp/btc_av.c
+index 6e6d5d9..3dfea38 100644
+--- a/components/bt/host/bluedroid/btc/profile/std/a2dp/btc_av.c
++++ b/components/bt/host/bluedroid/btc/profile/std/a2dp/btc_av.c
+@@ -1482,15 +1482,75 @@ void btc_dispatch_sm_event(btc_av_sm_event_t event, void *p_data, int len)
+     btc_transfer_context(&msg, p_data, len, NULL, NULL);
+ }
+ 
++/* The size of what BTA AV passes with an event: most callers pass the
++ * member of tBTA_AV the event carries, not a whole tBTA_AV.
++ */
++static size_t bte_av_event_len(tBTA_AV_EVT event)
++{
++    switch (event) {
++    case BTA_AV_ENABLE_EVT:
++        return sizeof(tBTA_AV_ENABLE);
++    case BTA_AV_REGISTER_EVT:
++        return sizeof(tBTA_AV_REGISTER);
++    case BTA_AV_OPEN_EVT:
++        return sizeof(tBTA_AV_OPEN);
++    case BTA_AV_START_EVT:
++        return sizeof(tBTA_AV_START);
++    case BTA_AV_STOP_EVT:
++    case BTA_AV_SUSPEND_EVT:
++        return sizeof(tBTA_AV_SUSPEND);
++    case BTA_AV_PROTECT_REQ_EVT:
++        return sizeof(tBTA_AV_PROTECT_REQ);
++    case BTA_AV_PROTECT_RSP_EVT:
++        return sizeof(tBTA_AV_PROTECT_RSP);
++    case BTA_AV_RC_OPEN_EVT:
++        return sizeof(tBTA_AV_RC_OPEN);
++    case BTA_AV_RC_CLOSE_EVT:
++        return sizeof(tBTA_AV_RC_CLOSE);
++    case BTA_AV_RECONFIG_EVT:
++        return sizeof(tBTA_AV_RECONFIG);
++    case BTA_AV_PENDING_EVT:
++        return sizeof(tBTA_AV_PEND);
++    case BTA_AV_REJECT_EVT:
++        return sizeof(tBTA_AV_REJECT);
++    case BTA_AV_RC_FEAT_EVT:
++        return sizeof(tBTA_AV_RC_FEAT);
++    case BTA_AV_SET_DELAY_VALUE_EVT:
++    case BTA_AV_GET_DELAY_VALUE_EVT:
++        return sizeof(tBTA_AV_DELAY);
++    case BTA_AV_SNK_PSC_CFG_EVT:
++        return sizeof(tBTA_AV_SNK_PSC_CFG);
++    case BTA_AV_SEP_REG_EVT:
++        return sizeof(tBTA_AV_SEP_REG);
++#if BTA_AV_CA_INCLUDED
++    case BTA_AV_CA_STATUS_EVT:
++        return sizeof(tBTA_AV_CA_STATUS);
++    case BTA_AV_CA_DATA_EVT:
++        return sizeof(tBTA_AV_CA_DATA);
++#endif
++    default:
++        return sizeof(tBTA_AV);
++    }
++}
++
+ static void bte_av_callback(tBTA_AV_EVT event, tBTA_AV *p_data)
+ {
+     bt_status_t stat;
+     btc_msg_t msg;
++    tBTA_AV data;
++
++    /* Copy what was passed into a whole tBTA_AV, rather than read a whole
++     * tBTA_AV past the end of a smaller object.
++     */
++    memset(&data, 0, sizeof(data));
++    if (p_data) {
++        memcpy(&data, p_data, bte_av_event_len(event));
++    }
+ 
+     msg.sig = BTC_SIG_API_CB;
+     msg.pid = BTC_PID_A2DP;
+     msg.act = (uint8_t) event;
+-    stat = btc_transfer_context(&msg, p_data, sizeof(tBTA_AV),
++    stat = btc_transfer_context(&msg, &data, sizeof(tBTA_AV),
+                                     btc_av_event_deep_copy, btc_av_event_free_data);
+ 
+     if (stat) {

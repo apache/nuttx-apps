@@ -1,0 +1,62 @@
+bluedroid: declare the duplicate scan exceptional list API with LE 5.0 too
+
+esp_gap_ble_api.c builds esp_ble_gap_add_duplicate_scan_exceptional_device()
+and the two functions after it with LE 4.2 scanning or LE 5.0 extended
+scanning (BLE_42_SCAN_EN or BLE_50_EXTEND_SCAN_EN), but
+esp_gap_ble_api.h declares them, and the types they use, only when
+BLE_42_FEATURE_SUPPORT is TRUE, which it is not with LE 5.0 alone.
+ESP-IDF's own build does not notice: there the header is included before
+common/bt_target.h, with neither BLE_42_FEATURE_SUPPORT nor TRUE
+defined, and the test passes.  Declare them with LE 5.0 too.
+
+diff --git a/components/bt/host/bluedroid/api/include/api/esp_gap_ble_api.h b/components/bt/host/bluedroid/api/include/api/esp_gap_ble_api.h
+index efc0291..aa48c7e 100644
+--- a/components/bt/host/bluedroid/api/include/api/esp_gap_ble_api.h
++++ b/components/bt/host/bluedroid/api/include/api/esp_gap_ble_api.h
+@@ -835,16 +835,16 @@ typedef enum{
+     ESP_BLE_WHITELIST_ADD        = 0X01,    /*!< add address to whitelist */
+     ESP_BLE_WHITELIST_CLEAR      = 0x02,    /*!< clear all device in whitelist */
+ } esp_ble_wl_operation_t;
+-#if (BLE_42_FEATURE_SUPPORT == TRUE)
++#if (BLE_42_FEATURE_SUPPORT == TRUE) || (BLE_50_FEATURE_SUPPORT == TRUE)
+ typedef enum {
+     ESP_BLE_DUPLICATE_EXCEPTIONAL_LIST_ADD      = 0,  /*!< Add device info into duplicate scan exceptional list */
+     ESP_BLE_DUPLICATE_EXCEPTIONAL_LIST_REMOVE,        /*!< Remove device info from duplicate scan exceptional list */
+     ESP_BLE_DUPLICATE_EXCEPTIONAL_LIST_CLEAN,         /*!< Clean duplicate scan exceptional list */
+ } esp_bt_duplicate_exceptional_subcode_type_t;
+-#endif //#if (BLE_42_FEATURE_SUPPORT == TRUE)
++#endif //#if (BLE_42_FEATURE_SUPPORT == TRUE) || (BLE_50_FEATURE_SUPPORT == TRUE)
+ 
+ #define BLE_BIT(n) (1UL<<(n))
+-#if (BLE_42_FEATURE_SUPPORT == TRUE)
++#if (BLE_42_FEATURE_SUPPORT == TRUE) || (BLE_50_FEATURE_SUPPORT == TRUE)
+ typedef enum {
+     ESP_BLE_DUPLICATE_SCAN_EXCEPTIONAL_INFO_ADV_ADDR       = 0,  /*!< BLE advertising address , device info will be added into ESP_BLE_DUPLICATE_SCAN_EXCEPTIONAL_ADDR_LIST */
+     ESP_BLE_DUPLICATE_SCAN_EXCEPTIONAL_INFO_MESH_LINK_ID,        /*!< BLE mesh link ID, it is for BLE mesh, device info will be added into ESP_BLE_DUPLICATE_SCAN_EXCEPTIONAL_MESH_LINK_ID_LIST */
+@@ -866,7 +866,7 @@ typedef enum {
+     ESP_BLE_DUPLICATE_SCAN_EXCEPTIONAL_ALL_LIST                   = 0xFFFF,                 /*!< duplicate scan exceptional all list */
+ } esp_duplicate_scan_exceptional_list_type_t;
+ 
+-#endif //#if (BLE_42_FEATURE_SUPPORT == TRUE)
++#endif //#if (BLE_42_FEATURE_SUPPORT == TRUE) || (BLE_50_FEATURE_SUPPORT == TRUE)
+ 
+ typedef uint8_t esp_duplicate_info_t[ESP_BD_ADDR_LEN];
+ 
+@@ -3774,7 +3774,7 @@ esp_err_t esp_ble_gap_config_scan_rsp_data_raw(uint8_t *raw_data, uint32_t raw_d
+  */
+ esp_err_t esp_ble_gap_read_rssi(esp_bd_addr_t remote_addr);
+ 
+-#if (BLE_42_FEATURE_SUPPORT == TRUE)
++#if (BLE_42_FEATURE_SUPPORT == TRUE) || (BLE_50_FEATURE_SUPPORT == TRUE)
+ /**
+  * @brief           This function is called to add a device info into the duplicate scan exceptional list.
+  *
+@@ -3813,7 +3813,7 @@ esp_err_t esp_ble_gap_remove_duplicate_scan_exceptional_device(esp_ble_duplicate
+  *                  - other  : failed
+  */
+ esp_err_t esp_ble_gap_clean_duplicate_scan_exceptional_list(esp_duplicate_scan_exceptional_list_type_t list_type);
+-#endif // #if (BLE_42_FEATURE_SUPPORT == TRUE)
++#endif // #if (BLE_42_FEATURE_SUPPORT == TRUE) || (BLE_50_FEATURE_SUPPORT == TRUE)
+ 
+ #if (SMP_INCLUDED == TRUE)
+ /**

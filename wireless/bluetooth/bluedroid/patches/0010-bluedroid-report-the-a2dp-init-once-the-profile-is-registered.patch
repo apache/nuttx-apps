@@ -1,0 +1,36 @@
+bluedroid: report the A2DP init once the profile is registered
+
+btc_av_init() reports ESP_A2D_INIT_SUCCESS as soon as it has asked BTA AV
+to enable and register the profile.  The profile's handle comes later,
+with BTA_AV_REGISTER_EVT.  A connection requested at ESP_A2D_INIT_SUCCESS
+can reach the state machine first: BTA_AvOpen() is then called with
+handle 0, which opens nothing, and the state machine stays in OPENING
+(where BTA_AV_REGISTER_EVT is "unhandled").  Seen on a Raspberry Pi 4
+(four cores) with esp_a2d_source_connect() called at the event.  Report
+ESP_A2D_INIT_SUCCESS at BTA_AV_REGISTER_EVT.
+
+diff --git a/components/bt/host/bluedroid/btc/profile/std/a2dp/btc_av.c b/components/bt/host/bluedroid/btc/profile/std/a2dp/btc_av.c
+--- a/components/bt/host/bluedroid/btc/profile/std/a2dp/btc_av.c
++++ b/components/bt/host/bluedroid/btc/profile/std/a2dp/btc_av.c
+@@ -393,6 +393,9 @@
+ 
+     case BTA_AV_REGISTER_EVT:
+         btc_av_cb.bta_handle = ((tBTA_AV *)p_data)->registr.hndl;
++        /* A connection can be opened from now on: report the init */
++        param.a2d_prof_stat.init_state = ESP_A2D_INIT_SUCCESS;
++        btc_a2d_cb_to_app(ESP_A2D_PROF_STATE_EVT, &param);
+         break;
+     case BTA_AV_SEP_REG_EVT:
+         param.a2d_sep_reg_stat.seid = ((tBTA_AV *)p_data)->sep_reg.seid;
+@@ -1313,10 +1316,7 @@
+         g_a2dp_source_ongoing_deinit = false;
+         g_a2dp_sink_ongoing_deinit = false;
+ 
+-        esp_a2d_cb_param_t param;
+-        memset(&param, 0, sizeof(esp_a2d_cb_param_t));
+-        param.a2d_prof_stat.init_state = ESP_A2D_INIT_SUCCESS;
+-        btc_a2d_cb_to_app(ESP_A2D_PROF_STATE_EVT, &param);
++        /* ESP_A2D_INIT_SUCCESS is reported at BTA_AV_REGISTER_EVT */
+         return BT_STATUS_SUCCESS;
+     }
+ 
