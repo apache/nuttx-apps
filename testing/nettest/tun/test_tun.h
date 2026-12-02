@@ -58,6 +58,13 @@ void test_tun_tcp_connect_again(FAR void **state);
 void test_tun_tcp_connect_intr(FAR void **state);
 
 /****************************************************************************
+ * Name: test_tun_tcp_close_*
+ ****************************************************************************/
+
+void test_tun_tcp_close_lastack(FAR void **state);
+void test_tun_tcp_close_closing(FAR void **state);
+
+/****************************************************************************
  * Name: test_tun_tcp_lossy
  ****************************************************************************/
 

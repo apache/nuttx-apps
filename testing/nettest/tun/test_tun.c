@@ -50,6 +50,12 @@ int main(int argc, FAR char *argv[])
                                       test_tun_tcp_client_setup,
                                       test_tun_tcp_teardown),
 #endif
+      cmocka_unit_test_setup_teardown(test_tun_tcp_close_lastack,
+                                      test_tun_tcp_client_setup,
+                                      test_tun_tcp_teardown),
+      cmocka_unit_test_setup_teardown(test_tun_tcp_close_closing,
+                                      test_tun_tcp_client_setup,
+                                      test_tun_tcp_teardown),
       cmocka_unit_test_setup_teardown(test_tun_tcp_lossy,
                                       test_tun_tcp_setup,
                                       test_tun_tcp_teardown),
