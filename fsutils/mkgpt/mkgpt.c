@@ -196,15 +196,34 @@ int add_ptn(FAR struct efi_ptable_s *ptbl, uint64_t first, uint64_t last,
       return -1;
     }
 
+  if (strlen(name) > EFI_NAMELEN)
+    {
+      fprintf(stderr, "partition name too long: %s\n", name);
+      return -1;
+    }
+
+  for (n = 0; n < EFI_NAMELEN && name[n]; n++)
+    {
+      entry[hdr->entries_count].name[n] = name[n];
+    }
+
+  for (n = 0; n < hdr->entries_count; n++)
+    {
+      if (memcmp(entry[n].name, entry[hdr->entries_count].name,
+                 sizeof(entry[0].name)) == 0)
+        {
+          memset(entry[hdr->entries_count].name, 0,
+                 sizeof(entry[0].name));
+          fprintf(stderr, "duplicate partition name: %s\n", name);
+          return -1;
+        }
+    }
+
   memcpy(entry[hdr->entries_count].type_uuid, type, 16);
   get_uuid(entry[hdr->entries_count].uniq_uuid);
   entry[hdr->entries_count].first_lba = first;
   entry[hdr->entries_count].last_lba = last;
   entry[hdr->entries_count].attr = 1ull << 63;
-  for (n = 0; n < EFI_NAMELEN && *name; n++)
-    {
-      entry[hdr->entries_count].name[n] = *name++;
-    }
 
   hdr->entries_count++;
   return 0;
