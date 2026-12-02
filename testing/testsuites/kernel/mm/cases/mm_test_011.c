@@ -45,6 +45,7 @@
 
 #define MM11_CHUNKSIZE   4
 #define MM11_EXPANDSIZE  4096
+#define MM11_DICTSIZE    4096
 
 /****************************************************************************
  * Private Functions
@@ -89,7 +90,7 @@ void test_nuttx_mm11(FAR void **state)
                                 sizeof(poolsize) / sizeof(poolsize[0]),
                                 mm11_alloc, mm11_alloc_size, mm11_free,
                                 NULL, MM11_CHUNKSIZE, MM11_EXPANDSIZE,
-                                MM11_CHUNKSIZE);
+                                MM11_DICTSIZE);
   assert_non_null(mpool);
 
   /* A small request is served by the smallest pool. */
