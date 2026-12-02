@@ -307,7 +307,7 @@ static int parse_ptn(FAR struct efi_ptable_s *ptbl, FAR char *x,
 
   if (*y == '0')
     {
-      sz = ptbl->header.last_lba - *lba;
+      sz = ptbl->header.last_lba - *lba + 1;
     }
   else
     {
@@ -487,7 +487,7 @@ int main(int argc, FAR char **argv)
   hdr->header_lba = 1;
   hdr->backup_lba = sz - 1;
   hdr->first_lba = 34;
-  hdr->last_lba = sz - 33;
+  hdr->last_lba = sz - 34;
   get_uuid(hdr->volume_uuid);
   hdr->entries_lba = 2;
   hdr->entries_count = 0;
