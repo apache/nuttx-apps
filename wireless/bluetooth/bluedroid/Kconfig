@@ -158,4 +158,24 @@ config BLUEDROID_SMP
 	---help---
 		The Security Manager computes its keys with TinyCrypt.
 
+config BLUEDROID_DEMO
+	tristate "bluedroid command"
+	default n
+	---help---
+		The "bluedroid" command: it starts the stack, shows the
+		controller's version and address and the stack's local name, and
+		stops the stack.
+
+if BLUEDROID_DEMO
+
+config BLUEDROID_DEMO_PRIORITY
+	int "bluedroid command priority"
+	default 100
+
+config BLUEDROID_DEMO_STACKSIZE
+	int "bluedroid command stack size"
+	default 8192
+
+endif # BLUEDROID_DEMO
+
 endif # BLUEDROID
