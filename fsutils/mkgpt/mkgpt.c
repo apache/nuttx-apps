@@ -594,7 +594,11 @@ int main(int argc, FAR char **argv)
       goto out;
     }
 
-  fsync(fd);
+  if (fsync(fd) < 0)
+    {
+      fprintf(stderr, "error syncing partition tables\n");
+      goto out;
+    }
 
   ret = 0;
 
