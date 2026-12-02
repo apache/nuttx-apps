@@ -89,8 +89,8 @@ void test_nuttx_mm11(FAR void **state)
   mpool = mempool_multiple_init("mmtest_mm11", poolsize,
                                 sizeof(poolsize) / sizeof(poolsize[0]),
                                 mm11_alloc, mm11_alloc_size, mm11_free,
-                                NULL, MM11_CHUNKSIZE, MM11_EXPANDSIZE,
-                                MM11_DICTSIZE);
+                                NULL, MM11_CHUNKSIZE, MM11_CHUNKSIZE,
+                                MM11_EXPANDSIZE, MM11_DICTSIZE);
   assert_non_null(mpool);
 
   /* A small request is served by the smallest pool. */
