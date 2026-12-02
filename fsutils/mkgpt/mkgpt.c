@@ -596,6 +596,8 @@ int main(int argc, FAR char **argv)
 
   fsync(fd);
 
+  ret = 0;
+
 out:
   free(ptbl);
 err:
