@@ -732,6 +732,78 @@ static void tun_client_connected(int fd)
   assert_int_equal(err, 0);
 }
 
+/* Wait for a segment of the connection with all the flags of want */
+
+static bool tun_wait_flags(FAR struct tun_state_s *st, uint8_t want,
+                           FAR struct tun_seg_s *seg)
+{
+  uint32_t end = tun_now_ms() + TUN_WAIT_MS;
+  bool again;
+  int left;
+
+  while ((left = (int)(end - tun_now_ms())) > 0)
+    {
+      if (tun_recv_seg(st, seg, left, &again) == 1 &&
+          (seg->flags & want) == want)
+        {
+          return true;
+        }
+    }
+
+  return false;
+}
+
+/* A client of the TUN interface connected to the peer.  st->isn is the
+ * ISN of the client.
+ */
+
+static int tun_client_open(FAR struct tun_state_s *st)
+{
+  struct sockaddr_in peer;
+  struct tun_seg_s seg;
+  bool again;
+  int fd;
+
+  fd = tun_client(st, SOCK_NONBLOCK, &peer);
+  assert_int_equal(connect(fd, (FAR struct sockaddr *)&peer, sizeof(peer)),
+                   -1);
+  assert_int_equal(errno, EINPROGRESS);
+  assert_int_equal(tun_recv_seg(st, &seg, TUN_WAIT_MS, &again), 1);
+  assert_int_equal(seg.flags & (TCP_SYN | TCP_ACK | TCP_RST), TCP_SYN);
+  st->isn = seg.seq;
+  tun_send_tcp(st, seg.seq + 1, TCP_SYN | TCP_ACK, 65535);
+  tun_client_connected(fd);
+
+  /* Read the ACK of the client: the next write to the TUN device waits
+   * until the reply to the last one is read.
+   */
+
+  assert_true(tun_wait_flags(st, TCP_ACK, &seg));
+  return fd;
+}
+
+/* The FIN of the peer again, with the ACK of the FIN of the client.  The
+ * segment is old, but its ACK is new.
+ */
+
+static void tun_send_oldfin(FAR struct tun_state_s *st)
+{
+  struct tun_seg_s seg;
+  bool again;
+
+  st->pseq--;
+  tun_send_tcp(st, st->isn + 2, TCP_FIN | TCP_ACK, 65535);
+  st->pseq++;
+
+  /* Read the replies: the next segment then answers the check of the
+   * case.
+   */
+
+  while (tun_recv_seg(st, &seg, TUN_QUIET_MS, &again) == 1)
+    {
+    }
+}
+
 /* A signal handler that does nothing: the signal ends a wait */
 
 #ifndef CONFIG_DISABLE_ALL_SIGNALS
@@ -951,6 +1023,87 @@ void test_tun_tcp_connect_intr(FAR void **state)
   assert_int_equal(ntohs(addr.sin_port), st->pport);
 }
 #endif
+
+/****************************************************************************
+ * Name: test_tun_tcp_close_lastack
+ *
+ * Description:
+ *   The peer closes first, and the client closes after the end of the
+ *   stream: LAST_ACK.  The peer then sends its FIN again with the ACK of
+ *   the FIN of the client.  The segment is old, but the ACK ends the
+ *   connection: the next segment of the peer gets a RST.
+ *
+ ****************************************************************************/
+
+void test_tun_tcp_close_lastack(FAR void **state)
+{
+  FAR struct tun_state_s *st = *state;
+  struct tun_seg_s seg;
+  struct pollfd pfd;
+  char c;
+  int fd;
+
+  fd = tun_client_open(st);
+  tun_send_tcp(st, st->isn + 1, TCP_FIN | TCP_ACK, 65535);
+  st->pseq++;
+
+  pfd.fd      = fd;
+  pfd.events  = POLLIN;
+  pfd.revents = 0;
+  assert_int_equal(poll(&pfd, 1, TUN_WAIT_MS), 1);
+  assert_int_equal(read(fd, &c, 1), 0);
+  close(fd);
+  st->fd2 = -1;
+
+  assert_true(tun_wait_flags(st, TCP_FIN, &seg));
+  assert_int_equal(seg.seq, st->isn + 1);
+
+  tun_send_oldfin(st);
+  tun_send_tcp(st, st->isn + 2, TCP_ACK, 65535);
+  assert_true(tun_wait_flags(st, TCP_RST, &seg));
+}
+
+/****************************************************************************
+ * Name: test_tun_tcp_close_closing
+ *
+ * Description:
+ *   The client and the peer close at the same time: the FIN of the peer
+ *   does not acknowledge the FIN of the client (CLOSING).  The peer then
+ *   sends its FIN again with the ACK of the FIN of the client.  The
+ *   segment is old, but the ACK moves the connection to TIME_WAIT.
+ *
+ ****************************************************************************/
+
+void test_tun_tcp_close_closing(FAR void **state)
+{
+  FAR struct tun_state_s *st = *state;
+  struct tun_seg_s seg;
+  int fd;
+
+  fd = tun_client_open(st);
+  close(fd);
+  st->fd2 = -1;
+
+  assert_true(tun_wait_flags(st, TCP_FIN, &seg));
+  assert_int_equal(seg.seq, st->isn + 1);
+
+  tun_send_tcp(st, st->isn + 1, TCP_FIN | TCP_ACK, 65535);
+  st->pseq++;
+  assert_true(tun_wait_flags(st, TCP_ACK, &seg));
+  assert_int_equal(seg.ack, st->pseq);
+
+  tun_send_oldfin(st);
+
+  /* In TIME_WAIT an ACK of the peer gets an ACK.  In CLOSING it gets no
+   * reply.
+   */
+
+  tun_send_tcp(st, st->isn + 2, TCP_ACK, 65535);
+  assert_true(tun_wait_flags(st, TCP_ACK, &seg));
+  assert_int_equal(seg.flags & (TCP_RST | TCP_FIN), 0);
+  assert_int_equal(seg.seq, st->isn + 2);
+  assert_int_equal(seg.ack, st->pseq);
+}
 
 /****************************************************************************
  * Name: test_tun_tcp_lossy

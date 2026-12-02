@@ -168,5 +168,7 @@ config TESTING_NET_TUN
 		minute.
 		Two more cases check that a signal ends a read() and a write()
 		that wait on the TUN device (EINTR).
+		Two cases check the end of a connection when an old segment of
+		the peer acknowledges the FIN (LAST_ACK and CLOSING).
 
 endif
