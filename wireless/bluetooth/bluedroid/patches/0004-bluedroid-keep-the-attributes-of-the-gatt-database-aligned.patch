@@ -1,0 +1,37 @@
+bluedroid: keep the attributes of the GATT database aligned
+
+A service's attributes (tGATT_ATTR16/32/128) are carved one after the
+other out of a buffer.  Between them, copy_extra_byte_in_db() takes the
+bytes of an attribute value, of any length, and so leaves the next
+attribute at an address of any alignment: misaligned accesses to its
+pointers and 16-bit fields (undefined behaviour, reported by
+-fsanitize=alignment on a 64-bit target).  Round what it takes up to the
+size of a pointer.
+
+diff --git a/components/bt/host/bluedroid/stack/gatt/gatt_db.c b/components/bt/host/bluedroid/stack/gatt/gatt_db.c
+index ca27470..37df4b8 100644
+--- a/components/bt/host/bluedroid/stack/gatt/gatt_db.c
++++ b/components/bt/host/bluedroid/stack/gatt/gatt_db.c
+@@ -1458,8 +1458,10 @@ static BOOLEAN deallocate_attr_in_db(tGATT_SVC_DB *p_db, void *p_attr)
+ static BOOLEAN copy_extra_byte_in_db(tGATT_SVC_DB *p_db, void **p_dst, UINT16 len)
+ {
+     UINT8 *p = (UINT8 *)*p_dst;
++    /* Keep the attributes allocated after these bytes aligned */
++    UINT16 size = (len + sizeof(void *) - 1) & ~(sizeof(void *) - 1);
+ 
+-    if (p_db->mem_free < len) {
++    if (p_db->mem_free < size) {
+         if (!allocate_svc_db_buf(p_db)) {
+             GATT_TRACE_ERROR("copy_extra_byte_in_db failed, no resources\n");
+             return FALSE;
+@@ -1467,8 +1469,8 @@ static BOOLEAN copy_extra_byte_in_db(tGATT_SVC_DB *p_db, void **p_dst, UINT16 le
+     }
+ 
+     p = p_db->p_free_mem;
+-    p_db->p_free_mem += len;
+-    p_db->mem_free -= len;
++    p_db->p_free_mem += size;
++    p_db->mem_free -= size;
+     memset((void *)p, 0, len);
+     *p_dst = (void *)p;
+ 

@@ -1,0 +1,23 @@
+bluedroid: align the arguments of BTC messages
+
+A BTC message (btc_msg_t) carries its arguments in arg[], after four
+bytes of header, in the same allocation.  The arguments are structures
+and unions with pointers (esp_bt_gap_cb_param_t and others), which on a
+64-bit target need 8-byte alignment; at offset 4 every access to them is
+misaligned (undefined behaviour, reported by -fsanitize=alignment, and a
+fault where the CPU checks alignment).  Align arg[] to a pointer: nothing
+changes on 32-bit targets.
+
+diff --git a/components/bt/common/btc/include/btc/btc_task.h b/components/bt/common/btc/include/btc/btc_task.h
+index b83d52f..52a5189 100644
+--- a/components/bt/common/btc/include/btc/btc_task.h
++++ b/components/bt/common/btc/include/btc/btc_task.h
+@@ -20,7 +20,7 @@ typedef struct btc_msg {
+     uint8_t aid;    //application id
+     uint8_t pid;    //profile id
+     uint8_t act;    //profile action, defined in seprerate header files
+-    UINT8   arg[0]; //param for btc function or function param
++    UINT8   arg[0] __attribute__((aligned(sizeof(void *)))); //param for btc function or function param
+ } btc_msg_t;
+ 
+ typedef struct btc_adv_packet {

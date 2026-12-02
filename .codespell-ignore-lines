@@ -16,3 +16,4 @@
 /* ANS service */
  * apps/testing/drivers/ser/ser.c
     long_options[n].name    = "OptionA"; \
+         btc_av_cb.bta_handle = ((tBTA_AV *)p_data)->registr.hndl;

@@ -1,0 +1,57 @@
+bluedroid: copy only what each AVDTP event carries
+
+AVDTP passes its events to BTA AV with the member of tAVDT_CTRL the
+event carries (a tAVDT_OPEN, a tAVDT_EVT_HDR ...) cast to a tAVDT_CTRL,
+and bta_av_proc_stream_evt() copies sizeof(tAVDT_CTRL) bytes from it: a
+read past the end of the caller's variable (reported by AddressSanitizer
+when a stream opens, AVDT_OPEN_CFM_EVT from avdt_scb_hdl_tc_open()).
+Copy the size of what the event carries into the zeroed message.
+
+diff --git a/components/bt/host/bluedroid/bta/av/bta_av_aact.c b/components/bt/host/bluedroid/bta/av/bta_av_aact.c
+index 269f4c1..374001a 100644
+--- a/components/bt/host/bluedroid/bta/av/bta_av_aact.c
++++ b/components/bt/host/bluedroid/bta/av/bta_av_aact.c
+@@ -404,6 +404,33 @@ static BOOLEAN bta_av_next_getcap(tBTA_AV_SCB *p_scb, tBTA_AV_DATA *p_data)
+ 
+ }
+ 
++/* The size of what AVDTP passes with an event: callers pass the member of
++ * tAVDT_CTRL the event carries, often in a variable of that type only.
++ */
++static size_t bta_av_avdt_ctrl_len(UINT8 event)
++{
++    switch (event) {
++    case AVDT_DISCOVER_CFM_EVT:
++        return sizeof(tAVDT_DISCOVER);
++    case AVDT_GETCAP_CFM_EVT:
++    case AVDT_RECONFIG_CFM_EVT:
++    case AVDT_RECONFIG_IND_EVT:
++        return sizeof(tAVDT_CONFIG);
++    case AVDT_OPEN_CFM_EVT:
++    case AVDT_OPEN_IND_EVT:
++        return sizeof(tAVDT_OPEN);
++    case AVDT_CONFIG_IND_EVT:
++        return sizeof(tAVDT_SETCONFIG);
++    case AVDT_SECURITY_CFM_EVT:
++    case AVDT_SECURITY_IND_EVT:
++        return sizeof(tAVDT_SECURITY);
++    case AVDT_DELAY_REPORT_EVT:
++        return sizeof(tAVDT_DELAY_RPT);
++    default:
++        return sizeof(tAVDT_EVT_HDR);
++    }
++}
++
+ /*******************************************************************************
+ **
+ ** Function         bta_av_proc_stream_evt
+@@ -449,7 +476,8 @@ static void bta_av_proc_stream_evt(UINT8 handle, BD_ADDR bd_addr, UINT8 event, t
+         }
+ 
+         if (p_data != NULL) {
+-            memcpy(&p_msg->msg, p_data, sizeof (tAVDT_CTRL));
++            memset(&p_msg->msg, 0, sizeof(tAVDT_CTRL));
++            memcpy(&p_msg->msg, p_data, bta_av_avdt_ctrl_len(event));
+             /* copy config params to event message buffer */
+             switch (event) {
+             case AVDT_RECONFIG_CFM_EVT:

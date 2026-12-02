@@ -1,0 +1,22 @@
+bluedroid: add the default resolving list entry only with a resolving list
+
+btm_ble_add_default_entry_to_resolving_list() sends LE Add Device To
+Resolving List to every LE controller, while the resolving list itself
+is set up only when the controller supports LL privacy and reports a
+list (btm_devctl.c).  A controller without one rejects the command as
+unknown.  Check the same as btm_devctl.c does.
+
+diff --git a/components/bt/host/bluedroid/stack/btm/btm_ble_privacy.c b/components/bt/host/bluedroid/stack/btm/btm_ble_privacy.c
+index 592ef64..938020b 100644
+--- a/components/bt/host/bluedroid/stack/btm/btm_ble_privacy.c
++++ b/components/bt/host/bluedroid/stack/btm/btm_ble_privacy.c
+@@ -1205,7 +1205,8 @@ void btm_ble_resolving_list_cleanup(void)
+ void btm_ble_add_default_entry_to_resolving_list(void)
+ {
+     const controller_t *controller = controller_get_interface();
+-    if (!controller->supports_ble()) {
++    if (!controller->supports_ble() || !controller->supports_ble_privacy() ||
++        controller->get_ble_resolving_list_max_size() == 0) {
+         return;
+     }
+     /*

@@ -1,0 +1,25 @@
+bluedroid: build without background connections
+
+BTM_BleSetBgConnType() exists only when BLE_GATT_BGCONN is TRUE, but
+bta_dm_ble_set_bg_conn_type() calls it in every configuration.  With
+BLE_GATT_BGCONN FALSE (the default) the reference resolves only when the
+linker drops the unused function (--gc-sections).  Call it only when it
+exists.
+
+diff --git a/components/bt/host/bluedroid/bta/dm/bta_dm_act.c b/components/bt/host/bluedroid/bta/dm/bta_dm_act.c
+index a886bbe..848fa67 100644
+--- a/components/bt/host/bluedroid/bta/dm/bta_dm_act.c
++++ b/components/bt/host/bluedroid/bta/dm/bta_dm_act.c
+@@ -5290,8 +5290,12 @@ void bta_dm_security_grant (tBTA_DM_MSG *p_data)
+ *******************************************************************************/
+ void bta_dm_ble_set_bg_conn_type (tBTA_DM_MSG *p_data)
+ {
++#if (BLE_GATT_BGCONN == TRUE)
+     BTM_BleSetBgConnType(p_data->ble_set_bd_conn_type.bg_conn_type,
+                          p_data->ble_set_bd_conn_type.p_select_cback);
++#else
++    UNUSED(p_data);
++#endif
+ }
+ 
+ /*******************************************************************************

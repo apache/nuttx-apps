@@ -1,0 +1,30 @@
+bluedroid: tell an external HCI driver when the HAL closes
+
+With an external controller (host-only build), the HCI driver hands
+packets to host_recv_pkt_cb() from a thread of its own, through the
+callbacks the HAL registered when it opened.  hal_close() then frees the
+receive queues and the event that callback uses, while the driver may
+be in the callback: a use after free.  Before freeing them, register
+empty callbacks with the driver, so that it stops handing packets over
+(a driver can wait there for a packet in progress).
+
+diff --git a/components/bt/host/bluedroid/hci/hci_hal_h4.c b/components/bt/host/bluedroid/hci/hci_hal_h4.c
+index d24f558..3dd1e8f 100644
+--- a/components/bt/host/bluedroid/hci/hci_hal_h4.c
++++ b/components/bt/host/bluedroid/hci/hci_hal_h4.c
+@@ -197,6 +197,15 @@ static bool hal_open(const hci_hal_callbacks_t *upper_callbacks, void *task_thre
+ 
+ static void hal_close(void)
+ {
++#if (BT_CONTROLLER_INCLUDED != TRUE)
++    /* An external HCI driver hands packets to host_recv_pkt_cb() from its
++     * own thread: tell it to stop (no callbacks) before the queues the
++     * callback uses are freed.
++     */
++    static const esp_bluedroid_hci_driver_callbacks_t no_host_cb = { 0 };
++
++    hci_host_register_callback(&no_host_cb);
++#endif
+     hci_hal_env_deinit();
+ }
+ 

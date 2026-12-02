@@ -1,0 +1,52 @@
+bluedroid: make the 32-bit types of the SBC codec 32 bits wide
+
+The SBC encoder's SINT32 is a long, and so are the decoder's OI_INT32
+and OI_UINT32 for the CPU type it is built for (OI_CPU_ARM7_LEND).  On a
+64-bit target a long has 64 bits: the encoder then moves pairs of 16-bit
+samples through 64-bit words (misaligned, and the wrong amount of data:
+reported by -fsanitize=alignment in SbcAnalysisFilter8()), and the
+decoder sizes its buffers with sizeof(OI_INT32).  A 1 kHz tone encoded
+on x86_64 and decoded by another SBC decoder came back with 23% of its
+power at other frequencies; with int32_t, as a 1000 Hz tone of the input
+amplitude.  Use int32_t and uint32_t, which are the same as long on the
+32-bit targets of ESP-IDF.
+
+diff --git a/components/bt/host/bluedroid/external/sbc/decoder/include/oi_cpu_dep.h b/components/bt/host/bluedroid/external/sbc/decoder/include/oi_cpu_dep.h
+index dfa52c1..d771bca 100644
+--- a/components/bt/host/bluedroid/external/sbc/decoder/include/oi_cpu_dep.h
++++ b/components/bt/host/bluedroid/external/sbc/decoder/include/oi_cpu_dep.h
+@@ -18,6 +18,8 @@
+  ******************************************************************************/
+ #ifndef _OI_CPU_DEP_H
+ #define _OI_CPU_DEP_H
++
++#include <stdint.h>
+ /**
+  * @file
+  * This file contains definitions for characteristics of the target CPU and
+@@ -308,10 +310,10 @@ typedef OI_UINT32 OI_ELEMENT_UNION; /**< Type for first element of a union to su
+ 
+ typedef signed char     OI_INT8;   /**< 8-bit signed integer values use native signed character data type for ARM7 processor. */
+ typedef signed short    OI_INT16;  /**< 16-bit signed integer values use native signed short integer data type for ARM7 processor. */
+-typedef signed long     OI_INT32;  /**< 32-bit signed integer values use native signed long integer data type for ARM7 processor. */
++typedef int32_t         OI_INT32;  /**< 32-bit signed integer values use native signed long integer data type for ARM7 processor. */
+ typedef unsigned char   OI_UINT8;  /**< 8-bit unsigned integer values use native unsigned character data type for ARM7 processor. */
+ typedef unsigned short  OI_UINT16; /**< 16-bit unsigned integer values use native unsigned short integer data type for ARM7 processor. */
+-typedef unsigned long   OI_UINT32; /**< 32-bit unsigned integer values use native unsigned long integer data type for ARM7 processor. */
++typedef uint32_t        OI_UINT32; /**< 32-bit unsigned integer values use native unsigned long integer data type for ARM7 processor. */
+ 
+ typedef void *OI_ELEMENT_UNION;  /**< Type for first element of a union to support all data types up to pointer width. */
+ 
+diff --git a/components/bt/host/bluedroid/external/sbc/encoder/include/sbc_types.h b/components/bt/host/bluedroid/external/sbc/encoder/include/sbc_types.h
+index c6e4575..37dc76f 100644
+--- a/components/bt/host/bluedroid/external/sbc/encoder/include/sbc_types.h
++++ b/components/bt/host/bluedroid/external/sbc/encoder/include/sbc_types.h
+@@ -34,7 +34,7 @@
+ #include "stack/bt_types.h"
+ 
+ typedef short SINT16;
+-typedef long SINT32;
++typedef int32_t SINT32;
+ 
+ #if (SBC_IPAQ_OPT == TRUE)
+ 

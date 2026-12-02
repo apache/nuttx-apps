@@ -1,0 +1,114 @@
+bluedroid: carry pointers in timer parameters
+
+The timer entries of the stack (TIMER_LIST_ENT) keep a pointer to the
+control block, or to the function to call, in their "param" field,
+whose type TIMER_PARAM_TYPE is UINT32.  On a 64-bit target the
+pointers lose their upper half.  Make the type uintptr_t, which is
+UINT32 on the 32-bit targets of ESP-IDF, and store the pointers
+through it.
+
+diff --git a/components/bt/host/bluedroid/common/include/common/bt_target.h b/components/bt/host/bluedroid/common/include/common/bt_target.h
+index 545f6b3..1ef70d2 100644
+--- a/components/bt/host/bluedroid/common/include/common/bt_target.h
++++ b/components/bt/host/bluedroid/common/include/common/bt_target.h
+@@ -1794,7 +1794,7 @@
+ 
+ 
+ #ifndef TIMER_PARAM_TYPE
+-#define TIMER_PARAM_TYPE    UINT32
++#define TIMER_PARAM_TYPE    uintptr_t
+ #endif
+ 
+ /******************************************************************************
+diff --git a/components/bt/host/bluedroid/stack/avdt/avdt_ccb.c b/components/bt/host/bluedroid/stack/avdt/avdt_ccb.c
+index a18535d..a9c2369 100644
+--- a/components/bt/host/bluedroid/stack/avdt/avdt_ccb.c
++++ b/components/bt/host/bluedroid/stack/avdt/avdt_ccb.c
+@@ -389,7 +389,7 @@ tAVDT_CCB *avdt_ccb_alloc(BD_ADDR bd_addr)
+                 p_ccb = NULL;
+                 break;
+             }
+-            p_ccb->timer_entry.param = (UINT32) p_ccb;
++            p_ccb->timer_entry.param = (TIMER_PARAM_TYPE) p_ccb;
+             AVDT_TRACE_DEBUG("avdt_ccb_alloc %d\n", i);
+             break;
+         }
+diff --git a/components/bt/host/bluedroid/stack/avdt/avdt_scb.c b/components/bt/host/bluedroid/stack/avdt/avdt_scb.c
+index dbebc48..d11c454 100644
+--- a/components/bt/host/bluedroid/stack/avdt/avdt_scb.c
++++ b/components/bt/host/bluedroid/stack/avdt/avdt_scb.c
+@@ -631,7 +631,7 @@ tAVDT_SCB *avdt_scb_alloc(tAVDT_CS *p_cs)
+ #endif
+             }
+ #endif
+-            p_scb->timer_entry.param = (UINT32) p_scb;
++            p_scb->timer_entry.param = (TIMER_PARAM_TYPE) p_scb;
+             AVDT_TRACE_DEBUG("avdt_scb_alloc hdl=%d, psc_mask:0x%x\n", i + 1, p_cs->cfg.psc_mask);
+             break;
+         }
+diff --git a/components/bt/host/bluedroid/stack/btm/btm_sec.c b/components/bt/host/bluedroid/stack/btm/btm_sec.c
+index 04f8c55..79bbaec 100644
+--- a/components/bt/host/bluedroid/stack/btm/btm_sec.c
++++ b/components/bt/host/bluedroid/stack/btm/btm_sec.c
+@@ -3955,7 +3955,7 @@ static void btm_sec_auth_collision (UINT16 handle)
+             }
+ 
+             btm_cb.p_collided_dev_rec = p_dev_rec;
+-            btm_cb.sec_collision_tle.param = (UINT32) btm_sec_collision_timeout;
++            btm_cb.sec_collision_tle.param = (TIMER_PARAM_TYPE) btm_sec_collision_timeout;
+             btu_start_timer (&btm_cb.sec_collision_tle, BTU_TTYPE_USER_FUNC, BT_1SEC_TIMEOUT);
+         }
+     }
+@@ -4484,7 +4484,7 @@ void btm_sec_connected (UINT8 *bda, UINT16 handle, UINT8 status, UINT8 enc_mode)
+                         /* Start timer with 0 to initiate connection with new LCB */
+                         /* because L2CAP will delete current LCB with this event  */
+                         btm_cb.p_collided_dev_rec = p_dev_rec;
+-                        btm_cb.sec_collision_tle.param = (UINT32) btm_sec_connect_after_reject_timeout;
++                        btm_cb.sec_collision_tle.param = (TIMER_PARAM_TYPE) btm_sec_connect_after_reject_timeout;
+                         btu_start_timer (&btm_cb.sec_collision_tle, BTU_TTYPE_USER_FUNC, 0);
+                     } else {
+                         btm_sec_change_pairing_state (BTM_PAIR_STATE_GET_REM_NAME);
+@@ -4532,7 +4532,7 @@ void btm_sec_connected (UINT8 *bda, UINT16 handle, UINT8 status, UINT8 enc_mode)
+                 /* Start timer with 0 to initiate connection with new LCB */
+                 /* because L2CAP will delete current LCB with this event  */
+                 btm_cb.p_collided_dev_rec = p_dev_rec;
+-                btm_cb.sec_collision_tle.param = (UINT32) btm_sec_connect_after_reject_timeout;
++                btm_cb.sec_collision_tle.param = (TIMER_PARAM_TYPE) btm_sec_connect_after_reject_timeout;
+                 btu_start_timer (&btm_cb.sec_collision_tle, BTU_TTYPE_USER_FUNC, 0);
+             }
+ 
+diff --git a/components/bt/host/bluedroid/stack/rfcomm/rfc_utils.c b/components/bt/host/bluedroid/stack/rfcomm/rfc_utils.c
+index d3ad4ea..79948eb 100644
+--- a/components/bt/host/bluedroid/stack/rfcomm/rfc_utils.c
++++ b/components/bt/host/bluedroid/stack/rfcomm/rfc_utils.c
+@@ -224,7 +224,7 @@ void rfc_timer_start (tRFC_MCB *p_mcb, UINT16 timeout)
+ 
+     RFCOMM_TRACE_EVENT ("rfc_timer_start - timeout:%d", timeout);
+ 
+-    p_tle->param = (UINT32)p_mcb;
++    p_tle->param = (TIMER_PARAM_TYPE)p_mcb;
+ 
+     btu_start_timer (p_tle, BTU_TTYPE_RFCOMM_MFC, timeout);
+ }
+@@ -271,7 +271,7 @@ void rfc_port_timer_start (tPORT *p_port, UINT16 timeout)
+ 
+     RFCOMM_TRACE_EVENT ("rfc_port_timer_start - timeout:%d", timeout);
+ 
+-    p_tle->param = (UINT32)p_port;
++    p_tle->param = (TIMER_PARAM_TYPE)p_port;
+ 
+     btu_start_timer (p_tle, BTU_TTYPE_RFCOMM_PORT, timeout);
+ }
+diff --git a/components/bt/host/bluedroid/stack/sdp/sdp_utils.c b/components/bt/host/bluedroid/stack/sdp/sdp_utils.c
+index 9da2d33..9774901 100644
+--- a/components/bt/host/bluedroid/stack/sdp/sdp_utils.c
++++ b/components/bt/host/bluedroid/stack/sdp/sdp_utils.c
+@@ -122,7 +122,7 @@ tCONN_CB *sdpu_allocate_ccb (void)
+             btu_free_timer(&p_ccb->timer_entry);
+             memset (p_ccb, 0, sizeof (tCONN_CB));
+ 
+-            p_ccb->timer_entry.param = (UINT32) p_ccb;
++            p_ccb->timer_entry.param = (TIMER_PARAM_TYPE) p_ccb;
+ 
+             return (p_ccb);
+         }
