@@ -24,6 +24,7 @@
  * Included Files
  ****************************************************************************/
 
+#include <errno.h>
 #include <fcntl.h>
 #include <inttypes.h>
 #include <stdbool.h>
@@ -266,29 +267,46 @@ static void show(FAR struct efi_ptable_s *ptbl)
 
 static uint64_t parse_size(FAR const char *sz)
 {
+  FAR char *end;
   size_t l = strlen(sz);
-  uint64_t n = strtoull(sz, 0, 0);
+  uint64_t mul = 1;
+  uint64_t n;
 
-  if (l)
+  if (l && strchr("kKmMgG", sz[l - 1]))
     {
       switch (sz[l - 1])
         {
           case 'k':
           case 'K':
-            n *= 1024;
+            mul = 1024;
             break;
           case 'm':
           case 'M':
-            n *= 1024 * 1024;
+            mul = 1024 * 1024;
             break;
           case 'g':
           case 'G':
-            n *= 1024 * 1024 * 1024;
+            mul = 1024ULL * 1024 * 1024;
             break;
         }
+
+      l--;
     }
 
-  return n;
+  if (sz[0] == '+' || sz[0] == '-')
+    {
+      return 0;
+    }
+
+  errno = 0;
+  n = strtoull(sz, &end, 0);
+  if (end == sz || (size_t)(end - sz) != l || errno == ERANGE ||
+      n > UINT64_MAX / mul)
+    {
+      return 0;
+    }
+
+  return n * mul;
 }
 
 static int parse_ptn(FAR struct efi_ptable_s *ptbl, FAR char *x,
