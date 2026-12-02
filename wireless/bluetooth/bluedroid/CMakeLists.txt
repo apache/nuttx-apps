@@ -263,4 +263,22 @@ ${BLUEDROID_URL} ${CONFIG_BLUEDROID_VERSION}"
   target_include_directories(bluedroid PUBLIC ${BLUEDROID_API_INCDIRS})
   target_include_directories(bluedroid PRIVATE ${BLUEDROID_INCDIRS})
 
+  if(CONFIG_BLUEDROID_DEMO)
+    nuttx_add_application(
+      NAME
+      bluedroid
+      PRIORITY
+      ${CONFIG_BLUEDROID_DEMO_PRIORITY}
+      STACKSIZE
+      ${CONFIG_BLUEDROID_DEMO_STACKSIZE}
+      MODULE
+      ${CONFIG_BLUEDROID_DEMO}
+      INCLUDE_DIRECTORIES
+      $<GENEX_EVAL:$<TARGET_PROPERTY:bluedroid,INTERFACE_INCLUDE_DIRECTORIES>>
+      SRCS
+      bluedroid_main.c
+      DEPENDS
+      bluedroid)
+  endif()
+
 endif()

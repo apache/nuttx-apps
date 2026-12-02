@@ -174,6 +174,14 @@ $(foreach f,$(BLUEDROID_SRCS),$(eval $(f)_CELFFLAGS += $(BLUEDROID_CFLAGS)))
 $(foreach f,$(BLUEDROID_SBC),$(eval $(f)_CFLAGS += -fwrapv))
 $(foreach f,$(BLUEDROID_SBC),$(eval $(f)_CELFFLAGS += -fwrapv))
 
+ifneq ($(CONFIG_BLUEDROID_DEMO),)
+PROGNAME  = bluedroid
+PRIORITY  = $(CONFIG_BLUEDROID_DEMO_PRIORITY)
+STACKSIZE = $(CONFIG_BLUEDROID_DEMO_STACKSIZE)
+MODULE    = $(CONFIG_BLUEDROID_DEMO)
+MAINSRC   = bluedroid_main.c
+endif
+
 # Download, unless a tree is already there (a clone of ESP-IDF made by
 # hand, for instance).  The tree appears under its name only once it is
 # complete and patched.
