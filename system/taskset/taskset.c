@@ -64,7 +64,7 @@ static bool get_cpuset(const char *arg, cpu_set_t *cpu_set)
   bool ret = false;
   int val  = atoi(arg);
 
-  if (0 < val && val < (1 << CONFIG_SMP_NCPUS))
+  if (0 < val && val < (1 << CPU_SETSIZE))
     {
       *cpu_set = (cpu_set_t)val;
       ret = true;

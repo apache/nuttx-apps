@@ -130,7 +130,7 @@ s2opc_thread_create(FAR SOPC_Thread *thread,
   SOPC_ReturnStatus status;
 
   if (thread == NULL || entry == NULL || priority < 0 ||
-      priority > SCHED_PRIORITY_MAX || affinity >= CONFIG_SMP_NCPUS)
+      priority > SCHED_PRIORITY_MAX || affinity >= CPU_SETSIZE)
     {
       return SOPC_STATUS_INVALID_PARAMETERS;
     }

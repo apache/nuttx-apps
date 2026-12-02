@@ -66,7 +66,7 @@ void intstack_test(void)
   size_t used;
   int cpu;
 
-  for (cpu = 0; cpu < CONFIG_SMP_NCPUS; cpu++)
+  for (cpu = 0; cpu < CPU_SETSIZE; cpu++)
     {
       nxsched_smp_call_single(cpu, intstack_func, NULL);
 

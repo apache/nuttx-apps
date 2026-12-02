@@ -67,7 +67,7 @@
 #if defined(CONFIG_BUILD_FLAT) && defined(CONFIG_HRTIMER)
 #  define CSECTION_LOOPS        2000
 #  ifdef CONFIG_SMP
-#    define CSECTION_THREADS    (2 * CONFIG_SMP_NCPUS)
+#    define CSECTION_THREADS    (2 * CPU_SETSIZE)
 #  else
 #    define CSECTION_THREADS    2
 #  endif

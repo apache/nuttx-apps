@@ -80,7 +80,7 @@ void smp_call_test(void)
   sem_init(&sem, 0, 0);
   nxsched_smp_call_init(&call_data, smp_call_func, &sem);
 
-  for (cpu = 0; cpu < CONFIG_SMP_NCPUS; cpu++)
+  for (cpu = 0; cpu < CPU_SETSIZE; cpu++)
     {
       printf("smp_call_test: Call cpu %d, nowait\n", cpu);
 
