@@ -82,6 +82,7 @@ CSRCS += port/bluedroid_freertos.c
 CSRCS += port/bluedroid_timer.c
 CSRCS += port/bluedroid_nvs.c
 CSRCS += port/bluedroid_log.c
+CSRCS += port/bluedroid_hci.c
 
 # Include directories: the package's public ones (include/) and private
 # ones (port/include: the FreeRTOS and ESP-IDF headers the stack includes),

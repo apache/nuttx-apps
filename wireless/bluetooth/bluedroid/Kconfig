@@ -49,6 +49,15 @@ config BLUEDROID_VERSION
 		downloaded.  The patches in this directory are made for the
 		default, ESP-IDF v6.1.1.
 
+config BLUEDROID_HCI_DEVICE
+	string "HCI device"
+	default "/dev/ttyHCI0"
+	---help---
+		The character device of the controller.  Its reads and writes
+		carry H4 packets.  A serial port (/dev/ttySn) works too: it is
+		put in raw mode, and its speed and flow control are left as
+		they are.
+
 config BLUEDROID_STORAGE_PATH
 	string "Storage directory"
 	default "/data/bluedroid"

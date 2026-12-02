@@ -259,7 +259,7 @@ ${BLUEDROID_URL} ${CONFIG_BLUEDROID_VERSION}"
   target_sources(
     bluedroid
     PRIVATE ${BLUEDROID_SRCS} port/bluedroid_freertos.c port/bluedroid_timer.c
-            port/bluedroid_nvs.c port/bluedroid_log.c)
+            port/bluedroid_nvs.c port/bluedroid_log.c port/bluedroid_hci.c)
   target_include_directories(bluedroid PUBLIC ${BLUEDROID_API_INCDIRS})
   target_include_directories(bluedroid PRIVATE ${BLUEDROID_INCDIRS})
 
