@@ -190,7 +190,7 @@ int add_ptn(FAR struct efi_ptable_s *ptbl, uint64_t first, uint64_t last,
       return -1;
     }
 
-  if (hdr->entries_count > EFI_ENTRIES)
+  if (hdr->entries_count >= EFI_ENTRIES)
     {
       fprintf(stderr, "out of partition table entries\n");
       return -1;
