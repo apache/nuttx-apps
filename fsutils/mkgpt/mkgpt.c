@@ -516,6 +516,12 @@ int main(int argc, FAR char **argv)
       goto out;
     }
 
+  if (sz < 68)
+    {
+      fprintf(stderr, "error: disk too small for the GPT\n");
+      goto out;
+    }
+
   init_mbr(ptbl->mbr, sz - 1);
   hdr = &ptbl->header;
   memcpy(hdr->magic, EFI_MAGIC, sizeof(hdr->magic));
