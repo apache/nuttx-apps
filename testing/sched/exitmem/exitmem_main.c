@@ -168,7 +168,7 @@ int main(int argc, FAR char *argv[])
   int round;
 
 #ifdef CONFIG_SMP
-  ncpus = CONFIG_SMP_NCPUS;
+  ncpus = CPU_SETSIZE;
 #endif
 
   start = free_kib();

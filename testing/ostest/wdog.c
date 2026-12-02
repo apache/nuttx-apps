@@ -42,7 +42,7 @@
  ****************************************************************************/
 
 #define WDOGTEST_RAND_ITER           1024
-#define WDOGTEST_THREAD_NR           (CONFIG_SMP_NCPUS * 4)
+#define WDOGTEST_THREAD_NR           (CPU_SETSIZE * 4)
 #define WDOGTEST_TOLERENT_TICK       10
 #define WDOGTEST_CRITSECT_ITER       1000
 

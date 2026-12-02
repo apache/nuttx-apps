@@ -100,7 +100,7 @@ int main(int argc, FAR char *argv[])
     }
 
 #ifdef CONFIG_SMP
-  if (cpu > 0 && cpu < CONFIG_SMP_NCPUS)
+  if (cpu > 0 && cpu < CPU_SETSIZE)
     {
       cpu_set_t cpu_mask;
 

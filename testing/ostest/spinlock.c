@@ -42,7 +42,7 @@
 
 /* Maximum number of test threads - typically one per CPU core */
 
-#define MAX_THREAD_NUM (CONFIG_SMP_NCPUS)
+#define MAX_THREAD_NUM CPU_SETSIZE
 /* Number of lock/unlock iterations per thread */
 
 #define LOOP_TIMES     (CONFIG_TESTING_LOOP_SCALE * 10000)
@@ -277,7 +277,7 @@ void run_test_thread(void *lock, FAR void *(*thread_func)(FAR void *arg),
       /* Set affinity */
 
 #ifdef CONFIG_SMP
-      cpu_set = 1u << ((i + 1) % CONFIG_SMP_NCPUS);
+      cpu_set = 1u << ((i + 1) % CPU_SETSIZE);
 
       status = pthread_attr_setaffinity_np(&attr, sizeof(cpu_set_t),
                                            &cpu_set);

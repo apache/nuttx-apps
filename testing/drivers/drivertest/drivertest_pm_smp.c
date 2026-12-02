@@ -91,7 +91,7 @@ struct test_pm_entry_s
 
 struct test_pm_s
 {
-  struct test_pm_entry_s entry[CONFIG_SMP_NCPUS];
+  struct test_pm_entry_s entry[CPU_SETSIZE];
 };
 
 /****************************************************************************
@@ -115,14 +115,14 @@ static struct test_pm_s g_test_pm_smp;
 static int test_pm_fake_driver_init(void)
 {
   memset(&g_test_pm_smp, 0, sizeof(g_test_pm_smp));
-  for (int i = 0; i < CONFIG_SMP_NCPUS; i++)
+  for (int i = 0; i < CPU_SETSIZE; i++)
     {
       struct test_pm_entry_s *entry = &g_test_pm_smp.entry[i];
 
       entry->cpu                    = i;
       CPU_ZERO(&entry->cpuset);
       CPU_SET(i, &entry->cpuset);
-      entry->domain     = CONFIG_PM_NDOMAINS - CONFIG_SMP_NCPUS + i;
+      entry->domain     = CONFIG_PM_NDOMAINS - CPU_SETSIZE + i;
       entry->cb.prepare = test_pm_callback_prepare;
       entry->cb.notify  = test_pm_callback_notify;
 
@@ -440,7 +440,7 @@ error_out:
 
 static void drivertest_pm_smp(FAR void **argv)
 {
-  for (int i = 0; i < CONFIG_SMP_NCPUS; i++)
+  for (int i = 0; i < CPU_SETSIZE; i++)
     {
       struct test_pm_entry_s *entry = &g_test_pm_smp.entry[i];
       pthread_attr_t attr;
@@ -451,7 +451,7 @@ static void drivertest_pm_smp(FAR void **argv)
       pthread_create(&entry->tid, &attr, test_pm_smp_thread_entry, entry);
     }
 
-  for (int i = 0; i < CONFIG_SMP_NCPUS; i++)
+  for (int i = 0; i < CPU_SETSIZE; i++)
     {
       struct test_pm_entry_s *entry = &g_test_pm_smp.entry[i];
       pthread_addr_t pthread_ret;

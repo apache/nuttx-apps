@@ -44,9 +44,9 @@
 
 /* HRTimer test constants */
 
-#define HRTIMER_TEST_RAND_ITER (64 * 2)               /* Random delay iterations */
-#define HRTIMER_TEST_CSECTION  (64)                   /* Critical section iterations */
-#define HRTIMER_TEST_THREAD_NR (CONFIG_SMP_NCPUS * 4) /* Test threads */
+#define HRTIMER_TEST_RAND_ITER (64 * 2)          /* Random delay iterations */
+#define HRTIMER_TEST_CSECTION  (64)              /* Critical section iterations */
+#define HRTIMER_TEST_THREAD_NR (CPU_SETSIZE * 4) /* Test threads */
 
 /* Tolerable latency for timer expiration
  *
