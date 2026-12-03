@@ -34,17 +34,17 @@
 #define UORB_DEBUG_FORMAT_SENSOR_GNSS     \
   "timestamp:%" PRIu64                    \
   ",time_utc:%" PRIu64                    \
-  ",latitude:%hf"                         \
-  ",longitude:%hf"                        \
-  ",altitude:%hf"                         \
-  ",altitude_ellipsoid:%hf"               \
-  ",eph:%hf"                              \
-  ",epv:%hf"                              \
-  ",hdop:%hf"                             \
-  ",pdop:%hf"                             \
-  ",vdop:%hf"                             \
-  ",ground_speed:%hf"                     \
-  ",course:%hf"                           \
+  ",latitude:%" SENSOR_DATA_FMT           \
+  ",longitude:%" SENSOR_DATA_FMT          \
+  ",altitude:%" SENSOR_DATA_FMT           \
+  ",altitude_ellipsoid:%" SENSOR_DATA_FMT \
+  ",eph:%" SENSOR_DATA_FMT                \
+  ",epv:%" SENSOR_DATA_FMT                \
+  ",hdop:%" SENSOR_DATA_FMT               \
+  ",pdop:%" SENSOR_DATA_FMT               \
+  ",vdop:%" SENSOR_DATA_FMT               \
+  ",ground_speed:%" SENSOR_DATA_FMT       \
+  ",course:%" SENSOR_DATA_FMT             \
   ",satellites_used:%" PRIu32 ""
 
 #define SENSOR_GNSS_SATELLITE_INFO_FORMAT(idx) \
@@ -60,9 +60,11 @@ static const char sensor_gnss_format[] =
 static const char sensor_gnss_clock_format[] =
   "timestamp:%" PRIu64 ","
   "flags:%" PRIx32 ",leap_second:%" PRId32 ",time_ns:%" PRId64 ","
-  "time_uncertainty_ns:%hf,hw_clock_discontinuity_count:%" PRIu32 ","
-  "full_bias_ns:%" PRId64 ",bias_ns:%hf,bias_uncertainty_ns:%hf,"
-  "drift_nsps:%hf,drift_uncertainty_nsps:%hf";
+  "time_uncertainty_ns:%" SENSOR_DATA_FMT ","
+  "hw_clock_discontinuity_count:%" PRIu32 ","
+  "full_bias_ns:%" PRId64 ",bias_ns:%" SENSOR_DATA_FMT ","
+  "bias_uncertainty_ns:%" SENSOR_DATA_FMT ","
+  "drift_nsps:%" SENSOR_DATA_FMT ",drift_uncertainty_nsps:%" SENSOR_DATA_FMT;
 
 static const char sensor_gnss_geofence_event_format[] =
   "type:%" PRId32 ",geofence_id:%" PRId32 ","
@@ -72,20 +74,23 @@ static const char sensor_gnss_geofence_event_format[] =
 static const char sensor_gnss_measurement_format[] =
   "timestamp:%" PRIu64 ","
   "flags:%" PRIx32 ",svid:%" PRId32 ",constellation:%" PRIu32 ","
-  "time_offset_ns:%hf,received_sv_time_in_ns:%" PRId64 ","
+  "time_offset_ns:%" SENSOR_DATA_FMT ",received_sv_time_in_ns:%" PRId64 ","
   "received_sv_time_uncertainty_in_ns:%" PRId64 ",state:%" PRIu32 ","
-  "c_n0_dbhz:%hf,pseudorange_rate_mps:%hf,"
-  "pseudorange_rate_uncertainty_mps:%hf,"
-  "accumulated_delta_range_state:%" PRIu32 ",accumulated_delta_range_m:%hf,"
-  "accumulated_delta_range_uncertainty_m:%hf,"
-  "carrier_frequency_hz:%hf,carrier_cycles:%" PRId64 ",carrier_phase:%hf,"
-  "carrier_phase_uncertainty:%hf,multipath_indicator:%" PRIu32 ","
+  "c_n0_dbhz:%" SENSOR_DATA_FMT ",pseudorange_rate_mps:%" SENSOR_DATA_FMT ","
+  "pseudorange_rate_uncertainty_mps:%" SENSOR_DATA_FMT ","
+  "accumulated_delta_range_state:%" PRIu32 ","
+  "accumulated_delta_range_m:%" SENSOR_DATA_FMT ","
+  "accumulated_delta_range_uncertainty_m:%" SENSOR_DATA_FMT ","
+  "carrier_frequency_hz:%" SENSOR_DATA_FMT ",carrier_cycles:%" PRId64 ","
+  "carrier_phase:%" SENSOR_DATA_FMT ","
+  "carrier_phase_uncertainty:%" SENSOR_DATA_FMT ","
+  "multipath_indicator:%" PRIu32 ","
   "snr:%" PRIu32 "";
 
 static const char sensor_gnss_satellite_format[] =
   "timestamp:%" PRIu64 ",count:%" PRIu32 ",satellites:%" PRIu32 ","
   "constellation:%" PRIu32 ""
-  ",cf:%hf"
+  ",cf:%" SENSOR_DATA_FMT
   SENSOR_GNSS_SATELLITE_INFO_FORMAT(0)
   SENSOR_GNSS_SATELLITE_INFO_FORMAT(1)
   SENSOR_GNSS_SATELLITE_INFO_FORMAT(2)

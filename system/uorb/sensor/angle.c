@@ -31,7 +31,8 @@
  ****************************************************************************/
 
 #ifdef CONFIG_UORB_FORMAT
-static const char sensor_angle_format[] = "timestamp:%" PRIu64 ",angle:%hf";
+static const char sensor_angle_format[] =
+  "timestamp:%" PRIu64 ",angle:%" SENSOR_DATA_FMT;
 #endif
 
 /****************************************************************************

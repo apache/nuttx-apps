@@ -32,10 +32,13 @@
 
 #ifdef CONFIG_UORB_FORMAT
 static const char sensor_accel_format[] =
-  "timestamp:%" PRIu64 ",x:%hf,y:%hf,z:%hf,temperature:%hf";
+  "timestamp:%" PRIu64 ",x:%" SENSOR_DATA_FMT ",y:%" SENSOR_DATA_FMT ","
+  "z:%" SENSOR_DATA_FMT ",temperature:%" SENSOR_DATA_FMT;
 static const char sensor_accel_uncal_format[] =
-  "timestamp:%" PRIu64 ",x:%hf,y:%hf,z:%hf,x_bias:%hf,y_bias:%hf,"
-  "z_bias:%hf,temperature:%hf";
+  "timestamp:%" PRIu64 ",x:%" SENSOR_DATA_FMT ",y:%" SENSOR_DATA_FMT ","
+  "z:%" SENSOR_DATA_FMT ",x_bias:%" SENSOR_DATA_FMT ","
+  "y_bias:%" SENSOR_DATA_FMT ","
+  "z_bias:%" SENSOR_DATA_FMT ",temperature:%" SENSOR_DATA_FMT;
 #endif
 
 /****************************************************************************

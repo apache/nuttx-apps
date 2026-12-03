@@ -32,7 +32,7 @@
 
 #ifdef CONFIG_UORB_FORMAT
 static const char sensor_conductivity_format[] =
-  "timestamp:%" PRIu64 ",conductivity:%hf";
+  "timestamp:%" PRIu64 ",conductivity:%" SENSOR_DATA_FMT;
 #endif
 
 /****************************************************************************

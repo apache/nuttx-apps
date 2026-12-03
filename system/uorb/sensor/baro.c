@@ -32,7 +32,8 @@
 
 #ifdef CONFIG_UORB_FORMAT
 static const char sensor_baro_format[] =
-  "timestamp:%" PRIu64 ",pressure:%hf,temperature:%hf";
+  "timestamp:%" PRIu64 ",pressure:%" SENSOR_DATA_FMT ","
+  "temperature:%" SENSOR_DATA_FMT;
 #endif
 
 /****************************************************************************

@@ -33,6 +33,14 @@
 #include <linux/uorb.h>
 #endif
 
+/* Conversion for a sensor_data_t member in a format string, if the uORB
+ * header does not provide it: a float.
+ */
+
+#ifndef SENSOR_DATA_FMT
+#  define SENSOR_DATA_FMT "hf"
+#endif
+
 #include <sys/time.h>
 #include <stdio.h>
 #include <stdint.h>

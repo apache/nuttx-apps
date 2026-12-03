@@ -32,7 +32,8 @@
 
 #ifdef CONFIG_UORB_FORMAT
 static const char sensor_impd_format[] =
-  "timestamp:%" PRIu64 ",real:%hf,imaginary:%hf";
+  "timestamp:%" PRIu64 ",real:%" SENSOR_DATA_FMT ","
+  "imaginary:%" SENSOR_DATA_FMT;
 #endif
 
 /****************************************************************************

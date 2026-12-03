@@ -32,9 +32,11 @@
 
 #ifdef CONFIG_UORB_FORMAT
 static const char sensor_rotation_format[] =
-  "timestamp:%" PRIu64 ",x:%hf,y:%hf,z:%hf";
+  "timestamp:%" PRIu64 ",x:%" SENSOR_DATA_FMT ",y:%" SENSOR_DATA_FMT ","
+  "z:%" SENSOR_DATA_FMT;
 static const char sensor_orientation_format[] =
-  "timestamp:%" PRIu64 ",x:%hf,y:%hf,z:%hf,w:%hf";
+  "timestamp:%" PRIu64 ",x:%" SENSOR_DATA_FMT ",y:%" SENSOR_DATA_FMT ","
+  "z:%" SENSOR_DATA_FMT ",w:%" SENSOR_DATA_FMT;
 #endif
 
 /****************************************************************************
