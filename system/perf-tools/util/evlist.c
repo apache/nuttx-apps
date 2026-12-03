@@ -166,7 +166,7 @@ int evlist_set_attrs(FAR struct evlist_s *evlist,
 
   if (evlist->system_wide)
     {
-      for (i = 0; i < CONFIG_SMP_NCPUS; i++)
+      for (i = 0; i < CPU_SETSIZE; i++)
         {
           status = evlist_add_attrs(evlist, evlist->attrs, nr, i);
         }
@@ -227,7 +227,7 @@ int evlist_set_attrs_by_str(FAR struct evlist_s *evlist, FAR char *evstr)
 
   if (evlist->system_wide)
     {
-      for (i = 0; i < CONFIG_SMP_NCPUS; i++)
+      for (i = 0; i < CPU_SETSIZE; i++)
         {
           status = evlist_add_attrs(evlist, evlist->attrs, evnum, i);
         }
@@ -245,13 +245,13 @@ int evlist_print_counters(FAR struct evlist_s *evlist)
   FAR struct perf_evsel_s *psel;
   FAR struct evsel_s *evsel;
   FAR struct list_node *node;
-#if CONFIG_SMP_NCPUS > 1
+#if CPU_SETSIZE > 1
   struct evlist_count_s *evcnt;
   int i = 0;
 
   if (evlist->system_wide)
     {
-      int num = evlist->core.nr_entries / CONFIG_SMP_NCPUS;
+      int num = evlist->core.nr_entries / CPU_SETSIZE;
 
       evcnt = zalloc(num * sizeof(struct evlist_count_s));
       if (!evcnt)

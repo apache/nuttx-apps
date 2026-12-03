@@ -117,9 +117,9 @@ int perf_parse_option(int argc, FAR char **argv,
                 return ret;
               }
 
-            if (stat_args->cpu >= CONFIG_SMP_NCPUS)
+            if (stat_args->cpu >= CPU_SETSIZE)
               {
-                printf("Perf can support %d CPUs.\n", CONFIG_SMP_NCPUS);
+                printf("Perf can support %d CPUs.\n", CPU_SETSIZE);
                 return -EINVAL;
               }
 
