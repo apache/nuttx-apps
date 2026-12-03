@@ -53,6 +53,14 @@
 #error "Enable CONFIG_LIBC_FLOATINGPOINT, required to see debug output"
 #endif
 
+/* A sensor_data_t as a double, for printf("%f") */
+
+#ifdef CONFIG_SENSORS_USE_B16
+#  define LISTENER_DATA(d) b16tod(d)
+#else
+#  define LISTENER_DATA(d) (d)
+#endif
+
 /****************************************************************************
  * Private Types
  ****************************************************************************/
@@ -805,8 +813,9 @@ static void listener_print_info(FAR const struct listen_list_s *objlist,
                    "\n\tmax_delay:%" PRId32 "" \
                    "\n\tfifo_reserved_event_count:%" PRIu32 ""\
                    "\n\tfifo_max_event_count:%" PRIu32 "\n",
-                   info.name, info.vendor, info.version, info.power,
-                   info.max_range, info.resolution, info.min_delay,
+                   info.name, info.vendor, info.version,
+                   LISTENER_DATA(info.power), LISTENER_DATA(info.max_range),
+                   LISTENER_DATA(info.resolution), info.min_delay,
                    info.max_delay, info.fifo_reserved_event_count,
                    info.fifo_max_event_count);
     }
