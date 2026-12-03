@@ -32,7 +32,7 @@
 
 #ifdef CONFIG_UORB_FORMAT
 static const char sensor_prox_format[] =
-  "timestamp:%" PRIu64 ",proximity:%hf";
+  "timestamp:%" PRIu64 ",proximity:%" SENSOR_DATA_FMT;
 #endif
 
 /****************************************************************************

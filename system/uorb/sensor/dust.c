@@ -31,7 +31,8 @@
  ****************************************************************************/
 
 #ifdef CONFIG_UORB_FORMAT
-static const char sensor_dust_format[] = "timestamp:%" PRIu64 ",dust:%hf";
+static const char sensor_dust_format[] =
+  "timestamp:%" PRIu64 ",dust:%" SENSOR_DATA_FMT;
 #endif
 
 /****************************************************************************

@@ -31,7 +31,8 @@
  ****************************************************************************/
 
 #ifdef CONFIG_UORB_FORMAT
-static const char sensor_co2_format[] = "timestamp:%" PRIu64 ",co2:%hf";
+static const char sensor_co2_format[] =
+  "timestamp:%" PRIu64 ",co2:%" SENSOR_DATA_FMT;
 #endif
 
 /****************************************************************************

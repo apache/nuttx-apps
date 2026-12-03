@@ -31,7 +31,8 @@
  ****************************************************************************/
 
 #ifdef CONFIG_UORB_FORMAT
-static const char sensor_pm1p0_format[] = "timestamp:%" PRIu64 ",pm1p0:%hf";
+static const char sensor_pm1p0_format[] =
+  "timestamp:%" PRIu64 ",pm1p0:%" SENSOR_DATA_FMT;
 #endif
 
 /****************************************************************************

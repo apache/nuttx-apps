@@ -32,7 +32,7 @@
 
 #ifdef CONFIG_UORB_FORMAT
 static const char sensor_temp_format[] =
-  "timestamp:%" PRIu64 ",temperature:%hf";
+  "timestamp:%" PRIu64 ",temperature:%" SENSOR_DATA_FMT;
 #endif
 
 /****************************************************************************

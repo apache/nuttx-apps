@@ -32,7 +32,8 @@
 
 #ifdef CONFIG_UORB_FORMAT
 static const char sensor_rgb_format[] =
-  "timestamp:%" PRIu64 ",r:%hf,g:%hf,b:%hf";
+  "timestamp:%" PRIu64 ",r:%" SENSOR_DATA_FMT ",g:%" SENSOR_DATA_FMT ","
+  "b:%" SENSOR_DATA_FMT;
 #endif
 
 /****************************************************************************

@@ -32,7 +32,8 @@
 
 #ifdef CONFIG_UORB_FORMAT
 static const char sensor_inclinometer_format[] =
-  "timestamp:%" PRIu64 ",x:%hf,y:%hf,z:%hf,temperature:%hf";
+  "timestamp:%" PRIu64 ",x:%" SENSOR_DATA_FMT ",y:%" SENSOR_DATA_FMT ","
+  "z:%" SENSOR_DATA_FMT ",temperature:%" SENSOR_DATA_FMT;
 #endif
 
 /****************************************************************************

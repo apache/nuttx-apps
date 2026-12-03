@@ -32,7 +32,7 @@
 
 #ifdef CONFIG_UORB_FORMAT
 static const char sensor_force_format[] =
-  "timestamp:%" PRIu64 ",force:%hf,event:%" PRIi32 "";
+  "timestamp:%" PRIu64 ",force:%" SENSOR_DATA_FMT ",event:%" PRIi32 "";
 #endif
 
 /****************************************************************************

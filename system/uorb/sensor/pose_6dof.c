@@ -32,8 +32,12 @@
 
 #ifdef CONFIG_UORB_FORMAT
 static const char sensor_pose_6dof_format[] =
-  "timestamp:%" PRIu64 ",x:%hf,y:%hf,z:%hf,w:%hf,tx:%hf,ty:%hf,tz:%hf,"
-  "dx:%hf,dy:%hf,dz:%hf,dw:%hf,dtx:%hf,dty:%hf,dtz:%hf,number:%" PRIu64 "";
+  "timestamp:%" PRIu64 ",x:%" SENSOR_DATA_FMT ",y:%" SENSOR_DATA_FMT ","
+  "z:%" SENSOR_DATA_FMT ",w:%" SENSOR_DATA_FMT ",tx:%" SENSOR_DATA_FMT ","
+  "ty:%" SENSOR_DATA_FMT ",tz:%" SENSOR_DATA_FMT ","
+  "dx:%" SENSOR_DATA_FMT ",dy:%" SENSOR_DATA_FMT ",dz:%" SENSOR_DATA_FMT ","
+  "dw:%" SENSOR_DATA_FMT ",dtx:%" SENSOR_DATA_FMT ","
+  "dty:%" SENSOR_DATA_FMT ",dtz:%" SENSOR_DATA_FMT ",number:%" PRIu64 "";
 #endif
 
 /****************************************************************************

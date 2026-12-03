@@ -32,7 +32,7 @@
 
 #ifdef CONFIG_UORB_FORMAT
 static const char sensor_gas_format[] =
-  "timestamp:%" PRIu64 ",gas_resistance:%hf";
+  "timestamp:%" PRIu64 ",gas_resistance:%" SENSOR_DATA_FMT;
 #endif
 
 /****************************************************************************

@@ -32,7 +32,7 @@
 
 #ifdef CONFIG_UORB_FORMAT
 static const char sensor_noise_format[] =
-  "timestamp:%" PRIu64 ",noise:%hf";
+  "timestamp:%" PRIu64 ",noise:%" SENSOR_DATA_FMT;
 #endif
 
 /****************************************************************************

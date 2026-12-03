@@ -32,7 +32,7 @@
 
 #ifdef CONFIG_UORB_FORMAT
 static const char sensor_velocity_format[] =
-  "timestamp:%" PRIu64 ",velocity:%hf";
+  "timestamp:%" PRIu64 ",velocity:%" SENSOR_DATA_FMT;
 #endif
 
 /****************************************************************************

@@ -32,7 +32,7 @@
 
 #ifdef CONFIG_UORB_FORMAT
 static const char sensor_light_format[] =
-  "timestamp:%" PRIu64 ",light:%hf,ir:%hf";
+  "timestamp:%" PRIu64 ",light:%" SENSOR_DATA_FMT ",ir:%" SENSOR_DATA_FMT;
 #endif
 
 /****************************************************************************
