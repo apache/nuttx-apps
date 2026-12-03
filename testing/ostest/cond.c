@@ -216,12 +216,12 @@ static void *thread_signaler(void *parameter)
 
 #if defined(CONFIG_SMP) && (CONFIG_SMP_NCPUS > 1)
       /* Workaround for SMP:
-       * In multi-core environment, thread_signaler would be excecuted prior
+       * In multi-core environment, thread_signaler would be executed prior
        * to the thread_waiter, even though priority of thread_signaler is
        * lower than the thread_waiter. In this case, thread_signaler will
-       * aquire mutex before the thread_waiter aquires it and will show
+       * acquire mutex before the thread_waiter acquires it and will show
        * the error message such as "thread_signaler: ERROR waiter state...".
-       * To avoid this situaltion, we add the following usleep()
+       * To avoid this situation, we add the following usleep()
        */
 
       while (data_available == 1)
