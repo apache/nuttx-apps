@@ -28,6 +28,7 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <stdio.h>
 #include <string.h>
 #include <unistd.h>
 
@@ -173,6 +174,21 @@ int nsh_execute(FAR struct nsh_vtbl_s *vtbl, int argc, FAR char *argv[],
   int fd_err = STDERR_FILENO;
   int fd_in = STDIN_FILENO;
   int ret;
+
+#ifndef CONFIG_NSH_DISABLESCRIPT
+  if ((vtbl->np.np_flags & NSH_PFLAG_SILENT) == 0)
+    {
+      char buf[LINE_MAX];
+      int off = snprintf(buf, sizeof(buf), "+");
+
+      for (ret = 0; ret < argc && off < (int)sizeof(buf) - 1; ret++)
+        {
+          off += snprintf(buf + off, sizeof(buf) - off, " %s", argv[ret]);
+        }
+
+      nsh_error(vtbl, "%s\n", buf);
+    }
+#endif
 
   /* DO NOT CHANGE THE ORDERING OF THE FOLLOWING STEPS
    *
