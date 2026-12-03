@@ -45,8 +45,13 @@
  * Pre-processor Definitions
  ****************************************************************************/
 
-#define WAKEUP_SIGNAL SIGRTMIN
-#define SIGVALUE_INT  42
+#define WAKEUP_SIGNAL   SIGRTMIN
+#define SIGVALUE_INT    42
+#define SIGPRIO_TRIGGER SIGUSR1
+#define SIGPRIO_HIGH    SIGRTMIN
+#define SIGPRIO_MID     (SIGRTMIN + 1)
+#define SIGPRIO_LOW     SIGRTMAX
+#define SIGPRIO_COUNT   5
 
 /****************************************************************************
  * Private Data
@@ -56,6 +61,9 @@ static sem_t sem1;
 static sem_t sem2;
 static bool sigreceived = false;
 static bool thread1exited = false;
+static volatile int g_prio_count;
+static volatile int g_prio_signo[SIGPRIO_COUNT];
+static volatile int g_prio_val[SIGPRIO_COUNT];
 
 /****************************************************************************
  * Private Functions
@@ -216,6 +224,191 @@ static FAR void *waiter_main(FAR void *arg)
   return 0;
 }
 
+static void sigprio_record_action(int signo, FAR siginfo_t *info,
+                                  FAR void *ucontext)
+{
+  int idx = g_prio_count;
+
+  if (idx < SIGPRIO_COUNT)
+    {
+      g_prio_signo[idx] = signo;
+      g_prio_val[idx] = info ? info->si_value.sival_int : -1;
+      g_prio_count = idx + 1;
+    }
+}
+
+static void sigprio_trigger_action(int signo, FAR siginfo_t *info,
+                                   FAR void *ucontext)
+{
+  static const int send_signo[SIGPRIO_COUNT] =
+    {
+      SIGPRIO_LOW,
+      SIGPRIO_MID,
+      SIGPRIO_HIGH,
+      SIGPRIO_HIGH,
+      SIGPRIO_LOW
+    };
+
+  static const int send_val[SIGPRIO_COUNT] =
+    {
+      1, 2, 3, 4, 5
+    };
+
+  union sigval val;
+  pid_t pid = getpid();
+  int i;
+
+  /* Queue RT signals out of priority order while this handler is active
+   * so they accumulate in sigpendactionq.
+   */
+
+  for (i = 0; i < SIGPRIO_COUNT; i++)
+    {
+      val.sival_int = send_val[i];
+      sigqueue(pid, send_signo[i], val);
+    }
+}
+
+static void sigprio_test(void)
+{
+  static const int exp_signo[SIGPRIO_COUNT] =
+    {
+      SIGPRIO_HIGH,
+      SIGPRIO_HIGH,
+      SIGPRIO_MID,
+      SIGPRIO_LOW,
+      SIGPRIO_LOW
+    };
+
+  static const int exp_val[SIGPRIO_COUNT] =
+    {
+      3, 4, 2, 1, 5
+    };
+
+  static const int wait_signo[SIGPRIO_COUNT] =
+    {
+      SIGPRIO_LOW,
+      SIGPRIO_MID,
+      SIGPRIO_HIGH,
+      SIGPRIO_HIGH,
+      SIGPRIO_LOW
+    };
+
+  struct sigaction act;
+  struct sigaction oact_trig;
+  struct sigaction oact_high;
+  struct sigaction oact_mid;
+  struct sigaction oact_low;
+  struct timespec ts;
+  siginfo_t info;
+  union sigval val;
+  sigset_t oset;
+  sigset_t set;
+  int status;
+  int i;
+
+  printf("sigprio_test: Testing RT signal prioritization\n");
+
+  g_prio_count = 0;
+  for (i = 0; i < SIGPRIO_COUNT; i++)
+    {
+      g_prio_signo[i] = 0;
+      g_prio_val[i] = 0;
+    }
+
+  /* Unblock trigger and RT signals */
+
+  sigemptyset(&set);
+  sigaddset(&set, SIGPRIO_TRIGGER);
+  sigaddset(&set, SIGPRIO_HIGH);
+  sigaddset(&set, SIGPRIO_MID);
+  sigaddset(&set, SIGPRIO_LOW);
+  status = sigprocmask(SIG_UNBLOCK, &set, &oset);
+  ASSERT(status == OK);
+
+  /* Install handlers with empty sa_mask */
+
+  act.sa_flags = SA_SIGINFO;
+  sigemptyset(&act.sa_mask);
+
+  act.sa_sigaction = sigprio_trigger_action;
+  status = sigaction(SIGPRIO_TRIGGER, &act, &oact_trig);
+  ASSERT(status == OK);
+
+  act.sa_sigaction = sigprio_record_action;
+  status = sigaction(SIGPRIO_HIGH, &act, &oact_high);
+  ASSERT(status == OK);
+  status = sigaction(SIGPRIO_MID, &act, &oact_mid);
+  ASSERT(status == OK);
+  status = sigaction(SIGPRIO_LOW, &act, &oact_low);
+  ASSERT(status == OK);
+
+  /* Trigger queued signal actions via sigpendactionq */
+
+  status = kill(getpid(), SIGPRIO_TRIGGER);
+  ASSERT(status == OK);
+
+  if (g_prio_count != SIGPRIO_COUNT)
+    {
+      printf("sigprio_test: ERROR expected %d signals, got %d\n",
+             SIGPRIO_COUNT, g_prio_count);
+      ASSERT(false);
+    }
+
+  for (i = 0; i < SIGPRIO_COUNT; i++)
+    {
+      if (g_prio_signo[i] != exp_signo[i] || g_prio_val[i] != exp_val[i])
+        {
+          printf("sigprio_test: ERROR sigpendactionq[%d] got (%d,%d), "
+                 "expected (%d,%d)\n",
+                 i, g_prio_signo[i], g_prio_val[i],
+                 exp_signo[i], exp_val[i]);
+          ASSERT(false);
+        }
+    }
+
+  /* Test blocked pending RT signals in tg_sigpendingq via sigtimedwait */
+
+  sigemptyset(&set);
+  sigaddset(&set, SIGPRIO_HIGH);
+  sigaddset(&set, SIGPRIO_MID);
+  sigaddset(&set, SIGPRIO_LOW);
+  status = sigprocmask(SIG_BLOCK, &set, NULL);
+  ASSERT(status == OK);
+
+  for (i = 0; i < SIGPRIO_COUNT; i++)
+    {
+      val.sival_int = i + 1;
+      status = sigqueue(getpid(), wait_signo[i], val);
+      ASSERT(status == OK);
+    }
+
+  ts.tv_sec = 0;
+  ts.tv_nsec = 0;
+  for (i = 0; i < SIGPRIO_COUNT; i++)
+    {
+      status = sigtimedwait(&set, &info, &ts);
+      if (status != exp_signo[i] || info.si_value.sival_int != exp_val[i])
+        {
+          printf("sigprio_test: ERROR sigtimedwait[%d] got (%d,%d), "
+                 "expected (%d,%d)\n",
+                 i, status, info.si_value.sival_int,
+                 exp_signo[i], exp_val[i]);
+          ASSERT(false);
+        }
+    }
+
+  /* Restore signal actions and mask */
+
+  sigaction(SIGPRIO_LOW, &oact_low, NULL);
+  sigaction(SIGPRIO_MID, &oact_mid, NULL);
+  sigaction(SIGPRIO_HIGH, &oact_high, NULL);
+  sigaction(SIGPRIO_TRIGGER, &oact_trig, NULL);
+  sigprocmask(SIG_SETMASK, &oset, NULL);
+
+  printf("sigprio_test: done\n");
+}
+
 /****************************************************************************
  * Public Functions
  ****************************************************************************/
@@ -355,4 +548,6 @@ void sighand_test(void)
   FFLUSH();
   sem_destroy(&sem2);
   sem_destroy(&sem1);
+
+  sigprio_test();
 }
