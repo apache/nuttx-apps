@@ -102,7 +102,7 @@ void test_nuttx_mm12(FAR void **state)
   /* mempool_info_task: allocated and free counters. */
 
   task.pid = PID_MM_ALLOC;
-#if CONFIG_MM_BACKTRACE >= 0
+#ifdef CONFIG_MM_RECORD_SEQNO
   task.seqmin = 0;
   task.seqmax = ULONG_MAX;
 #endif
