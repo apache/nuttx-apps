@@ -83,7 +83,7 @@ static size_t pthread_cond_signal_switch_performance(void);
 static size_t context_switch_performance(void);
 #ifdef CONFIG_SMP
 static size_t smp_same_core_switch_performance(void);
-#  if CONFIG_SMP_NCPUS > 1
+#  if CPU_SETSIZE > 1
 static size_t smp_cross_core_switch_performance(void);
 #  endif
 #endif
@@ -114,7 +114,7 @@ static const struct performance_entry_s g_entry_list[] =
   {"context-switch", context_switch_performance},
 #ifdef CONFIG_SMP
   {"smp-same-core-switch", smp_same_core_switch_performance},
-#  if CONFIG_SMP_NCPUS > 1
+#  if CPU_SETSIZE > 1
   {"smp-cross-core-switch", smp_cross_core_switch_performance},
 #  endif
 #endif
@@ -412,7 +412,7 @@ static size_t smp_same_core_switch_performance(void)
   return smp_switch_performance(0, 0);
 }
 
-#  if CONFIG_SMP_NCPUS > 1
+#  if CPU_SETSIZE > 1
 static size_t smp_cross_core_switch_performance(void)
 {
   return smp_switch_performance(1, 0);

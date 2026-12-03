@@ -125,8 +125,8 @@ struct cmd_record_s
   uint32_t attr_offset;
   uint32_t data_offset;
   uint32_t data_size;
-  int mmap_fd[CONFIG_SMP_NCPUS];            /* use one ring buffer */
-  FAR void *mmap_base[CONFIG_SMP_NCPUS];
+  int mmap_fd[CPU_SETSIZE];           /* use one ring buffer */
+  FAR void *mmap_base[CPU_SETSIZE];
   uint32_t nr_fds;
   struct pollfd fds[PERF_EVENT_MAX];
   uint32_t buffer_size;
@@ -261,7 +261,7 @@ static ssize_t record_drain_buffers(FAR struct cmd_record_s *rec,
   FAR uint8_t *batch = rec->buff;
   size_t nrecords = 0;
 
-  for (int i = 0; i < CONFIG_SMP_NCPUS; i++)
+  for (int i = 0; i < CPU_SETSIZE; i++)
     {
       FAR struct circbuf_s *cbuf = rec->mmap_base[i];
       int cret;
@@ -498,7 +498,7 @@ static void record_evsel_mmap(int cpu, int fd,
 {
   int idx = record_buf_index(cpu);
 
-  ASSERT(idx >= 0 && idx < CONFIG_SMP_NCPUS);
+  ASSERT(idx >= 0 && idx < CPU_SETSIZE);
 
   cpu = idx;
 
@@ -542,7 +542,7 @@ static int record_evsel_open(FAR struct perf_evsel_s *evsel,
   uint64_t id;
 
   /* One event per evsel: the evlist already fanned out per CPU, so opening
-   * every CPU again here would create CONFIG_SMP_NCPUS^2 events.  A
+   * every CPU again here would create CPU_SETSIZE^2 events.  A
    * task-bound evsel has cpu == -1 and keeps its buffer in slot 0.
    */
 
@@ -590,7 +590,7 @@ static int evsel_record_start(FAR struct perf_evsel_s *evsel,
 
   attr->enable_on_exec = rec->enable_on_exec;
 
-  evsel->id = zalloc(CONFIG_SMP_NCPUS * sizeof(uint64_t));
+  evsel->id = zalloc(CPU_SETSIZE * sizeof(uint64_t));
   evsel->ids = 0;
 
   if (!evsel->id)
@@ -770,7 +770,7 @@ finish:
    * sampling and the drain below would never converge.
    */
 
-  for (int i = 0; i < CONFIG_SMP_NCPUS; i++)
+  for (int i = 0; i < CPU_SETSIZE; i++)
     {
       if (record.mmap_base[i])
         {
@@ -796,7 +796,7 @@ finish:
     {
       bool aliased = false;
 
-      for (int i = 0; i < CONFIG_SMP_NCPUS; i++)
+      for (int i = 0; i < CPU_SETSIZE; i++)
         {
           if (record.mmap_base[i] && evsel->evfd == record.mmap_fd[i])
             {
@@ -816,7 +816,7 @@ finish:
    * stay ACTIVE with its hrtimer re-arming.
    */
 
-  for (int i = 0; i < CONFIG_SMP_NCPUS; i++)
+  for (int i = 0; i < CPU_SETSIZE; i++)
     {
       if (record.mmap_base[i])
         {

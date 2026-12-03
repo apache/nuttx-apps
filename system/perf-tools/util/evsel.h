@@ -52,7 +52,7 @@ struct perf_evsel_s
   FAR uint64_t *id;
   uint32_t ids;
   uint32_t id_offset;
-  int fd_array[CONFIG_SMP_NCPUS];
+  int fd_array[CPU_SETSIZE];
 };
 
 struct evsel_s
