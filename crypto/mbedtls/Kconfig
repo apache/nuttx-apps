@@ -386,6 +386,18 @@ config MBEDTLS_GENPRIME
 	bool "Enable the prime-number generation code."
 	default !MBEDTLS_MINIMAL
 
+config MBEDTLS_RSA_GEN_KEY_MIN_BITS
+	int "Minimum RSA key size that can be generated in bits"
+	depends on MBEDTLS_GENPRIME
+	default 256
+	range 128 8192
+	---help---
+		Smallest key size mbedtls_rsa_gen_key() accepts.  Mbed TLS
+		defaults to 1024; 256 is the smallest RSA key size the
+		GlobalPlatform TEE_GenerateKey() allows, and Mbed TLS requires
+		at least 128.  This only bounds what can be generated, it does
+		not change the key size of any caller.
+
 config MBEDTLS_PK_RSA_ALT_SUPPORT
 	bool "Support external private RSA keys (eg from a HSM) in the PK layer."
 	default !MBEDTLS_MINIMAL
