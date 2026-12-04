@@ -891,10 +891,10 @@ static int rsa_mod_exp_keyid(FAR crypto_context_t *ctx,
   cryptk.crk_flags = SOP_F_KEYID;
   cryptk.crk_param[0].crp_p = (caddr_t)in;
   cryptk.crk_param[0].crp_nbits = ilen * 8;
-  cryptk.crk_param[1].crp_p = (caddr_t)&keyid;
-  cryptk.crk_param[1].crp_nbits = sizeof(keyid) * 8;
-  cryptk.crk_param[2].crp_p = (caddr_t)&nkeyid;
-  cryptk.crk_param[2].crp_nbits = sizeof(nkeyid) * 8;
+  cryptk.crk_param[1].crp_p = (caddr_t)&nkeyid;
+  cryptk.crk_param[1].crp_nbits = sizeof(nkeyid) * 8;
+  cryptk.crk_param[2].crp_p = (caddr_t)&keyid;
+  cryptk.crk_param[2].crp_nbits = sizeof(keyid) * 8;
   cryptk.crk_param[3].crp_p = (caddr_t)out;
   cryptk.crk_param[3].crp_nbits = olen * 8;
 
@@ -921,16 +921,16 @@ static int rsa_verify_keyid(FAR crypto_context_t *ctx,
   cryptk.crk_iparams = 5;
   cryptk.crk_oparams = 0;
   cryptk.crk_flags = SOP_F_KEYID;
-  cryptk.crk_param[0].crp_p = (caddr_t)&ekeyid;
-  cryptk.crk_param[0].crp_nbits = sizeof(ekeyid) * 8;
+  cryptk.crk_param[0].crp_p = (caddr_t)sig;
+  cryptk.crk_param[0].crp_nbits = siglen * 8;
   cryptk.crk_param[1].crp_p = (caddr_t)&nkeyid;
   cryptk.crk_param[1].crp_nbits = sizeof(nkeyid) * 8;
-  cryptk.crk_param[2].crp_p = (caddr_t)sig;
-  cryptk.crk_param[2].crp_nbits = siglen * 8;
-  cryptk.crk_param[3].crp_p = (caddr_t)hash;
-  cryptk.crk_param[3].crp_nbits = hashlen * 8;
-  cryptk.crk_param[4].crp_p = (caddr_t)padding;
-  cryptk.crk_param[4].crp_nbits = padlen * 8;
+  cryptk.crk_param[2].crp_p = (caddr_t)&ekeyid;
+  cryptk.crk_param[2].crp_nbits = sizeof(ekeyid) * 8;
+  cryptk.crk_param[3].crp_p = (caddr_t)padding;
+  cryptk.crk_param[3].crp_nbits = padlen * 8;
+  cryptk.crk_param[4].crp_p = (caddr_t)hash;
+  cryptk.crk_param[4].crp_nbits = hashlen * 8;
 
   if (ioctl(ctx->cryptodev_fd, CIOCKEY, &cryptk) == -1)
     {
