@@ -481,6 +481,16 @@ int cmd_get(FAR struct nsh_vtbl_s *vtbl, int argc, FAR char **argv)
   /* Get the full path to the local file */
 
   fullpath = nsh_getfullpath(vtbl, args.destpath);
+  if (fullpath == NULL)
+    {
+      nsh_error(vtbl, g_fmtcmdoutofmemory, argv[0]);
+      if (args.allocated)
+        {
+          free(args.destpath);
+        }
+
+      return ERROR;
+    }
 
   /* Then perform the TFTP get operation */
 
@@ -1506,6 +1516,16 @@ int cmd_put(FAR struct nsh_vtbl_s *vtbl, int argc, FAR char **argv)
   /* Get the full path to the local file */
 
   fullpath = nsh_getfullpath(vtbl, args.srcpath);
+  if (fullpath == NULL)
+    {
+      nsh_error(vtbl, g_fmtcmdoutofmemory, argv[0]);
+      if (args.allocated)
+        {
+          free(args.destpath);
+        }
+
+      return ERROR;
+    }
 
   /* Then perform the TFTP put operation */
 
@@ -1613,6 +1633,11 @@ int cmd_wget(FAR struct nsh_vtbl_s *vtbl, int argc, FAR char **argv)
   /* Get the full path to the local file */
 
   fullpath = nsh_getfullpath(vtbl, localfile);
+  if (fullpath == NULL)
+    {
+      fmt = g_fmtcmdoutofmemory;
+      goto errout;
+    }
 
   /* Open the local file for writing */
 
