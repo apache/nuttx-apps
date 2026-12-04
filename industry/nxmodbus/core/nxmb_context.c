@@ -27,8 +27,8 @@
 #include <nuttx/config.h>
 
 #include <nuttx/compiler.h>
-#include <nuttx/debug.h>
 
+#include <assert.h>
 #include <errno.h>
 #include <pthread.h>
 #include <stdbool.h>
