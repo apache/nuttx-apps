@@ -309,7 +309,7 @@ static void empty_equal_pointers(void **state)
 {
   struct circbuf_s *cbuf = *state;
   size_t sz;
-  void *rptr;
+  const void *rptr;
   void *wptr;
 
   rptr = circbuf_get_readptr(cbuf, &sz);
@@ -355,7 +355,7 @@ static void partial_not_equal_pointers(void **state)
 {
   struct circbuf_s *cbuf = *state;
   size_t sz;
-  void *rptr;
+  const void *rptr;
   void *wptr;
 
   rptr = circbuf_get_readptr(cbuf, &sz);
@@ -631,7 +631,7 @@ static void full_readptr(void **state)
 {
   struct circbuf_s *cbuf = *state;
   size_t sz;
-  uint8_t *rptr;
+  const uint8_t *rptr;
 
   rptr = circbuf_get_readptr(cbuf, &sz);
   assert_non_null(rptr);
