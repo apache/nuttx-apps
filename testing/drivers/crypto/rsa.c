@@ -365,19 +365,19 @@ static int cryptodev_rsa_calc(FAR crypto_context_t *ctx,
   cryptk.crk_oparams = 1;
   cryptk.crk_param[0].crp_p = (caddr_t)input;
   cryptk.crk_param[0].crp_nbits = ilen * 8;
+  cryptk.crk_param[1].crp_p = (caddr_t)data->n;
+  cryptk.crk_param[1].crp_nbits = data->nlen * 8;
   if (is_priv)
     {
-      cryptk.crk_param[1].crp_p = (caddr_t)data->d;
-      cryptk.crk_param[1].crp_nbits = data->dlen * 8;
+      cryptk.crk_param[2].crp_p = (caddr_t)data->d;
+      cryptk.crk_param[2].crp_nbits = data->dlen * 8;
     }
   else
     {
-      cryptk.crk_param[1].crp_p = (caddr_t)data->e;
-      cryptk.crk_param[1].crp_nbits = data->elen * 8;
+      cryptk.crk_param[2].crp_p = (caddr_t)data->e;
+      cryptk.crk_param[2].crp_nbits = data->elen * 8;
     }
 
-  cryptk.crk_param[2].crp_p = (caddr_t)data->n;
-  cryptk.crk_param[2].crp_nbits = data->nlen * 8;
   cryptk.crk_param[3].crp_p = (caddr_t)output;
   cryptk.crk_param[3].crp_nbits = olen * 8;
 
@@ -403,16 +403,16 @@ static int cryptodev_rsa_verify(
   cryptk.crk_iparams = 5;
   cryptk.crk_oparams = 0;
 
-  cryptk.crk_param[0].crp_p = (caddr_t)data->e;
-  cryptk.crk_param[0].crp_nbits = data->elen * 8;
+  cryptk.crk_param[0].crp_p = (caddr_t)sig;
+  cryptk.crk_param[0].crp_nbits = sig_len * 8;
   cryptk.crk_param[1].crp_p = (caddr_t)data->n;
   cryptk.crk_param[1].crp_nbits = data->nlen * 8;
-  cryptk.crk_param[2].crp_p = (caddr_t)sig;
-  cryptk.crk_param[2].crp_nbits = sig_len * 8;
-  cryptk.crk_param[3].crp_p = (caddr_t)hash;
-  cryptk.crk_param[3].crp_nbits = hash_len * 8;
-  cryptk.crk_param[4].crp_p = (caddr_t)padding;
-  cryptk.crk_param[4].crp_nbits = pad_len * 8;
+  cryptk.crk_param[2].crp_p = (caddr_t)data->e;
+  cryptk.crk_param[2].crp_nbits = data->elen * 8;
+  cryptk.crk_param[3].crp_p = (caddr_t)padding;
+  cryptk.crk_param[3].crp_nbits = pad_len * 8;
+  cryptk.crk_param[4].crp_p = (caddr_t)hash;
+  cryptk.crk_param[4].crp_nbits = hash_len * 8;
 
   if (ioctl(ctx->cryptodev_fd, CIOCKEY, &cryptk) == -1)
     {
