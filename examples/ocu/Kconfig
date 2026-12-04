@@ -27,7 +27,7 @@
 config EXAMPLES_OCU
 	tristate "Output Compare Unit (OCU) example"
 	default n
-	depends on OCU
+	depends on OCU && !DISABLE_ALL_SIGNALS
 	---help---
 		Enable the output compare unit (OCU) example.  It exercises the
 		OCU upper-half driver two ways: "-P" forces the output pin through

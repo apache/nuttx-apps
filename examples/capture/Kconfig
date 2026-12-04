@@ -27,7 +27,7 @@
 config EXAMPLES_CAPTURE
 	tristate "PWM Capture example"
 	default n
-	depends on CAPTURE
+	depends on CAPTURE && !DISABLE_ALL_SIGNALS
 	---help---
 		Enable the pwm capture example
 

@@ -64,6 +64,7 @@ choice
 
 config EXAMPLES_BUTTONS_SIGNAL
 	bool "Notify using signals"
+	depends on !DISABLE_ALL_SIGNALS
 
 config EXAMPLES_BUTTONS_POLL
 	bool "Notify using poll()"

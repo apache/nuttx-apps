@@ -27,7 +27,7 @@
 config EXAMPLES_GPIO
 	tristate "GPIO driver example"
 	default n
-	depends on DEV_GPIO
+	depends on DEV_GPIO && !DISABLE_ALL_SIGNALS
 	---help---
 		Enable the GPIO driver example
 
