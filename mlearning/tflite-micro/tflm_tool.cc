@@ -452,33 +452,62 @@ static int register_ops(FAR const tflite::Model *model,
                         tflm_resolver_t &resolver)
 {
   FAR const auto *codes = model->operator_codes();
+  FAR const auto *subgraphs = model->subgraphs();
   tflite::BuiltinOperator op;
+  uint32_t sg;
   uint32_t i;
 
-  if (codes == nullptr)
+  if (codes == nullptr || subgraphs == nullptr)
     {
       return 0;
     }
 
-  for (i = 0; i < codes->size(); i++)
+  for (sg = 0; sg < subgraphs->size(); sg++)
     {
-      op = tflite::micro::GetBuiltinCode(codes->Get(i));
-      if (op == tflite::BuiltinOperator_CUSTOM)
-        {
-          printf("Unsupported custom operator: %s\n",
-                 codes->Get(i)->custom_code() ?
-                 codes->Get(i)->custom_code()->c_str() : "");
-          return -ENOTSUP;
-        }
+      FAR const tflite::SubGraph *subgraph = subgraphs->Get(sg);
 
-      if (resolver.FindOp(op) != nullptr)
+      if (subgraph == nullptr)
         {
           continue;
         }
 
-      if (add_op(resolver, op) != kTfLiteOk)
+      FAR const auto *operators = subgraph->operators();
+
+      if (operators == nullptr)
         {
-          return -ENOTSUP;
+          continue;
+        }
+
+      for (i = 0; i < operators->size(); i++)
+        {
+          uint32_t opcode_index = operators->Get(i)->opcode_index();
+
+          if (opcode_index >= codes->size())
+            {
+              printf("Invalid operator opcode index: %" PRIu32 "\n",
+                     opcode_index);
+              return -EINVAL;
+            }
+
+          FAR const tflite::OperatorCode *code = codes->Get(opcode_index);
+          op = tflite::micro::GetBuiltinCode(code);
+          if (op == tflite::BuiltinOperator_CUSTOM)
+            {
+              printf("Unsupported custom operator: %s\n",
+                     code->custom_code() ?
+                     code->custom_code()->c_str() : "");
+              return -ENOTSUP;
+            }
+
+          if (resolver.FindOp(op) != nullptr)
+            {
+              continue;
+            }
+
+          if (add_op(resolver, op) != kTfLiteOk)
+            {
+              return -ENOTSUP;
+            }
         }
     }
 
@@ -489,48 +518,78 @@ static void print_model_info(FAR const tflite::Model *model,
                              size_t model_size)
 {
   FAR const auto *codes = model->operator_codes();
-  FAR const tflite::SubGraph *subgraph = model->subgraphs()->Get(0);
-  FAR const auto *operators = subgraph->operators();
-  tflite::BuiltinOperator op;
-  uint32_t count;
+  FAR const auto *subgraphs = model->subgraphs();
+  uint32_t sg;
   uint32_t i;
-  uint32_t j;
+
+  if (subgraphs == nullptr)
+    {
+      printf("model: %zu bytes, schema v%" PRIu32 "\n",
+             model_size, model->version());
+      return;
+    }
 
   printf("model: %zu bytes, schema v%" PRIu32 ", %" PRIu32 " subgraph(s)\n",
-         model_size, model->version(), model->subgraphs()->size());
+         model_size, model->version(), subgraphs->size());
   if (model->description() != nullptr)
     {
       printf("description: %s\n", model->description()->c_str());
     }
 
-  if (operators == nullptr || codes == nullptr)
+  if (codes == nullptr)
     {
       return;
     }
 
-  printf("operators: %" PRIu32 "\n", operators->size());
-  for (i = 0; i < codes->size(); i++)
+  for (sg = 0; sg < subgraphs->size(); sg++)
     {
-      op = tflite::micro::GetBuiltinCode(codes->Get(i));
-      count = 0;
-      for (j = 0; j < operators->size(); j++)
+      FAR const tflite::SubGraph *subgraph = subgraphs->Get(sg);
+
+      if (subgraph == nullptr)
         {
-          if (operators->Get(j)->opcode_index() == i)
-            {
-              count++;
-            }
+          continue;
         }
 
-      if (op == tflite::BuiltinOperator_CUSTOM &&
-          codes->Get(i)->custom_code() != nullptr)
+      FAR const auto *operators = subgraph->operators();
+      if (operators == nullptr)
         {
-          printf("  CUSTOM(%s) x%" PRIu32 "\n",
-                 codes->Get(i)->custom_code()->c_str(), count);
+          printf("subgraph[%" PRIu32 "]: operators: 0\n", sg);
+          continue;
         }
-      else
+
+      printf("subgraph[%" PRIu32 "]: operators: %" PRIu32 "\n",
+             sg, operators->size());
+      for (i = 0; i < codes->size(); i++)
         {
-          printf("  %s x%" PRIu32 "\n",
-                 tflite::EnumNameBuiltinOperator(op), count);
+          tflite::BuiltinOperator op;
+          uint32_t count = 0;
+          uint32_t j;
+
+          op = tflite::micro::GetBuiltinCode(codes->Get(i));
+          for (j = 0; j < operators->size(); j++)
+            {
+              if (operators->Get(j)->opcode_index() == i)
+                {
+                  count++;
+                }
+            }
+
+          if (count == 0)
+            {
+              continue;
+            }
+
+          if (op == tflite::BuiltinOperator_CUSTOM &&
+              codes->Get(i)->custom_code() != nullptr)
+            {
+              printf("  CUSTOM(%s) x%" PRIu32 "\n",
+                     codes->Get(i)->custom_code()->c_str(), count);
+            }
+          else
+            {
+              printf("  %s x%" PRIu32 "\n",
+                     tflite::EnumNameBuiltinOperator(op), count);
+            }
         }
     }
 }
