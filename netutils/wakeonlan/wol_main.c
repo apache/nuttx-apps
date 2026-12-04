@@ -56,7 +56,8 @@ static int send_wol(FAR struct ether_addr *dest,
   unsigned int i;
   int sockfd;
   int optval = 1;
-  uint8_t buffer[WOL_FRAME_SIZE] = {
+  uint8_t buffer[WOL_FRAME_SIZE] =
+  {
     0xff, 0xff, 0xff, 0xff, 0xff, 0xff
   };
 
@@ -90,7 +91,7 @@ static int send_wol(FAR struct ether_addr *dest,
 
 out:
   close(sockfd);
-  return ret ? -1 : 0;
+  return ret < 0 ? -1 : 0;
 }
 
 static void show_usage(FAR const char *progname, int exitcode)
@@ -136,7 +137,9 @@ int main(int argc, FAR char *argv[])
           case 'p':
             ret = atoi(optarg);
             if (ret <= 0 || ret > UINT16_MAX)
-              goto errout_with_usage;
+              {
+                goto errout_with_usage;
+              }
 
             s_in.sin_port = htons(ret);
             break;
@@ -162,6 +165,6 @@ int main(int argc, FAR char *argv[])
   return EXIT_SUCCESS;
 
 errout_with_usage:
-    show_usage(argv[0], exitcode);
-    return exitcode;
+  show_usage(argv[0], exitcode);
+  return exitcode;
 }
