@@ -181,21 +181,20 @@ static int parse_event(FAR char *buf, FAR struct action_event_s *events,
           return 0;
         }
 
-      while (i-- > 0)
+      if (events[i].key)
         {
-          if (events[i].key)
-            {
-              free((FAR void *)events[i].key);
-              events[i].key = NULL;
-            }
-
-          if (events[i].value)
-            {
-              free(events[i].value);
-            }
+          free((FAR void *)events[i].key);
+          events[i].key = NULL;
         }
 
-      return -errno;
+      if (events[i].value)
+        {
+          free(events[i].value);
+          events[i].value = NULL;
+        }
+
+      events[i].invert = false;
+      return -ENOMEM;
     }
 
   init_err("Dropped action event key:%s value:%s", key, value);
@@ -470,7 +469,9 @@ int init_action_parse(FAR const struct parser_s *parser,
   FAR struct action_manager_s *am = parser->priv;
   FAR char *argv[2 * CONFIG_SYSTEM_NXINIT_ACTION_EVENTS_MAX];
   FAR struct action_s *a;
+  size_t i;
   int ret;
+  int n;
 
   if (create)
     {
@@ -492,16 +493,13 @@ int init_action_parse(FAR const struct parser_s *parser,
 
       while (--ret > 0)
         {
-          int n;
-
           if (!strncmp(argv[ret], ACTION_SECTION_PROP_PREFIX,
                        strlen(ACTION_SECTION_PROP_PREFIX)))
             {
               n = parse_event(argv[ret], a->events, nitems(a->events));
               if (n < 0)
                 {
-                  free(a);
-                  return n;
+                  goto errout;
                 }
             }
           else if (strncmp(argv[ret], ACTION_SECTION_AND_PREFIX,
@@ -513,8 +511,7 @@ int init_action_parse(FAR const struct parser_s *parser,
               n = parse_event(tmp, a->events, nitems(a->events));
               if (n < 0)
                 {
-                  free(a);
-                  return n;
+                  goto errout;
                 }
 
               break;
@@ -538,6 +535,23 @@ int init_action_parse(FAR const struct parser_s *parser,
     }
 
   return 0;
+
+errout:
+  for (i = 0; i < nitems(a->events); i++)
+    {
+      if (a->events[i].key)
+        {
+          free((FAR void *)a->events[i].key);
+        }
+
+      if (a->events[i].value)
+        {
+          free(a->events[i].value);
+        }
+    }
+
+  free(a);
+  return n;
 }
 
 #ifdef CONFIG_SYSTEM_NXINIT_DEBUG
