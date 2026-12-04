@@ -82,6 +82,7 @@ static int setup_empty_cbuf(void **state)
 static int setup_partial_cbuf(void **state)
 {
   int err;
+
   *state = &g_cbuf;
   err = circbuf_init(&g_cbuf, g_buf, sizeof(g_buf));
 
@@ -108,6 +109,7 @@ static int setup_partial_cbuf(void **state)
 static int setup_full_cbuf(void **state)
 {
   int err;
+
   *state = &g_cbuf;
   err = circbuf_init(&g_cbuf, g_buf, sizeof(g_buf));
 
@@ -179,6 +181,7 @@ static void init_local(void **state)
   UNUSED(state);
   struct circbuf_s cbuf;
   uint8_t bbuf[CBUF_SIZE];
+
   assert_int_equal(0, circbuf_init(&cbuf, bbuf, sizeof(bbuf)));
 
   assert_true(circbuf_is_init(&cbuf));
@@ -203,6 +206,7 @@ static void init_malloc(void **state)
 {
   UNUSED(state);
   struct circbuf_s cbuf;
+
   assert_int_equal(0, circbuf_init(&cbuf, NULL, 16));
 
   assert_true(circbuf_is_init(&cbuf));
@@ -243,6 +247,7 @@ static void fail_peek_empty(void **state)
 {
   struct circbuf_s *cbuf = *state;
   uint8_t buf;
+
   assert_int_equal(0, circbuf_peek(cbuf, &buf, sizeof(buf)));
 }
 
@@ -257,6 +262,7 @@ static void fail_peekat_empty(void **state)
 {
   struct circbuf_s *cbuf = *state;
   uint8_t buf;
+
   assert_int_equal(0, circbuf_peekat(cbuf, 0, &buf, sizeof(buf)));
 }
 
@@ -271,6 +277,7 @@ static void fail_read_empty(void **state)
 {
   struct circbuf_s *cbuf = *state;
   uint8_t buf;
+
   assert_int_equal(0, circbuf_read(cbuf, &buf, sizeof(buf)));
 }
 
@@ -284,6 +291,7 @@ static void fail_read_empty(void **state)
 static void fail_skip_empty(void **state)
 {
   struct circbuf_s *cbuf = *state;
+
   assert_int_equal(0, circbuf_skip(cbuf, 1));
   assert_int_equal(0, circbuf_skip(cbuf, 10));
   assert_int_equal(0, circbuf_skip(cbuf, CBUF_SIZE + 1));
@@ -325,6 +333,7 @@ static void empty_equal_pointers(void **state)
 static void partial_init(void **state)
 {
   struct circbuf_s *cbuf = *state;
+
   assert_true(circbuf_is_init(cbuf));
   assert_false(circbuf_is_empty(cbuf));
   assert_false(circbuf_is_full(cbuf));
@@ -370,6 +379,7 @@ static void read_correct_contents(void **state)
 {
   struct circbuf_s *cbuf = *state;
   uint8_t buf[CBUF_HALFSIZE];
+
   assert_uint_equal(sizeof(buf), circbuf_read(cbuf, buf, sizeof(buf)));
   assert_memory_equal(g_popbuf, buf, sizeof(buf));
   assert_true(circbuf_is_empty(cbuf));
@@ -386,6 +396,7 @@ static void peek_correct_contents(void **state)
 {
   struct circbuf_s *cbuf = *state;
   uint8_t buf[CBUF_HALFSIZE];
+
   assert_uint_equal(sizeof(buf), circbuf_peek(cbuf, buf, sizeof(buf)));
   assert_memory_equal(g_popbuf, buf, sizeof(buf));
   assert_false(circbuf_is_empty(cbuf));
@@ -403,6 +414,7 @@ static void peekat_correct_contents(void **state)
 {
   struct circbuf_s *cbuf = *state;
   uint8_t buf[CBUF_HALFSIZE];
+
   assert_uint_equal(sizeof(buf), circbuf_peekat(cbuf, 0, buf, sizeof(buf)));
   assert_memory_equal(g_popbuf, buf, sizeof(buf));
 
@@ -446,6 +458,7 @@ static void write_within_bounds(void **state)
 {
   struct circbuf_s *cbuf = *state;
   uint8_t buf[CBUF_HALFSIZE + 2];
+
   buf[0] = 8;
   buf[1] = 9;
 
@@ -475,6 +488,7 @@ static void write_writeptr(void **state)
 {
   struct circbuf_s *cbuf = *state;
   uint8_t buf[CBUF_HALFSIZE + 2];
+
   buf[0] = 8;
   buf[1] = 9;
   uint8_t *wptr;
@@ -657,7 +671,8 @@ static void full_readptr(void **state)
 
 int nuts_dstructs_cbuf(void)
 {
-  static const struct CMUnitTest tests[] = {
+  static const struct CMUnitTest tests[] =
+  {
       cmocka_unit_test(init_static),
       cmocka_unit_test(init_local),
       cmocka_unit_test(init_malloc),
