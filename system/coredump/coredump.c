@@ -111,6 +111,8 @@ static int dumpfile_iterate(FAR char *path, dumpfile_cb_t cb, FAR void *arg)
           printf("Coredump mkdir %s fail\n", path);
           return -errno;
         }
+
+      return 0;
     }
 
   while ((entry = readdir(dir)) != NULL)
