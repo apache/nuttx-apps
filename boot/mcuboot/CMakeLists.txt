@@ -103,7 +103,8 @@ if(CONFIG_BOOT_MCUBOOT)
              ${CMAKE_CURRENT_LIST_DIR}/mcuboot/boot/bootutil/include)
   target_include_directories(mcuboot PRIVATE ${INCDIR})
 
-  target_compile_options(mcuboot PRIVATE -Wno-undef)
+  target_compile_options(mcuboot PRIVATE -Wno-undef
+                                         -Wno-unused-but-set-variable)
   target_sources(mcuboot PRIVATE ${SRCS})
 
   set_property(
