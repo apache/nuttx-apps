@@ -136,7 +136,7 @@ const char *dirlist[] =
 {
   "errno",
   "hello",
-#ifndef CONFIG_DISABLE_SIGNALS
+#ifdef CONFIG_ENABLE_ALL_SIGNALS
   "signal",
 #endif
   "struct",

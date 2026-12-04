@@ -23,7 +23,7 @@
 ifeq ($(CONFIG_EXAMPLES_ELF),y)
   CONFIGURED_APPS += $(APPDIR)/examples/elf/tests/errno
   CONFIGURED_APPS += $(APPDIR)/examples/elf/tests/hello
-  ifneq ($(CONFIG_DISABLE_SIGNALS),y)
+  ifeq ($(CONFIG_ENABLE_ALL_SIGNALS),y)
     CONFIGURED_APPS += $(APPDIR)/examples/elf/tests/signal
   endif
   CONFIGURED_APPS += $(APPDIR)/examples/elf/tests/struct
