@@ -124,6 +124,7 @@ if(CONFIG_TINYCRYPT)
     list(APPEND CSRCS ${TINYCRYPT_DIR}/tests/test_ecc_utils.c)
     list(APPEND INCDIR ${TINYCRYPT_DIR}/tests/include)
     list(APPEND CFLAGS -DENABLE_TESTS)
+    list(APPEND CFLAGS -Dhex2bin=tc_hex2bin)
 
     nuttx_add_application(
       NAME
