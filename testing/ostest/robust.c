@@ -55,16 +55,16 @@ static FAR void *robust_waiter(FAR void *parameter)
   status = pthread_mutex_lock(&g_robust_mutex);
   if (status != 0)
     {
-       printf("thread_waiter: ERROR: pthread_mutex_lock failed, status=%d\n",
-               status);
-       ASSERT(false);
+      printf("thread_waiter: ERROR: pthread_mutex_lock failed, status=%d\n",
+             status);
+      ASSERT(false);
     }
 
   if (status != 0)
     {
-       printf("robust_waiter: ERROR: pthread_mutex_lock failed, status=%d\n",
-               status);
-       ASSERT(false);
+      printf("robust_waiter: ERROR: pthread_mutex_lock failed, status=%d\n",
+             status);
+      ASSERT(false);
     }
   else
     {
