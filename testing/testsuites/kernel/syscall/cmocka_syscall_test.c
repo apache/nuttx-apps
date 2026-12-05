@@ -235,6 +235,10 @@ int main(int argc, char *argv[])
           test_nuttx_syscall_test_group_setup,
           test_nuttx_syscall_test_group_teardown),
       cmocka_unit_test_setup_teardown(
+          test_nuttx_syscall_uname01,
+          test_nuttx_syscall_test_group_setup,
+          test_nuttx_syscall_test_group_teardown),
+      cmocka_unit_test_setup_teardown(
           test_nuttx_syscall_gettimeofday01,
           test_nuttx_syscall_test_group_setup,
           test_nuttx_syscall_test_group_teardown),
