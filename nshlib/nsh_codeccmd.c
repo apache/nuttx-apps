@@ -350,6 +350,11 @@ static int cmd_codecs_proc(FAR struct nsh_vtbl_s *vtbl, int argc,
       /* Get the full path to the local file */
 
       fullpath = nsh_getfullpath(vtbl, localfile);
+      if (fullpath == NULL)
+        {
+          fmt = g_fmtcmdoutofmemory;
+          goto errout;
+        }
 
       /* Open the local file for reading */
 
