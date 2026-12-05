@@ -108,6 +108,7 @@ endif
 ifneq ($(CONFIG_TINYCRYPT_TEST),)
 	CFLAGS    += ${INCDIR_PREFIX}$(APPDIR)/crypto/tinycrypt/tinycrypt/tests/include
 	CFLAGS    += -DENABLE_TESTS
+	CFLAGS    += -Dhex2bin=tc_hex2bin
 	CSRCS     += tinycrypt/tests/test_ecc_utils.c
 	MODULE    += $(CONFIG_TINYCRYPT_TEST)
 	PRIORITY   = $(CONFIG_TINYCRYPT_TEST_PRIORITY)
