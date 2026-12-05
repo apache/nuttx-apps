@@ -29,6 +29,7 @@
 #include <assert.h>
 #include <errno.h>
 #include <pthread.h>
+#include <stdbool.h>
 #include <stdio.h>
 #include <time.h>
 #include <unistd.h>
@@ -85,6 +86,7 @@ void robust_test(void)
   pthread_mutexattr_t mattr;
   pthread_t waiter;
   void *result;
+  bool locked = false;
   int nerrors = 0;
   int status;
 
@@ -164,7 +166,7 @@ void robust_test(void)
   sleep(1);
 
   /* Now try to take the mutex held by the robust waiter.  This should wait
-   * one second there fail with EOWNERDEAD.
+   * one second, then lock the mutex with EOWNERDEAD.
    */
 
   status = pthread_mutex_lock(&g_robust_mutex);
@@ -183,23 +185,22 @@ void robust_test(void)
       nerrors++;
     }
 
-  /* Try again,
-   * this should return immediately, still failing with EOWNERDEAD
+  /* EOWNERDEAD gives the lock to this thread (POSIX): a trylock fails
+   * with EBUSY now.  An older C library gave EOWNERDEAD without the lock,
+   * and gives EOWNERDEAD again here.
    */
 
-  printf("robust_test: Take the lock again\n");
-  status = pthread_mutex_lock(&g_robust_mutex);
-  if (status == 0)
+  printf("robust_test: Try the lock again\n");
+  status = pthread_mutex_trylock(&g_robust_mutex);
+  if (status == EBUSY)
     {
-      printf("robust_test: ERROR: pthread_mutex_lock succeeded\n");
-      ASSERT(false);
-      nerrors++;
+      locked = true;
     }
   else if (status != EOWNERDEAD)
     {
-      printf("robust_test: ERROR: pthread_mutex_lock failed with %d\n",
+      printf("robust_test: ERROR: pthread_mutex_trylock gave %d\n",
               status);
-      printf("             ERROR: expected %d (EOWNERDEAD)\n", EOWNERDEAD);
+      printf("             ERROR: expected %d (EBUSY)\n", EBUSY);
       ASSERT(false);
       nerrors++;
     }
@@ -222,6 +223,18 @@ void robust_test(void)
               status);
       ASSERT(false);
       nerrors++;
+    }
+
+  if (locked)
+    {
+      status = pthread_mutex_unlock(&g_robust_mutex);
+      if (status != 0)
+        {
+          printf("robust_test: ERROR: pthread_mutex_unlock failed: %d\n",
+                 status);
+          ASSERT(false);
+          nerrors++;
+        }
     }
 
   printf("robust_test: Take the lock again\n");
