@@ -171,4 +171,19 @@ config TESTING_NET_TUN
 		Two cases check the end of a connection when an old segment of
 		the peer acknowledges the FIN (LAST_ACK and CLOSING).
 
+config TESTING_NET_IGMPRAW
+	bool "Enable cmocka net raw IGMP socket test"
+	depends on NET_IGMP_SOCKET && NET_TUN && NET_UDP && NET_SOCKOPTS
+	depends on !DISABLE_PTHREAD
+	default y
+	---help---
+		Test raw IPPROTO_IGMP sockets (cmocka_net_igmpraw).  Each case
+		creates a TUN device that joins a group, injects IGMP and other
+		packets on it as if they were received there, and checks what
+		the raw sockets return: the whole packet with its IP header, the
+		source address, which packets are delivered, a copy for each
+		socket, truncation, receivers that block, the unsupported
+		operations, and open() and close() while packets arrive.  No
+		host network setup is needed.
+
 endif

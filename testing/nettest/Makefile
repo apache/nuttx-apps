@@ -156,6 +156,13 @@ PROGNAME += cmocka_net_tun
 CSRCS    += tun/test_tun_tcp.c tun/test_tun_signal.c
 endif
 
+ifeq ($(CONFIG_TESTING_NET_IGMPRAW),y)
+MAINSRC  += igmpraw/test_igmpraw.c
+PROGNAME += cmocka_net_igmpraw
+CSRCS    += igmpraw/test_igmpraw_common.c igmpraw/test_igmpraw_recv.c
+CSRCS    += igmpraw/test_igmpraw_multi.c igmpraw/test_igmpraw_close.c
+endif
+
 # One stack size per program: cmocka_net_local_dgram has its own
 
 STACKSIZE = $(foreach p,$(PROGNAME), \

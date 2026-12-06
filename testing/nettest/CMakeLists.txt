@@ -320,4 +320,27 @@ if(CONFIG_TESTING_NET_TEST)
       ${SRCS})
   endif()
 
+  if(CONFIG_TESTING_NET_IGMPRAW)
+    set(SRCS
+        ${CMAKE_CURRENT_LIST_DIR}/igmpraw/test_igmpraw.c
+        ${CMAKE_CURRENT_LIST_DIR}/igmpraw/test_igmpraw_common.c
+        ${CMAKE_CURRENT_LIST_DIR}/igmpraw/test_igmpraw_recv.c
+        ${CMAKE_CURRENT_LIST_DIR}/igmpraw/test_igmpraw_multi.c
+        ${CMAKE_CURRENT_LIST_DIR}/igmpraw/test_igmpraw_close.c)
+
+    nuttx_add_application(
+      NAME
+      cmocka_net_igmpraw
+      PRIORITY
+      ${CONFIG_TESTING_NET_TEST_PRIORITY}
+      STACKSIZE
+      ${CONFIG_TESTING_NET_TEST_STACKSIZE}
+      MODULE
+      ${CONFIG_TESTING_NET_TEST}
+      DEPENDS
+      cmocka
+      SRCS
+      ${SRCS})
+  endif()
+
 endif()
