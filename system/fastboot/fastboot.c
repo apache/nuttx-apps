@@ -46,6 +46,9 @@
 
 #include <netinet/in.h>
 #include <sys/boardctl.h>
+#ifdef CONFIG_BOARD_USBDEV_SERIALSTR
+#  include <nuttx/board.h>
+#endif
 #include <sys/epoll.h>
 #include <sys/ioctl.h>
 #include <sys/param.h>
@@ -1254,6 +1257,9 @@ static void fastboot_create_publish(FAR struct fastboot_ctx_s *ctx,
       fastboot_publish(ctx, "slot-count", "1", NULL);
       fastboot_publish(ctx, "max-download-size", NULL,
                        &ctx->download_max);
+#ifdef CONFIG_BOARD_USBDEV_SERIALSTR
+      fastboot_publish(ctx, "serialno", board_usbdev_serialstr(), NULL);
+#endif
     }
 }
 
