@@ -42,6 +42,15 @@
 #include "mkgpt.h"
 
 /****************************************************************************
+ * Pre-processor Definitions
+ ****************************************************************************/
+
+#if CONFIG_FSUTILS_MKGPT_START_LBA >= 0 && \
+    CONFIG_FSUTILS_MKGPT_START_LBA < 34
+#  error "FSUTILS_MKGPT_START_LBA must not overlap the GPT entries"
+#endif
+
+/****************************************************************************
  * Private Data
  ****************************************************************************/
 
@@ -201,7 +210,7 @@ static uint64_t parse_size(FAR const char *sz)
 {
   FAR char *end;
   size_t l = strlen(sz);
-  uint64_t mul = 1;
+  uint64_t mul = 1024 * 1024;
   uint64_t n;
 
   if (l && strchr("kKmMgG", sz[l - 1]))
@@ -367,7 +376,16 @@ int mkgpt_init(FAR struct mkgpt_s *ctx, FAR const char *path)
   hdr->entries_lba = 2;
   hdr->entries_count = 0;
   hdr->entries_size = sizeof(struct efi_entry_s);
-  ctx->lba = hdr->first_lba;
+  ctx->lba = CONFIG_FSUTILS_MKGPT_START_LBA < 0 ?
+             hdr->first_lba : CONFIG_FSUTILS_MKGPT_START_LBA;
+
+  if (ctx->lba > hdr->last_lba)
+    {
+      fprintf(stderr, "error: start LBA past end of disk\n");
+      ret = -ENOSPC;
+      goto err;
+    }
+
   return 0;
 
 err:
@@ -378,7 +396,7 @@ err:
 int mkgpt_parse(FAR struct mkgpt_s *ctx, FAR char *line, size_t len)
 {
   FAR struct efi_ptable_s *ptbl = ctx->ptbl;
-  FAR const uint8_t *type = g_partition_type_uuid;
+  FAR const uint8_t *type = g_partition_type_linux;
   FAR char *x = line;
   FAR char *y;
   FAR char *z;
@@ -408,7 +426,9 @@ int mkgpt_parse(FAR struct mkgpt_s *ctx, FAR char *line, size_t len)
       return 0;
     }
 
-  y = strchr(x, ':');
+  /* boot_a:64M=linux or boot_a 64 */
+
+  y = strpbrk(x, ": \t");
   if (!y)
     {
       fprintf(stderr, "invalid partition entry: %s\n", x);
@@ -416,6 +436,7 @@ int mkgpt_parse(FAR struct mkgpt_s *ctx, FAR char *line, size_t len)
     }
 
   *y++ = 0;
+  y += strspn(y, " \t");
   z = strchr(y, '=');
   if (z)
     {
@@ -432,9 +453,13 @@ int mkgpt_parse(FAR struct mkgpt_s *ctx, FAR char *line, size_t len)
         {
           type = g_partition_type_swap;
         }
+      else if (!strcmp(z, "data"))
+        {
+          type = g_partition_type_uuid;
+        }
     }
 
-  if (*y == '0')
+  if (!strcmp(y, "0") || !strcmp(y, "-1"))
     {
       sz = ptbl->header.last_lba - ctx->lba + 1;
     }

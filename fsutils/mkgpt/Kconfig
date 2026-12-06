@@ -27,6 +27,16 @@
 config FSUTILS_MKGPT_LIB
 	bool
 
+config FSUTILS_MKGPT_START_LBA
+	int "First partition start LBA"
+	default -1
+	depends on FSUTILS_MKGPT_LIB
+	---help---
+		Partitions are laid out starting from this LBA.  The default
+		of -1 starts them right after the GPT entries; boards that
+		want a 1 MiB start set 2048.  Changing the value changes the
+		layout produced from existing partition table texts.
+
 config FSUTILS_MKGPT
 	bool "mkgpt utility"
 	default n
