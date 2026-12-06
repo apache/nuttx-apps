@@ -111,4 +111,14 @@ config SYSTEM_FASTBOOTD_SERIAL_PORT
 	default "/dev/ttyS1"
 	depends on SYSTEM_FASTBOOTD_SERIAL
 
+config SYSTEM_FASTBOOTD_MKGPT
+	bool "oem mkgpt partition table write"
+	default n
+	select FSUTILS_MKGPT_LIB
+	---help---
+		Enable the "fastboot oem mkgpt <dev>" command: parse the
+		staged partition table text and write a GPT to a whole-disk
+		device.  The command consumes the staged download buffer and
+		requires a reboot before further partitions can be flashed.
+
 endif # SYSTEM_FASTBOOTD
