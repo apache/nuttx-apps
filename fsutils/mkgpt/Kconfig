@@ -24,10 +24,13 @@
 # see the file kconfig-language.txt in the NuttX tools repository.
 #
 
+config FSUTILS_MKGPT_LIB
+	bool
+
 config FSUTILS_MKGPT
 	bool "mkgpt utility"
 	default n
-	select BCH
-	select DEV_URANDOM
+	depends on BCH
+	select FSUTILS_MKGPT_LIB
 	---help---
 		Enables support for the mkgpt utility

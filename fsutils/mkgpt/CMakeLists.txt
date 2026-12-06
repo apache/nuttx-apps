@@ -20,6 +20,10 @@
 #
 # ##############################################################################
 
+if(CONFIG_FSUTILS_MKGPT_LIB)
+  nuttx_add_library(mkgpt STATIC mkgpt_lib.c)
+endif()
+
 if(CONFIG_FSUTILS_MKGPT)
   nuttx_add_application(
     NAME
@@ -31,5 +35,7 @@ if(CONFIG_FSUTILS_MKGPT)
     MODULE
     ${CONFIG_FSUTILS_MKGPT}
     SRCS
-    mkgpt.c)
+    mkgpt.c
+    DEPENDS
+    mkgpt)
 endif()
