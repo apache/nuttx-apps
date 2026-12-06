@@ -22,13 +22,18 @@
 
 include $(APPDIR)/Make.defs
 
-# mkgpt built-in application info
+# mkgpt library and built-in application info
 
+ifneq ($(CONFIG_FSUTILS_MKGPT_LIB),)
+CSRCS   = mkgpt_lib.c
+endif
+
+ifneq ($(CONFIG_FSUTILS_MKGPT),)
 PROGNAME  = mkgpt
 PRIORITY  = 100
 STACKSIZE = $(CONFIG_DEFAULT_TASK_STACKSIZE)
 MODULE    = $(CONFIG_FSUTILS_MKGPT)
-
-MAINSRC = mkgpt.c
+MAINSRC   = mkgpt.c
+endif
 
 include $(APPDIR)/Application.mk

@@ -20,6 +20,6 @@
 #
 ############################################################################
 
-ifneq ($(CONFIG_FSUTILS_MKGPT),)
+ifneq ($(CONFIG_FSUTILS_MKGPT_LIB),)
 CONFIGURED_APPS += $(APPDIR)/fsutils/mkgpt
 endif
