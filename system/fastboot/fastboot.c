@@ -62,6 +62,10 @@
 #  include "netutils/netinit.h"
 #endif
 
+#ifdef CONFIG_SYSTEM_FASTBOOTD_MKGPT
+#  include <fsutils/mkgpt.h>
+#endif
+
 /****************************************************************************
  * Pre-processor Definitions
  ****************************************************************************/
@@ -255,6 +259,10 @@ static void fastboot_memdump(FAR struct fastboot_ctx_s *ctx,
                              FAR const char *arg);
 static void fastboot_filedump(FAR struct fastboot_ctx_s *ctx,
                               FAR const char *arg);
+#ifdef CONFIG_SYSTEM_FASTBOOTD_MKGPT
+static void fastboot_mkgpt(FAR struct fastboot_ctx_s *ctx,
+                           FAR const char *arg);
+#endif
 static void fastboot_flash_status(FAR struct fastboot_ctx_s *ctx,
                                   FAR const char *arg);
 #ifdef CONFIG_SYSTEM_FASTBOOTD_SHELL
@@ -320,6 +328,9 @@ static const struct fastboot_cmd_s g_oem_cmd[] =
   { "filedump",           fastboot_filedump         },
   { "flash",              fastboot_flash_status     },
   { "memdump",            fastboot_memdump          },
+#ifdef CONFIG_SYSTEM_FASTBOOTD_MKGPT
+  { "mkgpt",              fastboot_mkgpt            },
+#endif
 #ifdef CONFIG_SYSTEM_FASTBOOTD_SHELL
   { "shell",              fastboot_shell            },
 #endif
@@ -1102,6 +1113,62 @@ static void fastboot_flash_status(FAR struct fastboot_ctx_s *ctx,
       fastboot_okay(ctx, "");
     }
 }
+
+#ifdef CONFIG_SYSTEM_FASTBOOTD_MKGPT
+/* Usage(host):
+ *   fastboot oem mkgpt <dev>
+ *
+ * Example
+ *   fastboot stage part.cfg
+ *   fastboot oem mkgpt mmcsd0
+ *   fastboot reboot-bootloader
+ */
+
+static void fastboot_mkgpt(FAR struct fastboot_ctx_s *ctx,
+                           FAR const char *arg)
+{
+  FAR char *text;
+  char blkdev[PATH_MAX];
+  size_t staged;
+  int ret;
+
+  if (arg == NULL || arg[0] == '\0')
+    {
+      fastboot_fail(ctx, "device required");
+      return;
+    }
+
+  staged = ctx->download_size;
+  ctx->download_size = 0;
+
+  if (staged == 0)
+    {
+      fastboot_fail(ctx, "no staged data");
+      return;
+    }
+
+  if (staged >= ctx->download_max)
+    {
+      fastboot_fail(ctx, "too large");
+      return;
+    }
+
+  text = (FAR char *)ctx->download_buffer +
+         ctx->download_half * ctx->download_max;
+
+  snprintf(blkdev, PATH_MAX, FASTBOOT_BLKDEV, arg);
+
+  text[staged] = '\0';
+  ret = mkgpt_format(blkdev, text);
+  if (ret < 0)
+    {
+      fastboot_fail(ctx, ret == -EINVAL ? "parse error" : "write error");
+      return;
+    }
+
+  fastboot_okay(ctx, "GPT written; reboot required");
+}
+#endif
 
 static void fastboot_oem(FAR struct fastboot_ctx_s *ctx, FAR const char *arg)
 {
