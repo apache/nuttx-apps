@@ -44,7 +44,7 @@ config TESTING_NET_TEST_STACKSIZE
 
 config TESTING_NET_TCP
 	bool "Enable cmocka net tcp test"
-	depends on NET_TCP && NET_TCPBACKLOG
+	depends on NET_TCP && NET_TCPBACKLOG && NET_SOCKOPTS
 	depends on NET_IPv4 || NET_IPv6
 	default y
 
@@ -156,7 +156,7 @@ config TESTING_NET_PKT
 config TESTING_NET_TUN
 	bool "Enable cmocka net TUN test"
 	depends on NET_TUN && NET_TCP && NET_IPv4 && NET_TCPBACKLOG
-	depends on NET_SOCKOPTS && !DISABLE_PTHREAD
+	depends on NET_UDP && NET_SOCKOPTS && !DISABLE_PTHREAD
 	default y
 	---help---
 		Test TCP against a peer that the program plays on a TUN device

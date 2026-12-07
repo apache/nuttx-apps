@@ -506,7 +506,6 @@ int test_tcp_backlog_teardown(FAR void **state)
  *
  ****************************************************************************/
 
-#ifdef CONFIG_NET_SOCKOPTS
 void test_tcp_backlog_close_reset(FAR void **state)
 {
   FAR struct tcp_backlog_state_s *st = *state;
@@ -550,7 +549,6 @@ void test_tcp_backlog_close_reset(FAR void **state)
         }
     }
 }
-#endif
 
 /****************************************************************************
  * Name: test_tcp_backlog_relisten_rst

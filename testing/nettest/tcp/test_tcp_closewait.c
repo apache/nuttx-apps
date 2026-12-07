@@ -177,7 +177,6 @@ static void tcp_cw_close(FAR struct tcp_cw_state_s *st, int fd)
 static int tcp_cw_socket(FAR struct tcp_cw_state_s *st)
 {
   int fd = tcp_cw_keep(st, socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0));
-#ifdef CONFIG_NET_SOCKOPTS
   struct timeval tv;
 
   tv.tv_sec  = TCP_CW_TIMEOUT;
@@ -186,7 +185,6 @@ static int tcp_cw_socket(FAR struct tcp_cw_state_s *st)
                                 sizeof(tv)), errno);
   assert_return_code(setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv,
                                 sizeof(tv)), errno);
-#endif
 
   return fd;
 }
@@ -294,7 +292,6 @@ static void tcp_cw_spin(int ms)
  * Name: tcp_cw_soerror
  ****************************************************************************/
 
-#ifdef CONFIG_NET_SOCKOPTS
 static int tcp_cw_soerror(int fd)
 {
   socklen_t len = sizeof(int);
@@ -303,7 +300,6 @@ static int tcp_cw_soerror(int fd)
   getsockopt(fd, SOL_SOCKET, SO_ERROR, &err, &len);
   return err;
 }
-#endif
 
 /****************************************************************************
  * Name: tcp_cw_start
@@ -386,9 +382,7 @@ static FAR void *tcp_cw_connect(FAR void *arg)
     }
 
   c->rerr = errno;
-#ifdef CONFIG_NET_SOCKOPTS
   c->soerr = tcp_cw_soerror(c->fd);
-#endif
   return NULL;
 }
 
@@ -682,8 +676,7 @@ void test_tcp_closewait_rst_accept(FAR void **state)
  * Description:
  *   The client connects, sends data and resets the connection before
  *   accept() returns.  accept() succeeds, recv() gives the data, SO_ERROR
- *   ECONNRESET (without CONFIG_NET_SOCKOPTS: recv()), then recv() gives
- *   end-of-file.
+ *   ECONNRESET, then recv() gives end-of-file.
  *
  ****************************************************************************/
 
@@ -696,12 +689,7 @@ void test_tcp_closewait_rst_accept_data(FAR void **state)
   fd = tcp_cw_rst_accept(st, TCP_CW_DATA);
   assert_int_equal(recv(fd, buf, sizeof(buf), MSG_DONTWAIT), TCP_CW_DATA);
   assert_memory_equal(buf, "ddddd", TCP_CW_DATA);
-#ifdef CONFIG_NET_SOCKOPTS
   assert_int_equal(tcp_cw_soerror(fd), ECONNRESET);
-#else
-  assert_int_equal(recv(fd, buf, sizeof(buf), MSG_DONTWAIT), -1);
-  assert_int_equal(errno, ECONNRESET);
-#endif
   assert_int_equal(recv(fd, buf, sizeof(buf), MSG_DONTWAIT), 0);
   tcp_cw_close(st, fd);
 }
@@ -747,9 +735,7 @@ void test_tcp_closewait_rst_connect(FAR void **state)
   assert_int_equal(c.err, ECONNRESET);
   assert_int_equal(c.eof, -1);
   assert_int_equal(c.rerr, ENOTCONN);
-#ifdef CONFIG_NET_SOCKOPTS
   assert_int_equal(c.soerr, 0);
-#endif
   tcp_cw_close(st, c.fd);
   tcp_cw_close(st, listener);
 }
