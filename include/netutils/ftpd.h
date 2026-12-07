@@ -54,6 +54,8 @@
  *     128 bytes.
  *   CONFIG_FTPD_DATABUFFERSIZE - The size of the I/O buffer for data
  *     transfers.  Default: 512 bytes.
+ *   CONFIG_FTPD_BUFFER_ALIGNMENT - Byte alignment for the data transfer I/O
+ *     buffer (0 selects standard malloc alignment).  Default: 0.
  *   CONFIG_FTPD_WORKERSTACKSIZE - The stacksize to allocate for each
  *     FTP daemon worker thread.  Default:  2048 bytes.
  */
@@ -76,6 +78,10 @@
 
 #ifndef CONFIG_FTPD_DATABUFFERSIZE
 #  define CONFIG_FTPD_DATABUFFERSIZE 512
+#endif
+
+#ifndef CONFIG_FTPD_BUFFER_ALIGNMENT
+#  define CONFIG_FTPD_BUFFER_ALIGNMENT 0
 #endif
 
 #ifndef CONFIG_FTPD_WORKERSTACKSIZE

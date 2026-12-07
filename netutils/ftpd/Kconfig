@@ -33,6 +33,44 @@ config NETUTILS_FTPD
 
 if NETUTILS_FTPD
 
+config FTPD_VENDORID
+	string "FTPD vendor ID"
+	default "NuttX"
+	---help---
+		The vendor name used in FTP status responses.
+
+config FTPD_SERVERID
+	string "FTPD server ID"
+	default "NuttX FTP Server"
+	---help---
+		The server identification string used in FTP greetings and status
+		responses.
+
+config FTPD_CMDBUFFERSIZE
+	int "FTPD command buffer size"
+	default 128
+	---help---
+		The maximum size of one FTP command in bytes.
+
+config FTPD_DATABUFFERSIZE
+	int "FTPD data I/O buffer size"
+	default 512
+	---help---
+		The size in bytes of the heap-allocated I/O buffer used for FTP
+		data transfers (STOR, APPE, RETR, LIST).  Larger sector-aligned
+		sizes (e.g. 16384 or 32768) enable multi-sector block transfers on
+		SD/eMMC media and improve TCP throughput.
+
+config FTPD_BUFFER_ALIGNMENT
+	int "FTPD data buffer alignment"
+	default 0
+	---help---
+		Align the FTP data I/O buffer to N bytes (0 uses default malloc
+		alignment).  Set to the data cache line size (e.g. 32 or 64) on
+		targets with D-Cache and DMA block drivers so direct zero-copy
+		transfers (such as CONFIG_FAT_DIRECT_RETRY) do not fall back to
+		single-sector bounce buffers.
+
 config FTPD_WORKERSTACKSIZE
 	int "FTPD server thread stack size"
 	default DEFAULT_TASK_STACKSIZE
