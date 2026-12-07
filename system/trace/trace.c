@@ -55,6 +55,7 @@
 static bool notectl_enable(FAR const char *name, int enable, int notectlfd)
 {
   struct note_filter_named_mode_s mode;
+
   strlcpy(mode.name, name, NAME_MAX);
   ioctl(notectlfd, NOTE_GETFILTER, (unsigned long)&mode);
 
