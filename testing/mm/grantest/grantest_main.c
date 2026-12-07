@@ -40,7 +40,7 @@
 
 #define LOG2GRAN   4
 #define GRANSIZE   (1 << LOG2GRAN)
-#define NGRANULES  16
+#define NGRANULES  128
 #define HEAPSIZE   (NGRANULES * GRANSIZE)
 
 /****************************************************************************
@@ -80,6 +80,35 @@ static GRAN_HANDLE heap_init(void)
     }
 
   return handle;
+}
+
+static GRAN_HANDLE heap_init_track(void)
+{
+  struct gran_config_s config;
+  GRAN_HANDLE handle;
+
+  config.start     = g_heap;
+  config.size      = HEAPSIZE;
+  config.log2gran  = LOG2GRAN;
+  config.log2align = LOG2GRAN;
+  config.tracksize = true;
+
+  handle = gran_initialize_config(&config);
+  if (handle == NULL)
+    {
+      printf("grantest: gran_initialize_config() failed\n");
+      exit(EXIT_FAILURE);
+    }
+
+  return handle;
+}
+
+static int nfree(GRAN_HANDLE handle)
+{
+  struct graninfo_s info;
+
+  gran_info(handle, &info);
+  return info.nfree;
 }
 
 static bool report(FAR const char *name, bool pass, int expect, int got)
@@ -194,6 +223,103 @@ static bool test_align_pot(void)
   return report("align 4 granules:", got == 4, 4, got);
 }
 
+/* With tracksize, size 0 frees only the block between two used blocks */
+
+static bool test_track_free_block(void)
+{
+  GRAN_HANDLE handle = heap_init_track();
+  FAR uint8_t *a = gran_alloc(handle, 3 * GRANSIZE);
+  FAR uint8_t *b = gran_alloc(handle, 2 * GRANSIZE);
+  FAR uint8_t *c = gran_alloc(handle, 2 * GRANSIZE);
+  int got;
+
+  gran_free(handle, b, 0);
+  got = nfree(handle);
+  gran_free(handle, a, 0);
+  gran_free(handle, c, 0);
+  gran_release(handle);
+
+  return report("track, free the middle block:", got == NGRANULES - 5,
+                NGRANULES - 5, got);
+}
+
+/* Freeing both ends of a block leaves a block that size 0 frees */
+
+static bool test_track_trim(void)
+{
+  GRAN_HANDLE handle = heap_init_track();
+  FAR uint8_t *p = gran_alloc(handle, 6 * GRANSIZE);
+  int got;
+
+  gran_free(handle, p, 2 * GRANSIZE);
+  gran_free(handle, p + 4 * GRANSIZE, 2 * GRANSIZE);
+  gran_free(handle, p + 2 * GRANSIZE, 0);
+  got = nfree(handle);
+  gran_release(handle);
+
+  return report("track, trim both ends:", got == NGRANULES, NGRANULES, got);
+}
+
+/* A hole in a block splits it in two */
+
+static bool test_track_punch_hole(void)
+{
+  GRAN_HANDLE handle = heap_init_track();
+  FAR uint8_t *p = gran_alloc(handle, 6 * GRANSIZE);
+  int got;
+
+  gran_free(handle, p + 2 * GRANSIZE, 2 * GRANSIZE);
+  gran_free(handle, p, 0);
+  got = nfree(handle);
+  gran_free(handle, p + 4 * GRANSIZE, 0);
+  gran_release(handle);
+
+  return report("track, free left of a hole:", got == NGRANULES - 2,
+                NGRANULES - 2, got);
+}
+
+/* A block of granules 30 to 69 spans three GAT cells */
+
+static bool test_track_cross_cell(void)
+{
+  GRAN_HANDLE handle = heap_init_track();
+  FAR uint8_t *head = gran_alloc(handle, 30 * GRANSIZE);
+  FAR uint8_t *p = gran_alloc(handle, 40 * GRANSIZE);
+  FAR uint8_t *tail = gran_alloc(handle, GRANSIZE);
+  int got;
+
+  gran_free(handle, p, 0);
+  got = nfree(handle);
+  gran_free(handle, head, 0);
+  gran_free(handle, tail, 0);
+  gran_release(handle);
+
+  return report("track, block across cells:", got == NGRANULES - 31,
+                NGRANULES - 31, got);
+}
+
+/* A reserved range is a block that size 0 frees */
+
+static bool test_track_reserve(void)
+{
+  GRAN_HANDLE handle = heap_init_track();
+  FAR void *mem;
+  int got;
+
+  mem = gran_reserve(handle, (uintptr_t)&g_heap[8 * GRANSIZE],
+                     4 * GRANSIZE);
+  if (mem != NULL)
+    {
+      gran_free(handle, mem, 0);
+    }
+
+  got = nfree(handle);
+  gran_release(handle);
+
+  return report("track, free a reservation:", got == NGRANULES,
+                NGRANULES, got);
+}
+
 /****************************************************************************
  * Public Functions
  ****************************************************************************/
@@ -209,6 +335,11 @@ int main(int argc, FAR char *argv[])
   failed += !test_align_zero_one();
   failed += !test_align_npot();
   failed += !test_align_pot();
+  failed += !test_track_free_block();
+  failed += !test_track_trim();
+  failed += !test_track_punch_hole();
+  failed += !test_track_cross_cell();
+  failed += !test_track_reserve();
 
   printf("grantest: %d failed\n", failed);
   return failed ? EXIT_FAILURE : EXIT_SUCCESS;
