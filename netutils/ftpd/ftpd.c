@@ -71,6 +71,17 @@
 #include "ftpd.h"
 
 /****************************************************************************
+ * Pre-processor Definitions
+ ****************************************************************************/
+
+#if defined(CONFIG_FTPD_BUFFER_ALIGNMENT) && \
+            CONFIG_FTPD_BUFFER_ALIGNMENT > 0
+#  define ftpd_data_alloc(s) memalign(CONFIG_FTPD_BUFFER_ALIGNMENT, (s))
+#else
+#  define ftpd_data_alloc(s) malloc((s))
+#endif
+
+/****************************************************************************
  * Private Function Prototypes
  ****************************************************************************/
 
@@ -1822,6 +1833,7 @@ static int ftpd_stream(FAR struct ftpd_session_s *session, int cmdtype)
   size_t wantsize;
   ssize_t rdbytes;
   ssize_t wrbytes;
+  ssize_t more;
   int errval = 0;
   int ret;
 
@@ -1989,8 +2001,10 @@ static int ftpd_stream(FAR struct ftpd_session_s *session, int cmdtype)
         }
       else
         {
-          /* Read from the TCP connection, ftpd_recve returns the negated
-           * error condition.
+          /* Read from the TCP connection, ftpd_recv returns the negated
+           * error condition.  In binary mode, coalesce TCP segments to fill
+           * the I/O buffer before writing so file offsets stay sector- and
+           * cluster-aligned for direct multi-sector block DMA.
            */
 
           rdbytes = ftpd_recv(session->data.sd, session->data.buffer,
@@ -1998,6 +2012,28 @@ static int ftpd_stream(FAR struct ftpd_session_s *session, int cmdtype)
           if (rdbytes < 0)
             {
               errval = -rdbytes;
+            }
+          else if (rdbytes > 0 && session->type != FTPD_SESSIONTYPE_A)
+            {
+              while ((size_t)rdbytes < wantsize)
+                {
+                  more = ftpd_recv(session->data.sd,
+                                   &session->data.buffer[rdbytes],
+                                   wantsize - (size_t)rdbytes,
+                                   session->rxtimeout);
+                  if (more <= 0)
+                    {
+                      if (more < 0)
+                        {
+                          rdbytes = more;
+                          errval  = -more;
+                        }
+
+                      break;
+                    }
+
+                  rdbytes += more;
+                }
             }
         }
 
@@ -4447,7 +4483,7 @@ int ftpd_session(FTPD_SESSION handle, int timeout)
 
   /* Allocate a data buffer */
 
-  session->data.buffer = (FAR char *)malloc(session->data.buflen);
+  session->data.buffer = (FAR char *)ftpd_data_alloc(session->data.buflen);
   if (session->data.buffer == NULL)
     {
       nerr("ERROR: Failed to allocate data buffer\n");
