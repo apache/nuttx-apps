@@ -50,8 +50,6 @@
 #include "test_tcp.h"
 #include "utils.h"
 
-#ifdef CONFIG_NET_SOCKOPTS
-
 /****************************************************************************
  * Pre-processor Definitions
  ****************************************************************************/
@@ -338,5 +336,3 @@ void test_tcp_halfclose_answer(FAR void **state)
                recverr, st->sent, st->senderr, bad);
     }
 }
-
-#endif /* CONFIG_NET_SOCKOPTS */

@@ -41,7 +41,6 @@ int main(int argc, FAR char *argv[])
   const struct CMUnitTest tcp_tests[] =
     {
 #ifdef CONFIG_NET_IPv4
-#  ifdef CONFIG_NET_SOCKOPTS
       /* First: after the other cases, the devif callbacks that this case
        * needs at once may not be free (NET_PREALLOC_DEVIF_CALLBACKS).
        */
@@ -49,7 +48,6 @@ int main(int argc, FAR char *argv[])
       cmocka_unit_test_setup_teardown(test_tcp_loopback_bulk,
                                       test_tcp_bulk_setup,
                                       test_tcp_bulk_teardown),
-#  endif
       cmocka_unit_test_setup_teardown(test_tcp_closewait_accept_data,
                                       test_tcp_closewait_setup,
                                       test_tcp_closewait_teardown),
@@ -81,7 +79,6 @@ int main(int argc, FAR char *argv[])
       cmocka_unit_test_setup_teardown(test_tcp_connect_ipv4,
                                       test_tcp_connect_ipv4_setup,
                                       test_tcp_common_teardown),
-#  ifdef CONFIG_NET_SOCKOPTS
       cmocka_unit_test_setup_teardown(test_tcp_send_limit_wakeup,
                                       test_tcp_sndlimit_setup,
                                       test_tcp_sndlimit_teardown),
@@ -100,16 +97,15 @@ int main(int argc, FAR char *argv[])
       cmocka_unit_test_setup_teardown(test_tcp_accept_rcvtimeo,
                                       test_tcp_bind_listen_setup,
                                       test_tcp_bind_listen_teardown),
-#    ifdef CONFIG_NET_TCPPROTO_OPTIONS
+#  ifdef CONFIG_NET_TCPPROTO_OPTIONS
       cmocka_unit_test_setup_teardown(test_tcp_cork,
                                       test_tcp_bind_listen_setup,
                                       test_tcp_bind_listen_teardown),
-#    endif
-#    ifdef CONFIG_NET_TCP_WRITE_BUFFERS
+#  endif
+#  ifdef CONFIG_NET_TCP_WRITE_BUFFERS
       cmocka_unit_test_setup_teardown(test_tcp_sndtimeo_iob,
                                       test_tcp_sndtimeo_setup,
                                       test_tcp_sndtimeo_teardown),
-#    endif
 #  endif
       cmocka_unit_test_setup_teardown(test_tcp_listen_again,
                                       test_tcp_bind_listen_setup,
@@ -173,7 +169,6 @@ int main(int argc, FAR char *argv[])
       cmocka_unit_test_setup_teardown(test_tcp_reset_poll,
                                       test_tcp_reset_setup,
                                       test_tcp_reset_teardown),
-#  ifdef CONFIG_NET_SOCKOPTS
       cmocka_unit_test_setup_teardown(test_tcp_reset_refused,
                                       test_tcp_reset_setup,
                                       test_tcp_reset_teardown),
@@ -183,7 +178,6 @@ int main(int argc, FAR char *argv[])
       cmocka_unit_test_setup_teardown(test_tcp_halfclose_answer,
                                       test_tcp_halfclose_setup,
                                       test_tcp_halfclose_teardown),
-#  endif
       cmocka_unit_test_setup_teardown(test_tcp_recv_iov_empty,
                                       test_tcp_iov_setup,
                                       test_tcp_iov_teardown),
@@ -196,17 +190,15 @@ int main(int argc, FAR char *argv[])
       cmocka_unit_test_setup_teardown(test_tcp_epollet_out,
                                       test_tcp_epoll_setup,
                                       test_tcp_epoll_teardown),
-#  if defined(CONFIG_NET_TCP_WRITE_BUFFERS) && defined(CONFIG_NET_SOCKOPTS)
+#  ifdef CONFIG_NET_TCP_WRITE_BUFFERS
       cmocka_unit_test_setup_teardown(test_tcp_epollet_eagain,
                                       test_tcp_epoll_setup,
                                       test_tcp_epoll_teardown),
 #  endif
 #  ifdef CONFIG_NET_TCPBACKLOG
-#    ifdef CONFIG_NET_SOCKOPTS
       cmocka_unit_test_setup_teardown(test_tcp_backlog_close_reset,
                                       test_tcp_backlog_setup,
                                       test_tcp_backlog_teardown),
-#    endif
 #    ifdef CONFIG_NET_SOLINGER
       cmocka_unit_test_setup_teardown(test_tcp_backlog_relisten_rst,
                                       test_tcp_backlog_setup,

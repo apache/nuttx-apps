@@ -261,7 +261,7 @@ void test_tcp_epollet_out(FAR void **state)
  *
  ****************************************************************************/
 
-#if defined(CONFIG_NET_TCP_WRITE_BUFFERS) && defined(CONFIG_NET_SOCKOPTS)
+#ifdef CONFIG_NET_TCP_WRITE_BUFFERS
 void test_tcp_epollet_eagain(FAR void **state)
 {
   FAR struct tcp_epoll_state_s *st = *state;

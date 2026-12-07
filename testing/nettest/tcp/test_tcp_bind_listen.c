@@ -239,7 +239,6 @@ static int tcp_bl_accept(FAR struct tcp_bl_state_s *st, int listener)
  * Name: tcp_bl_late
  ****************************************************************************/
 
-#ifdef CONFIG_NET_SOCKOPTS
 static FAR void *tcp_bl_late(FAR void *arg)
 {
   FAR struct tcp_bl_late_s *late = arg;
@@ -268,7 +267,6 @@ static FAR void *tcp_bl_late(FAR void *arg)
 
   return NULL;
 }
-#endif
 
 /****************************************************************************
  * Public Functions
@@ -313,8 +311,6 @@ int test_tcp_bind_listen_teardown(FAR void **state)
   free(st);
   return 0;
 }
-
-#ifdef CONFIG_NET_SOCKOPTS
 
 /****************************************************************************
  * Name: test_tcp_bind_reuseaddr_timewait
@@ -612,7 +608,6 @@ void test_tcp_cork(FAR void **state)
   assert_int_equal(c, 'c');
 }
 #endif
-#endif /* CONFIG_NET_SOCKOPTS */
 
 /****************************************************************************
  * Name: test_tcp_accept_addrlen

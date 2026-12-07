@@ -175,7 +175,6 @@ static void tcp_reset_fd(FAR struct tcp_reset_state_s *st, int fd)
 
 static void tcp_reset_timeouts(int fd)
 {
-#ifdef CONFIG_NET_SOCKOPTS
   struct timeval tv;
 
   tv.tv_sec  = TCP_RESET_TIMEOUT;
@@ -184,7 +183,6 @@ static void tcp_reset_timeouts(int fd)
                                 sizeof(tv)), errno);
   assert_return_code(setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv,
                                 sizeof(tv)), errno);
-#endif
 }
 
 /****************************************************************************
@@ -538,17 +536,14 @@ void test_tcp_reset_poll(FAR void **state)
 {
   FAR struct tcp_reset_state_s *st = *state;
   char buf[2 * TCP_RESET_DATA];
-#ifdef CONFIG_NET_SOCKOPTS
   socklen_t len;
   int err;
-#endif
   int fd;
 
   fd = tcp_reset_conn(st, TCP_RESET_DATA);
   assert_int_equal(tcp_reset_poll(fd, POLLIN | POLLOUT),
                    POLLIN | POLLHUP | POLLERR);
 
-#ifdef CONFIG_NET_SOCKOPTS
   len = sizeof(err);
   assert_return_code(getsockopt(fd, SOL_SOCKET, SO_ERROR, &err, &len),
                      errno);
@@ -562,12 +557,6 @@ void test_tcp_reset_poll(FAR void **state)
 
   assert_int_equal(recv(fd, buf, sizeof(buf), 0), TCP_RESET_DATA);
   assert_int_equal(recv(fd, buf, sizeof(buf), 0), 0);
-#else
-  assert_int_equal(recv(fd, buf, sizeof(buf), 0), TCP_RESET_DATA);
-  assert_int_equal(recv(fd, buf, sizeof(buf), 0), -1);
-  assert_int_equal(errno, ECONNRESET);
-  assert_int_equal(tcp_reset_poll(fd, POLLIN | POLLOUT), POLLIN | POLLHUP);
-#endif
 
   tcp_reset_fd(st, fd);
 }
@@ -582,7 +571,6 @@ void test_tcp_reset_poll(FAR void **state)
  *
  ****************************************************************************/
 
-#ifdef CONFIG_NET_SOCKOPTS
 void test_tcp_reset_refused(FAR void **state)
 {
   FAR struct tcp_reset_state_s *st = *state;
@@ -668,4 +656,3 @@ void test_tcp_reset_closewait(FAR void **state)
   assert_int_equal(errno, EPIPE);
   tcp_reset_fd(st, pair.client);
 }
-#endif
