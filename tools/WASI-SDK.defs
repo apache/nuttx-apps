@@ -70,9 +70,11 @@ endif
 # -W%: Warning flags, clang is more strict than gcc
 
 CFLAGS_STRIP = -m% -Wl,% -fsanitize% -fno-sanitize% -W%
+CFLAGS_STRIP += -fstack-protector%
 
 WCFLAGS += $(filter-out $(CFLAGS_STRIP),$(CFLAGS))
 WCFLAGS += --sysroot=$(WSYSROOT) -nostdlib -D__NuttX__
+WCFLAGS += -UCONFIG_FORTIFY_SOURCE
 
 # If CONFIG_LIBM not defined, then define it to 1
 ifeq ($(CONFIG_LIBM),)
