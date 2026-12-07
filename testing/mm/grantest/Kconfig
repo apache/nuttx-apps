@@ -29,8 +29,8 @@ config TESTING_GRANTEST
 	default n
 	depends on GRAN && BUILD_FLAT
 	---help---
-		Test gran_reserve() and gran_alloc_align() of the granule
-		allocator.
+		Test gran_reserve(), gran_alloc_align() and block size tracking of the
+		granule allocator.
 
 if TESTING_GRANTEST
 
