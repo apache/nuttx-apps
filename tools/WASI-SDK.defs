@@ -68,9 +68,11 @@ endif
 # -fsanitize%: -fsanitize=address, -fsanitize=thread etc.
 # -fno-sanitize%: -fno-sanitize=address, -fno-sanitize=thread etc.
 # -W%: Warning flags, clang is more strict than gcc
+# --target%: Native target, wasm-clang picks its own
+# --config%: Native compiler config file, only the native compiler can resolve it
 
 CFLAGS_STRIP = -m% -Wl,% -fsanitize% -fno-sanitize% -W%
-CFLAGS_STRIP += -fstack-protector%
+CFLAGS_STRIP += -fstack-protector% --target% --config%
 
 WCFLAGS += $(filter-out $(CFLAGS_STRIP),$(CFLAGS))
 WCFLAGS += --sysroot=$(WSYSROOT) -nostdlib -D__NuttX__
