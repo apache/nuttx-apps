@@ -64,28 +64,40 @@
 
 void test_nuttx_fs_fifolink01(FAR void **state)
 {
-#ifdef FIFOLINK_NO_MALLINFO
-  skip();
-#else
+#ifndef FIFOLINK_NO_MALLINFO
   struct mallinfo before;
   struct mallinfo mid;
   struct mallinfo after;
+#endif
+  struct stat buf;
 
   /* A FIFO with a hard link keeps its buffer while the hard link names it,
-   * and the buffer goes with the last name.  The case does not open the
-   * FIFO.
+   * and the buffer goes with the last name.  st_nlink counts the names
+   * that are left.  The case does not open the FIFO.
    */
 
   unlink(FIFOLINK_PATH_A);
   unlink(FIFOLINK_PATH_B);
+#ifndef FIFOLINK_NO_MALLINFO
   get_mem_info(&before);
+#endif
 
   assert_int_equal(mkfifo(FIFOLINK_PATH_A, 0666), 0);
   assert_int_equal(link(FIFOLINK_PATH_A, FIFOLINK_PATH_B), 0);
+  assert_int_equal(stat(FIFOLINK_PATH_A, &buf), 0);
+  assert_int_equal(buf.st_nlink, 2);
+  assert_int_equal(stat(FIFOLINK_PATH_B, &buf), 0);
+  assert_int_equal(buf.st_nlink, 2);
+
   assert_int_equal(unlink(FIFOLINK_PATH_A), 0);
+  assert_int_equal(stat(FIFOLINK_PATH_B, &buf), 0);
+  assert_int_equal(buf.st_nlink, 1);
+#ifndef FIFOLINK_NO_MALLINFO
   get_mem_info(&mid);
+#endif
 
   assert_int_equal(unlink(FIFOLINK_PATH_B), 0);
+#ifndef FIFOLINK_NO_MALLINFO
   get_mem_info(&after);
 
   assert_true(mid.uordblks >= before.uordblks + CONFIG_DEV_FIFO_SIZE);
