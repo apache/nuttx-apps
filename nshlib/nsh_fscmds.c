@@ -46,6 +46,7 @@
 #include <errno.h>
 #include <nuttx/debug.h>
 #include <nuttx/lib/lib.h>
+#include <nuttx/syslog/syslog.h>
 
 #ifdef CONFIG_LIBC_PASSWD_FILE
 #  include <pwd.h>
@@ -1107,7 +1108,7 @@ int cmd_dmesg(FAR struct nsh_vtbl_s *vtbl, int argc, FAR char **argv)
                 return fd;
               }
 
-            ret = ioctl(fd, BIOC_FLUSH, 0);
+            ret = ioctl(fd, SYSLOGIOC_CLEAR, 0);
             if (ret < 0)
               {
                 nsh_error(vtbl, g_fmtcmdfailed, argv[0], "ioctl", NSH_ERRNO);
