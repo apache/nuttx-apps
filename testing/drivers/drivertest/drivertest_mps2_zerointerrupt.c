@@ -156,6 +156,7 @@ static int pendsv_irq_handle(int irq, void *context, void *arg)
 static int timer_irq_handle(int irq, void *context, void *arg)
 {
   mps2_an500_timer_t *t = arg;
+
   *t->clear = 1;
 
   up_udelay(t->before);
@@ -168,6 +169,7 @@ static int timer_irq_handle(int irq, void *context, void *arg)
 static void timer_begin_test(mps2_an500_timer_t *t, uint32_t reload_us)
 {
   uint32_t reload = reload_us * 25;
+
   *t->reload = reload;
   t->sem     = &test_sem;
 
@@ -263,7 +265,8 @@ static int teardown(void **argv)
 
 int main(int argc, char *argv[])
 {
-  const struct CMUnitTest tests[] = {
+  const struct CMUnitTest tests[] =
+  {
     cmocka_unit_test_prestate_setup_teardown(
         drivertest_mps2_zerointerrupt, setup, teardown, NULL),
   };
