@@ -43,12 +43,10 @@
 #include <string.h>
 #include <unistd.h>
 
+#include <netinet/ip_mroute.h>
+#include <netinet6/ip6_mroute.h>
 #include <nuttx/net/ioctl.h>
 #include <nuttx/net/tun.h>
-
-#ifdef CONFIG_NET_IPFORWARD_MCAST
-#  include <nuttx/net/netfwd_mcast.h>
-#endif
 
 #include "netutils/netlib.h"
 
@@ -63,6 +61,8 @@
 
 #define GROUP4          "239.1.1.1"
 #define GROUP6          "ff05::1234"
+#define ERRGROUP4       "239.5.5.5"
+#define ERRGROUP6       "ff05::5555"
 #define SRCADDR4        "10.0.0.99"
 #define SRCADDR6        "fd00::99"
 #define PAYLOAD         "ipfwdmcast"
@@ -85,6 +85,23 @@
 #define STRESS_WAIT     (20 * 1000)
 #define STRESS_OTHER    "239.8.8.8"
 
+/* Close test: packets injected while the owner is closed */
+
+#define CLOSE_PACKETS   100
+#define CLOSE_WAIT      (5 * 1000)
+
+/* Vif n is the device tun<n> */
+
+#define VIF(n)          ((uint32_t)1 << (n))
+#define ALLVIFS         (VIF(0) | VIF(1) | VIF(2))
+
+/* Entry operations of mrt_mfc() */
+
+#define MFC_ADD         0
+#define MFC_DEL         1
+#define MFC_ADD_PROXY   2
+#define MFC_DEL_PROXY   3
+
 /****************************************************************************
  * Private Types
  ****************************************************************************/
@@ -100,6 +117,8 @@ struct ipfwdmcast_dev_s
 struct stress_s
 {
   volatile bool stop;     /* Set to stop the thread */
+  int sd4;                /* Owner of IPv4 multicast routing */
+  int sd6;                /* Owner of IPv6 multicast routing */
   int loops;              /* Rounds of requests done */
   int errors;             /* Requests that failed */
 };
@@ -110,6 +129,9 @@ struct stress_s
 
 static struct ipfwdmcast_dev_s g_dev[NDEVS];
 static int g_ctl = -1;    /* Socket for the ioctl commands */
+#ifdef CONFIG_NET_IPFORWARD_MULTICAST
+static char g_what[96];   /* Name of the current check */
+#endif
 static int g_pass;
 static int g_fail;
 static uint16_t g_ipid;
@@ -461,8 +483,6 @@ static int join_ipv4(FAR const char *group, FAR const char *ifaddr)
   return sd;
 }
 
-#ifdef CONFIG_NET_IPFORWARD_MCAST
-
 /****************************************************************************
  * Name: check_value
  *
@@ -479,45 +499,316 @@ static void check_value(FAR const char *what, int value, int expect)
   result(value == expect, what, detail);
 }
 
+#ifdef CONFIG_NET_IPFORWARD_MULTICAST
+
 /****************************************************************************
- * Name: mcfwd
+ * Name: name
  *
  * Description:
- *   Add (SIOCADDMCFWD) or remove (SIOCDELMCFWD) an egress interface of a
- *   group in the multicast forwarding table.
+ *   Name a check of one address family, "IPv4: <what>" or "IPv6: <what>".
+ *   The name is valid until the next call.
  *
  ****************************************************************************/
 
-static int mcfwd(int cmd, FAR const char *group, FAR const char *ifname,
-                 uint32_t lifetime)
+static FAR const char *name(bool ipv6, FAR const char *what)
 {
-  struct netfwd_mcastreq_s req;
+  snprintf(g_what, sizeof(g_what), "%s: %s", ipv6 ? "IPv6" : "IPv4", what);
+  return g_what;
+}
 
-  memset(&req, 0, sizeof(req));
-  if (strchr(group, ':') != NULL)
+/****************************************************************************
+ * Name: get_ifindex
+ ****************************************************************************/
+
+static int get_ifindex(FAR const char *ifname)
+{
+  struct ifreq ifr;
+
+  memset(&ifr, 0, sizeof(ifr));
+  strlcpy(ifr.ifr_name, ifname, IFNAMSIZ);
+  if (ioctl(g_ctl, SIOCGIFINDEX, (unsigned long)&ifr) < 0)
     {
-      FAR struct sockaddr_in6 *addr =
-        (FAR struct sockaddr_in6 *)&req.imr_group;
-
-      addr->sin6_family = AF_INET6;
-      inet_pton(AF_INET6, group, &addr->sin6_addr);
+      return -errno;
     }
-  else
+
+  return ifr.ifr_ifindex;
+}
+
+/****************************************************************************
+ * Name: mrt_socket
+ *
+ * Description:
+ *   Open a socket that can own multicast routing: a raw IPPROTO_IGMP socket
+ *   for IPv4, a raw IPPROTO_ICMPV6 socket for IPv6.
+ *
+ ****************************************************************************/
+
+static int mrt_socket(bool ipv6)
+{
+  int sd;
+
+  sd = ipv6 ? socket(AF_INET6, SOCK_RAW, IPPROTO_ICMPV6) :
+              socket(AF_INET, SOCK_RAW, IPPROTO_IGMP);
+  return sd < 0 ? -errno : sd;
+}
+
+/****************************************************************************
+ * Name: mrt_set
+ *
+ * Description:
+ *   Set a multicast routing option at the level of the family.
+ *
+ ****************************************************************************/
+
+static int mrt_set(int sd, bool ipv6, int option, FAR const void *value,
+                   socklen_t len)
+{
+  return setsockopt(sd, ipv6 ? IPPROTO_IPV6 : IPPROTO_IP, option, value,
+                    len) < 0 ? -errno : 0;
+}
+
+static int mrt_int(int sd, bool ipv6, int option, int value)
+{
+  return mrt_set(sd, ipv6, option, &value, sizeof(int));
+}
+
+static int mrt_init(int sd, bool ipv6)
+{
+  return mrt_int(sd, ipv6, ipv6 ? MRT6_INIT : MRT_INIT, 1);
+}
+
+static int mrt_done(int sd, bool ipv6)
+{
+  return mrt_int(sd, ipv6, ipv6 ? MRT6_DONE : MRT_DONE, 0);
+}
+
+static int mrt_flush(int sd, bool ipv6, int flags)
+{
+  return mrt_int(sd, ipv6, ipv6 ? MRT6_FLUSH : MRT_FLUSH, flags);
+}
+
+/****************************************************************************
+ * Name: mrt_get
+ *
+ * Description:
+ *   Get a multicast routing option, an int.  Returns the value or a
+ *   negated errno value.
+ *
+ ****************************************************************************/
+
+static int mrt_get(int sd, bool ipv6, int option)
+{
+  socklen_t len = sizeof(int);
+  int value = 0;
+
+  if (getsockopt(sd, ipv6 ? IPPROTO_IPV6 : IPPROTO_IP, option, &value,
+                 &len) < 0)
     {
-      FAR struct sockaddr_in *addr =
-        (FAR struct sockaddr_in *)&req.imr_group;
-
-      addr->sin_family = AF_INET;
-      inet_pton(AF_INET, group, &addr->sin_addr);
+      return -errno;
     }
 
-  strlcpy(req.imr_ifname, ifname, IFNAMSIZ);
-  req.imr_lifetime = lifetime;
-  return ioctl(g_ctl, cmd, (unsigned long)&req) < 0 ? -errno : 0;
+  return value;
+}
+
+/****************************************************************************
+ * Name: mrt_addvif_flags / mrt_addvif / mrt_delvif
+ *
+ * Description:
+ *   Add a vif (mif for IPv6) for a device given by its interface index, or
+ *   delete one.  mrt_addvif() uses the supported flags: VIFF_USE_IFINDEX
+ *   for IPv4, 0 for IPv6.
+ *
+ ****************************************************************************/
+
+static int mrt_addvif_flags(int sd, bool ipv6, int vif, int ifindex,
+                            int flags)
+{
+  struct mif6ctl mif;
+  struct vifctl vifc;
+
+  if (ipv6)
+    {
+      memset(&mif, 0, sizeof(mif));
+      mif.mif6c_mifi  = vif;
+      mif.mif6c_flags = flags;
+      mif.mif6c_pifi  = ifindex;
+      return mrt_set(sd, true, MRT6_ADD_MIF, &mif, sizeof(mif));
+    }
+
+  memset(&vifc, 0, sizeof(vifc));
+  vifc.vifc_vifi        = vif;
+  vifc.vifc_flags       = flags;
+  vifc.vifc_threshold   = 1;
+  vifc.vifc_lcl_ifindex = ifindex;
+  return mrt_set(sd, false, MRT_ADD_VIF, &vifc, sizeof(vifc));
+}
+
+static int mrt_addvif(int sd, bool ipv6, int vif, int ifindex)
+{
+  return mrt_addvif_flags(sd, ipv6, vif, ifindex,
+                          ipv6 ? 0 : VIFF_USE_IFINDEX);
+}
+
+static int mrt_delvif(int sd, bool ipv6, int vif)
+{
+  struct vifctl vifc;
+  mifi_t mifi = vif;
+
+  if (ipv6)
+    {
+      return mrt_set(sd, true, MRT6_DEL_MIF, &mifi, sizeof(mifi));
+    }
+
+  memset(&vifc, 0, sizeof(vifc));
+  vifc.vifc_vifi = vif;
+  return mrt_set(sd, false, MRT_DEL_VIF, &vifc, sizeof(vifc));
+}
+
+/****************************************************************************
+ * Name: mrt_vifs
+ *
+ * Description:
+ *   Add the vifs 0, 1 and 2 for tun0, tun1 and tun2.  Returns the first
+ *   error, or zero.
+ *
+ ****************************************************************************/
+
+static int mrt_vifs(int sd, bool ipv6)
+{
+  int ret = 0;
+  int i;
+
+  for (i = 0; i < NDEVS && ret == 0; i++)
+    {
+      ret = mrt_addvif(sd, ipv6, i, get_ifindex(g_dev[i].name));
+    }
+
+  return ret;
+}
+
+/****************************************************************************
+ * Name: mrt_mfc
+ *
+ * Description:
+ *   Add or delete the (*,G) entry of a group.  vifs is the set of vifs to
+ *   forward to: a TTL threshold of 1 in mfcc_ttls for IPv4, a bit of
+ *   mf6cc_ifset for IPv6.
+ *
+ ****************************************************************************/
+
+static int mrt_mfc(int sd, bool ipv6, int op, FAR const char *group,
+                   int parent, uint32_t vifs)
+{
+  static const int opt4[] =
+  {
+    MRT_ADD_MFC, MRT_DEL_MFC, MRT_ADD_MFC_PROXY, MRT_DEL_MFC_PROXY
+  };
+
+  static const int opt6[] =
+  {
+    MRT6_ADD_MFC, MRT6_DEL_MFC, MRT6_ADD_MFC_PROXY, MRT6_DEL_MFC_PROXY
+  };
+
+  struct mf6cctl mfc6;
+  struct mfcctl mfc;
+  int i;
+
+  if (ipv6)
+    {
+      memset(&mfc6, 0, sizeof(mfc6));
+      mfc6.mf6cc_origin.sin6_family   = AF_INET6;
+      mfc6.mf6cc_mcastgrp.sin6_family = AF_INET6;
+      inet_pton(AF_INET6, group, &mfc6.mf6cc_mcastgrp.sin6_addr);
+      mfc6.mf6cc_parent = parent;
+      for (i = 0; i < MAXMIFS; i++)
+        {
+          if ((vifs & VIF(i)) != 0)
+            {
+              IF_SET(i, &mfc6.mf6cc_ifset);
+            }
+        }
+
+      return mrt_set(sd, true, opt6[op], &mfc6, sizeof(mfc6));
+    }
+
+  memset(&mfc, 0, sizeof(mfc));
+  inet_pton(AF_INET, group, &mfc.mfcc_mcastgrp);
+  mfc.mfcc_parent = parent;
+  for (i = 0; i < MAXVIFS; i++)
+    {
+      mfc.mfcc_ttls[i] = (vifs & VIF(i)) != 0 ? 1 : 0;
+    }
+
+  return mrt_set(sd, false, opt4[op], &mfc, sizeof(mfc));
+}
+
+/****************************************************************************
+ * Name: mrt_owner
+ *
+ * Description:
+ *   Open a socket, make it the owner and add the vifs of tun0..tun2.
+ *   Returns the socket or a negated errno value.
+ *
+ ****************************************************************************/
+
+static int mrt_owner(bool ipv6)
+{
+  int ret;
+  int sd;
+
+  sd = mrt_socket(ipv6);
+  if (sd < 0)
+    {
+      return sd;
+    }
+
+  ret = mrt_init(sd, ipv6);
+  if (ret == 0)
+    {
+      ret = mrt_vifs(sd, ipv6);
+    }
+
+  if (ret < 0)
+    {
+      close(sd);
+      return ret;
+    }
+
+  return sd;
+}
+
+/****************************************************************************
+ * Name: mrt_route
+ *
+ * Description:
+ *   Open a new owner with the vifs of tun0..tun2 and the entry of a group
+ *   from tun0 to tun1 and tun2.  Every group of checks starts with its own
+ *   owner, so that a failure does not carry over to the next group.
+ *
+ ****************************************************************************/
+
+static int mrt_route(bool ipv6, FAR const char *group)
+{
+  int ret;
+  int sd;
+
+  sd = mrt_owner(ipv6);
+  if (sd < 0)
+    {
+      return sd;
+    }
+
+  ret = mrt_mfc(sd, ipv6, MFC_ADD, group, 0, ALLVIFS);
+  if (ret < 0)
+    {
+      close(sd);
+      return ret;
+    }
+
+  return sd;
 }
 
 #ifdef CONFIG_NET_STATISTICS
-
 /****************************************************************************
  * Name: get_dropped
  *
@@ -555,69 +846,184 @@ static int get_dropped(bool ipv6)
   fclose(stream);
   return ret;
 }
-
 #endif /* CONFIG_NET_STATISTICS */
 
 /****************************************************************************
- * Name: test_family
+ * Name: get_iobfree
  *
  * Description:
- *   Test the forwarding table with one address family.
+ *   Read the number of free IOBs from /proc/iobinfo, -1 if not available.
  *
  ****************************************************************************/
 
-static void test_family(bool ipv6)
+static int get_iobfree(void)
 {
-  FAR const char *group = ipv6 ? GROUP6 : GROUP4;
-  FAR const char *af = ipv6 ? "IPv6" : "IPv4";
-  char what[80];
+  FAR FILE *stream;
+  char line[80];
+  int ntotal;
+  int nfree = -1;
+
+  stream = fopen("/proc/iobinfo", "r");
+  if (stream == NULL)
+    {
+      return -1;
+    }
+
+  if (fgets(line, sizeof(line), stream) == NULL ||
+      fgets(line, sizeof(line), stream) == NULL ||
+      sscanf(line, "%d %d", &ntotal, &nfree) != 2)
+    {
+      nfree = -1;
+    }
+
+  fclose(stream);
+  return nfree;
+}
+
+/****************************************************************************
+ * Name: test_owner
+ *
+ * Description:
+ *   Check which sockets can own multicast routing and what the others get.
+ *
+ ****************************************************************************/
+
+static void test_owner(bool ipv6, FAR const char *group)
+{
+  int owner;
+  int other;
+  int sd;
+
+  check_fwd(name(ipv6, "no owner, not forwarded"), ipv6, group, 0, 0, 0);
+
+  /* Only raw IPPROTO_IGMP (IPPROTO_ICMPV6) sockets can own it */
+
+  sd = socket(ipv6 ? AF_INET6 : AF_INET, SOCK_DGRAM, 0);
+  check_value(name(ipv6, "UDP socket, MRT_INIT EOPNOTSUPP"),
+              mrt_init(sd, ipv6), -EOPNOTSUPP);
+  check_value(name(ipv6, "UDP socket, MRT_VERSION EOPNOTSUPP"),
+              mrt_get(sd, ipv6, ipv6 ? MRT6_VERSION : MRT_VERSION),
+              -EOPNOTSUPP);
+  close(sd);
+
+  sd = ipv6 ? socket(AF_INET6, SOCK_DGRAM, IPPROTO_ICMPV6) :
+              socket(AF_INET, SOCK_RAW, IPPROTO_ICMP);
+  check_value(name(ipv6, ipv6 ? "ICMPv6 datagram socket, EOPNOTSUPP" :
+                                "raw ICMP socket, EOPNOTSUPP"),
+              mrt_init(sd, ipv6), -EOPNOTSUPP);
+  close(sd);
+
+  owner = mrt_socket(ipv6);
+  other = mrt_socket(ipv6);
+  if (owner < 0 || other < 0)
+    {
+      result(false, name(ipv6, "open the raw sockets"), "");
+      return;
+    }
+
+  check_value(name(ipv6, "MRT_INIT"), mrt_init(owner, ipv6), 0);
+  check_value(name(ipv6, "MRT_VERSION is 0x0305"),
+              mrt_get(owner, ipv6, ipv6 ? MRT6_VERSION : MRT_VERSION),
+              0x0305);
+  check_value(name(ipv6, "owner, MRT_INIT again EADDRINUSE"),
+              mrt_init(owner, ipv6), -EADDRINUSE);
+
+  /* Another socket can't change anything */
+
+  check_value(name(ipv6, "non-owner, MRT_INIT EADDRINUSE"),
+              mrt_init(other, ipv6), -EADDRINUSE);
+  check_value(name(ipv6, "non-owner, MRT_ADD_VIF EACCES"),
+              mrt_addvif(other, ipv6, 0, get_ifindex(g_dev[0].name)),
+              -EACCES);
+  check_value(name(ipv6, "non-owner, MRT_ADD_MFC EACCES"),
+              mrt_mfc(other, ipv6, MFC_ADD, group, 0, ALLVIFS), -EACCES);
+  check_value(name(ipv6, "non-owner, MRT_FLUSH EACCES"),
+              mrt_flush(other, ipv6, MRT_FLUSH_MFC), -EACCES);
+  check_value(name(ipv6, "non-owner, MRT_DONE EACCES"),
+              mrt_done(other, ipv6), -EACCES);
+  check_value(name(ipv6, "non-owner, MRT_VERSION still read"),
+              mrt_get(other, ipv6, ipv6 ? MRT6_VERSION : MRT_VERSION),
+              0x0305);
+
+  /* Closing another socket does not release the ownership */
+
+  close(other);
+  check_value(name(ipv6, "non-owner closed, the owner keeps the ownership"),
+              mrt_flush(owner, ipv6, 0), 0);
+
+  /* Closing the owner releases it */
+
+  close(owner);
+  sd = mrt_socket(ipv6);
+  check_value(name(ipv6, "owner closed, the ownership is released"),
+              mrt_init(sd, ipv6), 0);
+  close(sd);
+}
+
+/****************************************************************************
+ * Name: test_match
+ *
+ * Description:
+ *   Check which packets an entry forwards, and where.
+ *
+ ****************************************************************************/
+
+static void test_match(bool ipv6, FAR const char *group)
+{
+  FAR const char *local = ipv6 ? "ff02::9" : "224.0.0.9";
   int count[NDEVS];
-  int i;
+  int sd;
 #ifdef CONFIG_NET_STATISTICS
   int before;
 #endif
 
-  printf("--- %s, CONFIG_NET_IPFORWARD_MCAST=y ---\n", af);
+  sd = mrt_owner(ipv6);
+  check_value(name(ipv6, "MRT_INIT and the vifs of tun0, tun1 and tun2"),
+              sd >= 0 ? 0 : sd, 0);
 
-  snprintf(what, sizeof(what), "%s: no entry, not forwarded", af);
-  check_fwd(what, ipv6, group, 0, 0, 0);
+  check_fwd(name(ipv6, "owner and vifs, no entry, not forwarded"), ipv6,
+            group, 0, 0, 0);
 
-  snprintf(what, sizeof(what), "%s: entry {tun1}, tun1 only", af);
-  mcfwd(SIOCADDMCFWD, group, g_dev[1].name, 0);
-  check_fwd(what, ipv6, group, 0, 1, 0);
+  mrt_mfc(sd, ipv6, MFC_ADD, group, 0, VIF(0) | VIF(1));
+  check_fwd(name(ipv6, "entry from tun0 to {tun1}, tun1 only"), ipv6,
+            group, 0, 1, 0);
 
-  snprintf(what, sizeof(what), "%s: entry {tun1,tun2}, both", af);
-  mcfwd(SIOCADDMCFWD, group, g_dev[2].name, 0);
-  check_fwd(what, ipv6, group, 0, 1, 1);
+  check_value(name(ipv6, "MRT_ADD_MFC again replaces the entry"),
+              mrt_mfc(sd, ipv6, MFC_ADD, group, 0, ALLVIFS), 0);
+  check_fwd(name(ipv6, "entry to {tun1,tun2}, both"), ipv6, group,
+            0, 1, 1);
+  check_fwd(name(ipv6, "never back out the arrival device"), ipv6, group,
+            0, 1, 1);
 
-  snprintf(what, sizeof(what), "%s: entry with tun0, never back out", af);
-  mcfwd(SIOCADDMCFWD, group, g_dev[0].name, 0);
-  check_fwd(what, ipv6, group, 0, 1, 1);
+  /* (*,G) matching as on Linux: the arrival vif must be the parent and be
+   * listed in the entry.
+   */
 
-  snprintf(what, sizeof(what), "%s: tun0 and tun2 removed, tun1 only", af);
-  mcfwd(SIOCDELMCFWD, group, g_dev[2].name, 0);
-  mcfwd(SIOCDELMCFWD, group, g_dev[0].name, 0);
-  check_fwd(what, ipv6, group, 0, 1, 0);
+  mrt_mfc(sd, ipv6, MFC_ADD, group, 0, VIF(1) | VIF(2));
+  check_fwd(name(ipv6, "parent not listed, not forwarded"), ipv6, group,
+            0, 0, 0);
+  mrt_mfc(sd, ipv6, MFC_ADD, group, 1, ALLVIFS);
+  check_fwd(name(ipv6, "arrival vif not the parent, not forwarded"), ipv6,
+            group, 0, 0, 0);
+  mrt_mfc(sd, ipv6, MFC_ADD, group, 0, ALLVIFS);
 
-  snprintf(what, sizeof(what), "%s: other group, not forwarded", af);
-  check_fwd(what, ipv6, ipv6 ? "ff05::9999" : "239.9.9.9", 0, 0, 0);
+  /* The other filters still apply */
 
-  snprintf(what, sizeof(what), "%s: TTL or hop limit 1, not forwarded", af);
+  check_fwd(name(ipv6, "other group, not forwarded"), ipv6,
+            ipv6 ? "ff05::9999" : "239.9.9.9", 0, 0, 0);
   inject(ipv6, group, 1, count);
-  check_value(what, count[1] + count[2], 0);
-
-  snprintf(what, sizeof(what), "%s: link-local group, not forwarded", af);
-  mcfwd(SIOCADDMCFWD, ipv6 ? "ff02::9" : "224.0.0.9", g_dev[1].name, 0);
-  check_fwd(what, ipv6, ipv6 ? "ff02::9" : "224.0.0.9", 0, 0, 0);
-  mcfwd(SIOCDELMCFWD, ipv6 ? "ff02::9" : "224.0.0.9", g_dev[1].name, 0);
+  check_value(name(ipv6, "TTL or hop limit 1, not forwarded"),
+              count[0] + count[1] + count[2], 0);
+  mrt_mfc(sd, ipv6, MFC_ADD, local, 0, ALLVIFS);
+  check_fwd(name(ipv6, "link-local group, not forwarded"), ipv6, local,
+            0, 0, 0);
+  mrt_mfc(sd, ipv6, MFC_DEL, local, 0, 0);
 
 #ifdef CONFIG_NET_STATISTICS
-  /* A forwarded packet is not a dropped packet */
-
   before = get_dropped(ipv6);
   inject(ipv6, group, HOPLIMIT, count);
-  snprintf(what, sizeof(what), "%s: forwarded, not counted as dropped", af);
-  check_value(what, get_dropped(ipv6) - before, 0);
+  check_value(name(ipv6, "forwarded, not counted as dropped"),
+              get_dropped(ipv6) - before, 0);
 
   if (!ipv6)
     {
@@ -628,70 +1034,373 @@ static void test_family(bool ipv6)
     }
 #endif
 
-  /* Expiry */
+  close(sd);
+}
 
-  mcfwd(SIOCDELMCFWD, group, g_dev[1].name, 0);
-  mcfwd(SIOCADDMCFWD, group, g_dev[1].name, 2);
-  snprintf(what, sizeof(what), "%s: entry with 2 s lifetime, forwarded", af);
-  check_fwd(what, ipv6, group, 0, 1, 0);
-  sleep(3);
-  snprintf(what, sizeof(what), "%s: entry expired, not forwarded", af);
-  check_fwd(what, ipv6, group, 0, 0, 0);
+/****************************************************************************
+ * Name: test_vifs
+ *
+ * Description:
+ *   Check what happens to an entry when its vifs are deleted and added, and
+ *   when a device goes down and up.  The entry of the group forwards from
+ *   tun0 to tun1 and tun2 on entry and on return.
+ *
+ ****************************************************************************/
 
-  /* Interface down */
+static void test_vifs(bool ipv6, FAR const char *group)
+{
+  int sd = mrt_route(ipv6, group);
+  int ifindex0 = get_ifindex(g_dev[0].name);
+  int ifindex2 = get_ifindex(g_dev[2].name);
 
-  mcfwd(SIOCADDMCFWD, group, g_dev[1].name, 0);
-  mcfwd(SIOCADDMCFWD, group, g_dev[2].name, 0);
-  snprintf(what, sizeof(what), "%s: entry {tun1,tun2}, both", af);
-  check_fwd(what, ipv6, group, 0, 1, 1);
+  mrt_delvif(sd, ipv6, 2);
+  check_fwd(name(ipv6, "vif of tun2 deleted, tun1 only"), ipv6, group,
+            0, 1, 0);
+  mrt_addvif(sd, ipv6, 2, ifindex2);
+  check_fwd(name(ipv6, "vif of tun2 added again, both"), ipv6, group,
+            0, 1, 1);
+
+  mrt_delvif(sd, ipv6, 0);
+  check_fwd(name(ipv6, "arrival device not a vif, not forwarded"), ipv6,
+            group, 0, 0, 0);
+  mrt_addvif(sd, ipv6, 0, ifindex0);
+  check_fwd(name(ipv6, "arrival vif added again, forwarded"), ipv6, group,
+            0, 1, 1);
+
+  /* An entry only takes the vifs that exist when it is added */
+
+  mrt_delvif(sd, ipv6, 2);
+  mrt_mfc(sd, ipv6, MFC_ADD, group, 0, ALLVIFS);
+  mrt_addvif(sd, ipv6, 2, ifindex2);
+  check_fwd(name(ipv6, "vif added after the entry, not in it"), ipv6,
+            group, 0, 1, 0);
+  mrt_mfc(sd, ipv6, MFC_ADD, group, 0, ALLVIFS);
+  check_fwd(name(ipv6, "entry added again, the vif is in it"), ipv6,
+            group, 0, 1, 1);
+
+  /* A device that goes down keeps its vif and the entries */
+
   netlib_ifdown(g_dev[1].name);
-  snprintf(what, sizeof(what), "%s: tun1 down, tun2 only", af);
-  check_fwd(what, ipv6, group, 0, 0, 1);
+  check_fwd(name(ipv6, "tun1 down, tun2 only"), ipv6, group, 0, 0, 1);
   netlib_ifup(g_dev[1].name);
-  snprintf(what, sizeof(what), "%s: tun1 up again, still removed", af);
-  check_fwd(what, ipv6, group, 0, 0, 1);
+  usleep(FORWARD_WAIT);
+  drain(1);
+  check_fwd(name(ipv6, "tun1 up again, forwarding resumes"), ipv6, group,
+            0, 1, 1);
+  close(sd);
+}
 
-  /* Errors of the ioctl commands */
+/****************************************************************************
+ * Name: test_proxy
+ *
+ * Description:
+ *   Check MRT_DEL_MFC and the _PROXY variants, which match the parent too.
+ *
+ ****************************************************************************/
 
-  snprintf(what, sizeof(what), "%s: unknown interface, ENODEV", af);
-  check_value(what, mcfwd(SIOCADDMCFWD, group, "nodev9", 0), -ENODEV);
-  snprintf(what, sizeof(what), "%s: not a multicast group, EINVAL", af);
-  check_value(what, mcfwd(SIOCADDMCFWD, ipv6 ? "fd00::1" : "10.0.0.1",
-                          g_dev[1].name, 0), -EINVAL);
-  snprintf(what, sizeof(what), "%s: delete a missing entry, ENOENT", af);
-  check_value(what, mcfwd(SIOCDELMCFWD, ipv6 ? "ff05::7777" : "239.7.7.7",
-                          g_dev[1].name, 0), -ENOENT);
+static void test_proxy(bool ipv6, FAR const char *group)
+{
+  int sd = mrt_route(ipv6, group);
 
-  for (i = 1; i < NDEVS; i++)
+  check_value(name(ipv6, "MRT_DEL_MFC"),
+              mrt_mfc(sd, ipv6, MFC_DEL, group, 0, 0), 0);
+  check_value(name(ipv6, "MRT_DEL_MFC of a missing entry, ENOENT"),
+              mrt_mfc(sd, ipv6, MFC_DEL, group, 0, 0), -ENOENT);
+
+  mrt_mfc(sd, ipv6, MFC_ADD_PROXY, group, 0, VIF(0) | VIF(1));
+  check_value(name(ipv6, "_PROXY: a second entry with parent tun1"),
+              mrt_mfc(sd, ipv6, MFC_ADD_PROXY, group, 1, ALLVIFS), 0);
+  check_fwd(name(ipv6, "_PROXY: the entry of the arrival vif is used"),
+            ipv6, group, 0, 1, 0);
+  check_value(name(ipv6, "_PROXY: delete the entry with parent tun1"),
+              mrt_mfc(sd, ipv6, MFC_DEL_PROXY, group, 1, 0), 0);
+  check_value(name(ipv6, "_PROXY: delete it again, ENOENT"),
+              mrt_mfc(sd, ipv6, MFC_DEL_PROXY, group, 1, 0), -ENOENT);
+  check_fwd(name(ipv6, "_PROXY: the entry with parent tun0 is left"),
+            ipv6, group, 0, 1, 0);
+  close(sd);
+}
+
+/****************************************************************************
+ * Name: test_errors
+ *
+ * Description:
+ *   Check the errors of the options, as on Linux.
+ *
+ ****************************************************************************/
+
+static void test_errors(bool ipv6, FAR const char *group)
+{
+  FAR const char *errgroup = ipv6 ? ERRGROUP6 : ERRGROUP4;
+  int sd = mrt_route(ipv6, group);
+  int level = ipv6 ? IPPROTO_IPV6 : IPPROTO_IP;
+  int ifindex1 = get_ifindex(g_dev[1].name);
+  struct mf6cctl mfc6;
+  struct mfcctl mfc;
+  struct vifctl vifc;
+  socklen_t len;
+  short value = 0;
+
+  check_value(name(ipv6, "vif 32, ENFILE"),
+              mrt_addvif(sd, ipv6, 32, ifindex1), -ENFILE);
+  check_value(name(ipv6, "vif that exists, EADDRINUSE"),
+              mrt_addvif(sd, ipv6, 1, ifindex1), -EADDRINUSE);
+  check_value(name(ipv6, "unknown interface index, EADDRNOTAVAIL"),
+              mrt_addvif(sd, ipv6, 5, 99), -EADDRNOTAVAIL);
+  check_value(name(ipv6, "delete a missing vif, EADDRNOTAVAIL"),
+              mrt_delvif(sd, ipv6, 5), -EADDRNOTAVAIL);
+
+  if (ipv6)
     {
-      mcfwd(SIOCDELMCFWD, group, g_dev[i].name, 0);
+      check_value("IPv6: MIFF_REGISTER, EINVAL",
+                  mrt_addvif_flags(sd, true, 5, ifindex1, MIFF_REGISTER),
+                  -EINVAL);
+      check_value("IPv6: MRT6_ADD_MIF too short, EINVAL",
+                  mrt_set(sd, true, MRT6_ADD_MIF, &value, sizeof(value)),
+                  -EINVAL);
+      check_value("IPv6: MRT6_DEL_MIF too short, EINVAL",
+                  mrt_set(sd, true, MRT6_DEL_MIF, &value, 1), -EINVAL);
+      check_value("IPv6: MRT6_DEL_MIF 40, EADDRNOTAVAIL",
+                  mrt_delvif(sd, true, 40), -EADDRNOTAVAIL);
     }
+  else
+    {
+      check_value("IPv4: vif by local address (flags 0), EINVAL",
+                  mrt_addvif_flags(sd, false, 5, ifindex1, 0), -EINVAL);
+      check_value("IPv4: VIFF_TUNNEL, EINVAL",
+                  mrt_addvif_flags(sd, false, 5, ifindex1, VIFF_TUNNEL),
+                  -EINVAL);
+      check_value("IPv4: VIFF_REGISTER, EINVAL",
+                  mrt_addvif_flags(sd, false, 5, ifindex1, VIFF_REGISTER),
+                  -EINVAL);
+      memset(&vifc, 0, sizeof(vifc));
+      check_value("IPv4: MRT_ADD_VIF with a wrong length, EINVAL",
+                  mrt_set(sd, false, MRT_ADD_VIF, &vifc, sizeof(vifc) - 1),
+                  -EINVAL);
+      check_value("IPv4: MRT_DEL_VIF 32, ENFILE",
+                  mrt_delvif(sd, false, 32), -ENFILE);
+    }
+
+  /* Entries */
+
+  check_value(name(ipv6, "group not multicast, EINVAL"),
+              mrt_mfc(sd, ipv6, MFC_ADD, ipv6 ? "fd00::1" : "10.0.0.1",
+                      0, ALLVIFS), -EINVAL);
+  check_value(name(ipv6, "group ANY, EOPNOTSUPP"),
+              mrt_mfc(sd, ipv6, MFC_ADD, ipv6 ? "::" : "0.0.0.0",
+                      0, ALLVIFS), -EOPNOTSUPP);
+  check_value(name(ipv6, "parent 32, ENFILE"),
+              mrt_mfc(sd, ipv6, MFC_ADD, errgroup, 32, ALLVIFS), -ENFILE);
+
+  if (ipv6)
+    {
+      memset(&mfc6, 0, sizeof(mfc6));
+      inet_pton(AF_INET6, "fd00::99", &mfc6.mf6cc_origin.sin6_addr);
+      inet_pton(AF_INET6, errgroup, &mfc6.mf6cc_mcastgrp.sin6_addr);
+      check_value("IPv6: (S,G) entry, EOPNOTSUPP",
+                  mrt_set(sd, true, MRT6_ADD_MFC, &mfc6, sizeof(mfc6)),
+                  -EOPNOTSUPP);
+      check_value("IPv6: MRT6_ADD_MFC too short, EINVAL",
+                  mrt_set(sd, true, MRT6_ADD_MFC, &mfc6, sizeof(mfc6) - 1),
+                  -EINVAL);
+    }
+  else
+    {
+      memset(&mfc, 0, sizeof(mfc));
+      inet_pton(AF_INET, errgroup, &mfc.mfcc_mcastgrp);
+      mfc.mfcc_ttls[1] = 2;
+      check_value("IPv4: TTL threshold 2, EINVAL",
+                  mrt_set(sd, false, MRT_ADD_MFC, &mfc, sizeof(mfc)),
+                  -EINVAL);
+      mfc.mfcc_ttls[1] = 1;
+      inet_pton(AF_INET, SRCADDR4, &mfc.mfcc_origin);
+      check_value("IPv4: (S,G) entry, EOPNOTSUPP",
+                  mrt_set(sd, false, MRT_ADD_MFC, &mfc, sizeof(mfc)),
+                  -EOPNOTSUPP);
+      check_value("IPv4: MRT_ADD_MFC with a wrong length, EINVAL",
+                  mrt_set(sd, false, MRT_ADD_MFC, &mfc, sizeof(mfc) + 1),
+                  -EINVAL);
+    }
+
+  /* Other options */
+
+  check_value(name(ipv6, "MRT_INIT with a short argument, EINVAL"),
+              mrt_set(sd, ipv6, ipv6 ? MRT6_INIT : MRT_INIT, &value,
+                      sizeof(value)), -EINVAL);
+  check_value(name(ipv6, "MRT_FLUSH with a short argument, EINVAL"),
+              mrt_set(sd, ipv6, ipv6 ? MRT6_FLUSH : MRT_FLUSH, &value,
+                      sizeof(value)), -EINVAL);
+  check_value(name(ipv6, "MRT_DONE with a NULL argument, EFAULT"),
+              setsockopt(sd, level, ipv6 ? MRT6_DONE : MRT_DONE, NULL, 0)
+              < 0 ? -errno : 0, -EFAULT);
+  check_value(name(ipv6, "MRT_ASSERT, ENOPROTOOPT"),
+              mrt_int(sd, ipv6, ipv6 ? MRT6_ASSERT : MRT_ASSERT, 1),
+              -ENOPROTOOPT);
+  check_value(name(ipv6, "MRT_PIM, ENOPROTOOPT"),
+              mrt_int(sd, ipv6, ipv6 ? MRT6_PIM : MRT_PIM, 1),
+              -ENOPROTOOPT);
+  check_value(name(ipv6, "MRT_TABLE, ENOPROTOOPT"),
+              mrt_int(sd, ipv6, ipv6 ? MRT6_TABLE : MRT_TABLE, 1),
+              -ENOPROTOOPT);
+  check_value(name(ipv6, "set MRT_VERSION, ENOPROTOOPT"),
+              mrt_int(sd, ipv6, ipv6 ? MRT6_VERSION : MRT_VERSION, 1),
+              -ENOPROTOOPT);
+  check_value(name(ipv6, "get MRT_PIM, ENOPROTOOPT"),
+              mrt_get(sd, ipv6, ipv6 ? MRT6_PIM : MRT_PIM), -ENOPROTOOPT);
+
+  len = 2;
+  value = 0;
+  getsockopt(sd, level, ipv6 ? MRT6_VERSION : MRT_VERSION, &value, &len);
+  check_value(name(ipv6, "MRT_VERSION into 2 bytes, length 2"), len, 2);
+
+  check_fwd(name(ipv6, "the errors changed nothing"), ipv6, group,
+            0, 1, 1);
+  check_fwd(name(ipv6, "the errors added no entry"), ipv6, errgroup,
+            0, 0, 0);
+  close(sd);
+}
+
+/****************************************************************************
+ * Name: test_flush
+ *
+ * Description:
+ *   Check MRT_FLUSH and MRT_DONE.
+ *
+ ****************************************************************************/
+
+static void test_flush(bool ipv6, FAR const char *group)
+{
+  int sd = mrt_route(ipv6, group);
+  int ifindex0 = get_ifindex(g_dev[0].name);
+
+  check_value(name(ipv6, "MRT_FLUSH of the static flags only"),
+              mrt_flush(sd, ipv6,
+                        MRT_FLUSH_MFC_STATIC | MRT_FLUSH_VIFS_STATIC), 0);
+  check_fwd(name(ipv6, "static flags only, nothing deleted"), ipv6, group,
+            0, 1, 1);
+
+  mrt_flush(sd, ipv6, MRT_FLUSH_MFC);
+  check_fwd(name(ipv6, "MRT_FLUSH_MFC, not forwarded"), ipv6, group,
+            0, 0, 0);
+  check_value(name(ipv6, "MRT_FLUSH_MFC keeps the vifs"),
+              mrt_addvif(sd, ipv6, 0, ifindex0), -EADDRINUSE);
+
+  mrt_mfc(sd, ipv6, MFC_ADD, group, 0, ALLVIFS);
+  mrt_flush(sd, ipv6, MRT_FLUSH_VIFS);
+  check_fwd(name(ipv6, "MRT_FLUSH_VIFS, not forwarded"), ipv6, group,
+            0, 0, 0);
+  check_value(name(ipv6, "MRT_FLUSH_VIFS, the vifs can be added"),
+              mrt_vifs(sd, ipv6), 0);
+  check_fwd(name(ipv6, "MRT_FLUSH_VIFS kept the entry"), ipv6, group,
+            0, 1, 1);
+
+  check_value(name(ipv6, "MRT_DONE"), mrt_done(sd, ipv6), 0);
+  check_fwd(name(ipv6, "after MRT_DONE, not forwarded"), ipv6, group,
+            0, 0, 0);
+  check_value(name(ipv6, "after MRT_DONE, not the owner"),
+              mrt_flush(sd, ipv6, 0), -EACCES);
+  check_value(name(ipv6, "MRT_INIT after MRT_DONE"), mrt_init(sd, ipv6), 0);
+  check_value(name(ipv6, "MRT_DONE deleted the vifs"), mrt_vifs(sd, ipv6),
+              0);
+  check_fwd(name(ipv6, "MRT_DONE deleted the entries"), ipv6, group,
+            0, 0, 0);
+  close(sd);
+}
+
+/****************************************************************************
+ * Name: test_close
+ *
+ * Description:
+ *   Check that closing the last descriptor of the owner releases the
+ *   ownership and deletes everything, and only the last one.
+ *
+ ****************************************************************************/
+
+static void test_close(bool ipv6, FAR const char *group)
+{
+  int sd = mrt_route(ipv6, group);
+  int dupsd;
+
+  dupsd = dup(sd);
+  close(sd);
+  check_fwd(name(ipv6, "dup: first close keeps the ownership"), ipv6,
+            group, 0, 1, 1);
+  check_value(name(ipv6, "dup: the duplicate is the owner"),
+              mrt_flush(dupsd, ipv6, 0), 0);
+
+  close(dupsd);
+  check_fwd(name(ipv6, "owner closed, not forwarded"), ipv6, group,
+            0, 0, 0);
+
+  sd = mrt_socket(ipv6);
+  check_value(name(ipv6, "owner closed, a new socket is not the owner"),
+              mrt_flush(sd, ipv6, 0), -EACCES);
+  check_value(name(ipv6, "owner closed, a new socket can MRT_INIT"),
+              mrt_init(sd, ipv6), 0);
+  check_value(name(ipv6, "owner closed, its vifs were deleted"),
+              mrt_vifs(sd, ipv6), 0);
+  check_fwd(name(ipv6, "owner closed, its entries were deleted"), ipv6,
+            group, 0, 0, 0);
+  close(sd);
+}
+
+/****************************************************************************
+ * Name: test_family
+ *
+ * Description:
+ *   Test multicast routing with one address family.
+ *
+ ****************************************************************************/
+
+static void test_family(bool ipv6)
+{
+  FAR const char *group = ipv6 ? GROUP6 : GROUP4;
+
+  printf("--- %s, CONFIG_NET_IPFORWARD_MULTICAST=y ---\n",
+         ipv6 ? "IPv6" : "IPv4");
+
+  test_owner(ipv6, group);
+  test_match(ipv6, group);
+  test_vifs(ipv6, group);
+  test_proxy(ipv6, group);
+  test_errors(ipv6, group);
+  test_flush(ipv6, group);
+  test_close(ipv6, group);
 }
 
 /****************************************************************************
  * Name: test_table
  *
  * Description:
- *   Test the table limits, the request checks and the independence from
- *   the groups joined on the receiving device.
+ *   Test the size of the table, shared by IPv4 and IPv6, and the
+ *   independence from the groups joined on the receiving device.
  *
  ****************************************************************************/
 
 static void test_table(void)
 {
-  struct netfwd_mcastreq_s req;
   char group[24];
   int ret = 0;
+  int sd4;
+  int sd6;
   int sd;
   int i;
 
-  printf("--- table, ioctl and local membership ---\n");
+  printf("--- table and local membership ---\n");
+
+  sd4 = mrt_owner(false);
+  sd6 = mrt_owner(true);
+  if (sd4 < 0 || sd6 < 0)
+    {
+      result(false, "table: owners", "");
+      goto out;
+    }
 
   sd = join_ipv4(GROUP4, "10.0.0.1");
-  mcfwd(SIOCADDMCFWD, GROUP4, g_dev[1].name, 0);
+  mrt_mfc(sd4, false, MFC_ADD, GROUP4, 0, ALLVIFS);
   check_fwd("IPv4: joined on tun0 and entry, forwarded", false, GROUP4,
-            0, 1, 0);
-  mcfwd(SIOCDELMCFWD, GROUP4, g_dev[1].name, 0);
+            0, 1, 1);
+  mrt_mfc(sd4, false, MFC_DEL, GROUP4, 0, 0);
   check_fwd("IPv4: joined on tun0, no entry, not forwarded", false, GROUP4,
             0, 0, 0);
   if (sd >= 0)
@@ -699,48 +1408,58 @@ static void test_table(void)
       close(sd);
     }
 
-  mcfwd(SIOCADDMCFWD, GROUP4, g_dev[1].name, 0);
-  check_fwd("IPv4: not joined, entry, forwarded", false, GROUP4, 0, 1, 0);
-  mcfwd(SIOCDELMCFWD, GROUP4, g_dev[1].name, 0);
+  mrt_mfc(sd4, false, MFC_ADD, GROUP4, 0, ALLVIFS);
+  check_fwd("IPv4: not joined, entry, forwarded", false, GROUP4, 0, 1, 1);
+  mrt_mfc(sd4, false, MFC_DEL, GROUP4, 0, 0);
 
-  memset(&req, 0, sizeof(req));
-  req.imr_group.ss_family = AF_UNIX;
-  strlcpy(req.imr_ifname, g_dev[1].name, IFNAMSIZ);
-  check_value("AF_UNIX group, EAFNOSUPPORT",
-              ioctl(g_ctl, SIOCADDMCFWD, (unsigned long)&req) < 0 ?
-              -errno : 0, -EAFNOSUPPORT);
-
-  for (i = 0; i < CONFIG_NET_IPFORWARD_MCAST_NENTRIES && ret == 0; i++)
+  for (i = 0; i < CONFIG_NET_IPFORWARD_MULTICAST_NENTRIES && ret == 0; i++)
     {
       snprintf(group, sizeof(group), "239.2.0.%d", i + 1);
-      ret = mcfwd(SIOCADDMCFWD, group, g_dev[1].name, 0);
+      ret = mrt_mfc(sd4, false, MFC_ADD, group, 0, ALLVIFS);
     }
 
   check_value("fill the table", ret, 0);
-  check_value("one more group, ENOSPC",
-              mcfwd(SIOCADDMCFWD, "239.3.0.1", g_dev[1].name, 0), -ENOSPC);
-  check_value("an existing entry still takes an interface",
-              mcfwd(SIOCADDMCFWD, "239.2.0.1", g_dev[2].name, 0), 0);
+  check_value("one more group, ENOMEM",
+              mrt_mfc(sd4, false, MFC_ADD, "239.3.0.1", 0, ALLVIFS),
+              -ENOMEM);
+  check_value("IPv6 shares the table, ENOMEM",
+              mrt_mfc(sd6, true, MFC_ADD, GROUP6, 0, ALLVIFS), -ENOMEM);
+  check_value("an existing entry can still be updated",
+              mrt_mfc(sd4, false, MFC_ADD, "239.2.0.1", 0, VIF(0) | VIF(1)),
+              0);
+  check_value("a deleted entry frees its slot",
+              mrt_mfc(sd4, false, MFC_DEL, "239.2.0.1", 0, 0) ||
+              mrt_mfc(sd6, true, MFC_ADD, GROUP6, 0, ALLVIFS), 0);
+  check_fwd("IPv6: entry in the freed slot, forwarded", true, GROUP6,
+            0, 1, 1);
 
-  for (i = 0; i < CONFIG_NET_IPFORWARD_MCAST_NENTRIES; i++)
+  close(sd4);
+  close(sd6);
+
+  sd4 = mrt_owner(false);
+  sd6 = -1;
+  check_value("closing the owners freed the table",
+              mrt_mfc(sd4, false, MFC_ADD, "239.3.0.1", 0, ALLVIFS), 0);
+
+out:
+  if (sd4 >= 0)
     {
-      snprintf(group, sizeof(group), "239.2.0.%d", i + 1);
-      mcfwd(SIOCDELMCFWD, group, g_dev[1].name, 0);
-      mcfwd(SIOCDELMCFWD, group, g_dev[2].name, 0);
+      close(sd4);
     }
 
-  check_value("empty entries are freed",
-              mcfwd(SIOCADDMCFWD, "239.3.0.1", g_dev[1].name, 0), 0);
-  mcfwd(SIOCDELMCFWD, "239.3.0.1", g_dev[1].name, 0);
+  if (sd6 >= 0)
+    {
+      close(sd6);
+    }
 }
 
 /****************************************************************************
  * Name: stress_thread
  *
  * Description:
- *   Add and remove tun2 to and from the entries of GROUP4 and GROUP6, and
- *   add and remove other groups so that entries are allocated and freed,
- *   until told to stop.  Every request must succeed.
+ *   Replace the entries of GROUP4 and GROUP6, with and without tun2, and
+ *   add and delete other groups, until told to stop.  Every request must
+ *   succeed.
  *
  ****************************************************************************/
 
@@ -753,9 +1472,12 @@ static FAR void *stress_thread(FAR void *arg)
     {
       snprintf(group, sizeof(group), "239.9.0.%d", st->loops % 4 + 1);
 
-      st->errors += mcfwd(SIOCADDMCFWD, GROUP4, g_dev[2].name, 0) != 0;
-      st->errors += mcfwd(SIOCADDMCFWD, GROUP6, g_dev[2].name, 0) != 0;
-      st->errors += mcfwd(SIOCADDMCFWD, group, g_dev[2].name, 0) != 0;
+      st->errors += mrt_mfc(st->sd4, false, MFC_ADD, GROUP4, 0,
+                            ALLVIFS) != 0;
+      st->errors += mrt_mfc(st->sd6, true, MFC_ADD, GROUP6, 0,
+                            ALLVIFS) != 0;
+      st->errors += mrt_mfc(st->sd4, false, MFC_ADD, group, 0,
+                            ALLVIFS) != 0;
 
       /* Keep tun2 in the entries for a while, so that some packets are
        * forwarded through it and some are not.
@@ -763,9 +1485,11 @@ static FAR void *stress_thread(FAR void *arg)
 
       usleep((st->loops % 7) * 1000);
 
-      st->errors += mcfwd(SIOCDELMCFWD, GROUP4, g_dev[2].name, 0) != 0;
-      st->errors += mcfwd(SIOCDELMCFWD, GROUP6, g_dev[2].name, 0) != 0;
-      st->errors += mcfwd(SIOCDELMCFWD, group, g_dev[2].name, 0) != 0;
+      st->errors += mrt_mfc(st->sd4, false, MFC_ADD, GROUP4, 0,
+                            VIF(0) | VIF(1)) != 0;
+      st->errors += mrt_mfc(st->sd6, true, MFC_ADD, GROUP6, 0,
+                            VIF(0) | VIF(1)) != 0;
+      st->errors += mrt_mfc(st->sd4, false, MFC_DEL, group, 0, 0) != 0;
       st->loops++;
       usleep((st->loops % 3) * 1000);
     }
@@ -778,7 +1502,7 @@ static FAR void *stress_thread(FAR void *arg)
  *
  * Description:
  *   Forward multicast packets while another thread keeps changing the
- *   table.  tun1 stays in the entries of GROUP4 and GROUP6 all the time,
+ *   entries.  tun1 stays in the entries of GROUP4 and GROUP6 all the time,
  *   so it must get every packet, tun0 none, and a group without an entry
  *   must never be forwarded, whatever happens to tun2.
  *
@@ -797,17 +1521,25 @@ static void test_stress(void)
   int i;
   int j;
 
-  printf("--- table changed while packets are forwarded ---\n");
+  printf("--- entries changed while packets are forwarded ---\n");
 
   memset(&st, 0, sizeof(st));
   memset(total, 0, sizeof(total));
-  mcfwd(SIOCADDMCFWD, GROUP4, g_dev[1].name, 0);
-  mcfwd(SIOCADDMCFWD, GROUP6, g_dev[1].name, 0);
+  st.sd4 = mrt_owner(false);
+  st.sd6 = mrt_owner(true);
+  if (st.sd4 < 0 || st.sd6 < 0)
+    {
+      result(false, "stress: owners", "");
+      goto out;
+    }
+
+  mrt_mfc(st.sd4, false, MFC_ADD, GROUP4, 0, VIF(0) | VIF(1));
+  mrt_mfc(st.sd6, true, MFC_ADD, GROUP6, 0, VIF(0) | VIF(1));
 
   if (pthread_create(&thread, NULL, stress_thread, &st) != 0)
     {
       result(false, "stress: cannot create the thread", "");
-      return;
+      goto out;
     }
 
   for (i = 0; i < STRESS_PACKETS; i++)
@@ -862,10 +1594,10 @@ static void test_stress(void)
 
   snprintf(detail, sizeof(detail), "%d in %d loops (expect 0)",
            st.errors, st.loops);
-  result(st.errors == 0 && st.loops > 0, "stress: every ioctl succeeded",
+  result(st.errors == 0 && st.loops > 0, "stress: every request succeeded",
          detail);
 
-  /* The thread removed everything it added: only tun1 is left */
+  /* The thread left the entries without tun2 and deleted its groups */
 
   check_fwd("stress: afterwards tun1 only", false, GROUP4, 0, 1, 0);
   for (i = 0; i < 4; i++)
@@ -877,26 +1609,114 @@ static void test_stress(void)
 
   check_value("stress: churned groups left no entry", left, 0);
 
-  mcfwd(SIOCDELMCFWD, GROUP4, g_dev[1].name, 0);
-  mcfwd(SIOCDELMCFWD, GROUP6, g_dev[1].name, 0);
+out:
+  if (st.sd4 >= 0)
+    {
+      close(st.sd4);
+    }
+
+  if (st.sd6 >= 0)
+    {
+      close(st.sd6);
+    }
 }
 
 /****************************************************************************
- * Name: get_ifindex
+ * Name: close_thread
+ *
+ * Description:
+ *   Inject IPv4 and IPv6 packets of GROUP4 and GROUP6 as fast as the test
+ *   allows, while the owners are closed.
+ *
  ****************************************************************************/
 
-static int get_ifindex(FAR const char *name)
+static FAR void *close_thread(FAR void *arg)
 {
-  struct ifreq ifr;
+  uint8_t pkt[PKTSIZE];
+  int len;
+  int i;
 
-  memset(&ifr, 0, sizeof(ifr));
-  strlcpy(ifr.ifr_name, name, IFNAMSIZ);
-  if (ioctl(g_ctl, SIOCGIFINDEX, (unsigned long)&ifr) < 0)
+  for (i = 0; i < CLOSE_PACKETS; i++)
     {
-      return -errno;
+      len = (i & 1) != 0 ? build_ipv6(pkt, GROUP6, HOPLIMIT) :
+                           build_ipv4(pkt, GROUP4, HOPLIMIT);
+      write(g_dev[0].fd, pkt, len);
+      usleep(CLOSE_WAIT);
     }
 
-  return ifr.ifr_ifindex;
+  return NULL;
+}
+
+/****************************************************************************
+ * Name: test_close_race
+ *
+ * Description:
+ *   Close the owners while packets of their groups are being forwarded.
+ *   Nothing must crash, no IOB must be lost, and nothing must be forwarded
+ *   once the close has returned.
+ *
+ ****************************************************************************/
+
+static void test_close_race(void)
+{
+  pthread_t thread;
+  char detail[64];
+  int count[NDEVS];
+  int before;
+  int after;
+  int sd4;
+  int sd6;
+  int i;
+
+  printf("--- owners closed while packets are forwarded ---\n");
+
+  for (i = 0; i < NDEVS; i++)
+    {
+      drain(i);
+    }
+
+  before = get_iobfree();
+  sd4 = mrt_owner(false);
+  sd6 = mrt_owner(true);
+  mrt_mfc(sd4, false, MFC_ADD, GROUP4, 0, ALLVIFS);
+  mrt_mfc(sd6, true, MFC_ADD, GROUP6, 0, ALLVIFS);
+
+  if (pthread_create(&thread, NULL, close_thread, NULL) != 0)
+    {
+      result(false, "close: cannot create the thread", "");
+      close(sd4);
+      close(sd6);
+      return;
+    }
+
+  usleep(CLOSE_PACKETS * CLOSE_WAIT / 2);
+  close(sd4);
+  close(sd6);
+  pthread_join(thread, NULL);
+
+  usleep(FORWARD_WAIT);
+  for (i = 0; i < NDEVS; i++)
+    {
+      drain(i);
+    }
+
+  inject(false, GROUP4, HOPLIMIT, count);
+  check_value("close: IPv4 not forwarded after the close",
+              count[0] + count[1] + count[2], 0);
+  inject(true, GROUP6, HOPLIMIT, count);
+  check_value("close: IPv6 not forwarded after the close",
+              count[0] + count[1] + count[2], 0);
+
+  usleep(FORWARD_WAIT);
+  for (i = 0; i < NDEVS; i++)
+    {
+      drain(i);
+    }
+
+  after = get_iobfree();
+  snprintf(detail, sizeof(detail), "%d free before, %d after", before,
+           after);
+  result(before >= 0 && after == before, "close: no IOB lost", detail);
 }
 
 /****************************************************************************
@@ -904,8 +1724,8 @@ static int get_ifindex(FAR const char *name)
  *
  * Description:
  *   A device that gets the interface index of an unregistered device must
- *   not inherit its entries.  Devices are created and deleted until the
- *   index of the old tun2 is assigned again.
+ *   not inherit its vifs.  Devices are created and deleted until the index
+ *   of the old tun2 is assigned again.
  *
  ****************************************************************************/
 
@@ -915,13 +1735,21 @@ static void test_unregister(void)
   int oldindex;
   int newindex = 0;
   int tries;
+  int sd4;
+  int sd6;
 
   printf("--- unregister ---\n");
 
-  oldindex = get_ifindex(g_dev[2].name);
-  mcfwd(SIOCADDMCFWD, GROUP4, g_dev[2].name, 0);
-  check_fwd("IPv4: entry {tun2} before tun2 is removed", false, GROUP4,
+  sd4 = mrt_owner(false);
+  sd6 = mrt_owner(true);
+  mrt_mfc(sd4, false, MFC_ADD, GROUP4, 0, VIF(0) | VIF(2));
+  mrt_mfc(sd6, true, MFC_ADD, GROUP6, 0, VIF(0) | VIF(2));
+  check_fwd("IPv4: entry to {tun2} before tun2 is removed", false, GROUP4,
             0, 0, 1);
+  check_fwd("IPv6: entry to {tun2} before tun2 is removed", true, GROUP6,
+            0, 0, 1);
+
+  oldindex = get_ifindex(g_dev[2].name);
   close(g_dev[2].fd);
   usleep(200 * 1000);
 
@@ -945,33 +1773,116 @@ static void test_unregister(void)
   if (newindex != oldindex)
     {
       result(false, "the old interface index was not assigned again", "");
+      close(sd4);
+      close(sd6);
       return;
     }
 
   g_dev[2] = dev;
   tun_config(&g_dev[2], 2);
+  usleep(FORWARD_WAIT);
   drain(2);
-  check_fwd("IPv4: new device with the old index has no entry", false,
+
+  check_fwd("IPv4: new device with the old index gets nothing", false,
             GROUP4, 0, 0, 0);
+  check_fwd("IPv6: new device with the old index gets nothing", true,
+            GROUP6, 0, 0, 0);
+  check_value("IPv4: the vif of the old device was deleted",
+              mrt_addvif(sd4, false, 2, newindex), 0);
+  check_value("IPv6: the mif of the old device was deleted",
+              mrt_addvif(sd6, true, 2, newindex), 0);
+  check_fwd("IPv4: vif added for the new device, forwarded", false, GROUP4,
+            0, 0, 1);
+  check_fwd("IPv6: mif added for the new device, forwarded", true, GROUP6,
+            0, 0, 1);
+
+  close(sd4);
+  close(sd6);
 }
 
-#else /* CONFIG_NET_IPFORWARD_MCAST */
+/****************************************************************************
+ * Name: route
+ *
+ * Description:
+ *   Own the multicast routing of the family of a group and forward it from
+ *   one device to the others, until the program is killed.
+ *
+ ****************************************************************************/
+
+static int route(FAR const char *group, FAR const char *inif,
+                 FAR char *outifs)
+{
+  bool ipv6 = strchr(group, ':') != NULL;
+  FAR char *outif;
+  FAR char *save;
+  uint32_t vifs = VIF(0);
+  int ifindex;
+  int nvifs = 1;
+  int ret;
+  int sd;
+
+  g_ctl = socket(AF_INET, SOCK_DGRAM, 0);
+  sd = mrt_socket(ipv6);
+  ret = sd < 0 ? sd : mrt_init(sd, ipv6);
+  if (ret == 0)
+    {
+      ifindex = get_ifindex(inif);
+      ret = ifindex < 0 ? ifindex : mrt_addvif(sd, ipv6, 0, ifindex);
+    }
+
+  for (outif = strtok_r(outifs, ",", &save); outif != NULL && ret == 0;
+       outif = strtok_r(NULL, ",", &save))
+    {
+      ifindex = get_ifindex(outif);
+      ret = ifindex < 0 ? ifindex : mrt_addvif(sd, ipv6, nvifs, ifindex);
+      vifs |= VIF(nvifs++);
+    }
+
+  if (ret == 0)
+    {
+      ret = mrt_mfc(sd, ipv6, MFC_ADD, group, 0, vifs);
+    }
+
+  printf("route %s from %s: %d\n", group, inif, ret);
+  if (ret < 0)
+    {
+      if (sd >= 0)
+        {
+          close(sd);
+        }
+
+      close(g_ctl);
+      return EXIT_FAILURE;
+    }
+
+  /* The routes go away with the owner, when the program is killed */
+
+  for (; ; )
+    {
+      sleep(60);
+    }
+
+  return EXIT_SUCCESS;
+}
+
+#else /* CONFIG_NET_IPFORWARD_MULTICAST */
 
 /****************************************************************************
  * Name: test_flood
  *
  * Description:
- *   Without the forwarding table, multicast packets are flooded through all
+ *   Without multicast routing, multicast packets are flooded through all
  *   the other devices.  IPv4 packets are only forwarded if their group was
- *   joined on the receiving device.
+ *   joined on the receiving device.  The MRT_* options are not handled.
  *
  ****************************************************************************/
 
 static void test_flood(void)
 {
+  int one = 1;
   int sd;
 
-  printf("--- CONFIG_NET_IPFORWARD_MCAST is not set ---\n");
+  printf("--- CONFIG_NET_IPFORWARD_MULTICAST is not set ---\n");
 
   check_fwd("IPv4: group not joined on tun0, not forwarded", false,
             GROUP4, 0, 0, 0);
@@ -984,9 +1895,21 @@ static void test_flood(void)
     }
 
   check_fwd("IPv6: flooded", true, GROUP6, 0, 1, 1);
+
+  sd = socket(AF_INET, SOCK_DGRAM, 0);
+  check_value("IPv4: MRT_INIT, ENOPROTOOPT",
+              setsockopt(sd, IPPROTO_IP, MRT_INIT, &one, sizeof(one)) < 0 ?
+              -errno : 0, -ENOPROTOOPT);
+  close(sd);
+
+  sd = socket(AF_INET6, SOCK_DGRAM, 0);
+  check_value("IPv6: MRT6_INIT, ENOPROTOOPT",
+              setsockopt(sd, IPPROTO_IPV6, MRT6_INIT, &one, sizeof(one)) < 0
+              ? -errno : 0, -ENOPROTOOPT);
+  close(sd);
 }
 
-#endif /* CONFIG_NET_IPFORWARD_MCAST */
+#endif /* CONFIG_NET_IPFORWARD_MULTICAST */
 
 /****************************************************************************
  * Name: show_usage
@@ -997,10 +1920,10 @@ static void show_usage(FAR const char *progname)
   printf("Usage:\n");
   printf("  %s                  Run the test with three TUN devices\n",
          progname);
-#ifdef CONFIG_NET_IPFORWARD_MCAST
-  printf("  %s add <group> <ifname> [<seconds>]\n", progname);
-  printf("  %s del <group> <ifname>\n", progname);
-  printf("      Add or remove an egress interface of a group\n");
+#ifdef CONFIG_NET_IPFORWARD_MULTICAST
+  printf("  %s route <group> <inif> <outif>[,<outif>...]\n", progname);
+  printf("      Forward a group from one device to the others until the\n"
+         "      program is killed, for example in the background with &\n");
 #endif
   printf("  %s join <group> <ifaddr>\n", progname);
   printf("      Join an IPv4 group on the interface with that address and\n"
@@ -1035,23 +1958,10 @@ static int command(int argc, FAR char *argv[])
         }
     }
 
-#ifdef CONFIG_NET_IPFORWARD_MCAST
-  if (argc >= 4 &&
-      (strcmp(argv[1], "add") == 0 || strcmp(argv[1], "del") == 0))
+#ifdef CONFIG_NET_IPFORWARD_MULTICAST
+  if (argc >= 5 && strcmp(argv[1], "route") == 0)
     {
-      uint32_t lifetime = 0;
-
-      if (argc > 4)
-        {
-          lifetime = strtoul(argv[4], NULL, 0);
-        }
-
-      g_ctl = socket(AF_INET, SOCK_DGRAM, 0);
-      ret = mcfwd(argv[1][0] == 'a' ? SIOCADDMCFWD : SIOCDELMCFWD,
-                  argv[2], argv[3], lifetime);
-      printf("%s %s %s: %d\n", argv[1], argv[2], argv[3], ret);
-      close(g_ctl);
-      return ret < 0 ? EXIT_FAILURE : EXIT_SUCCESS;
+      return route(argv[2], argv[3], argv[4]);
     }
 #endif
 
@@ -1103,11 +2013,12 @@ int main(int argc, FAR char *argv[])
       drain(i);
     }
 
-#ifdef CONFIG_NET_IPFORWARD_MCAST
+#ifdef CONFIG_NET_IPFORWARD_MULTICAST
   test_family(false);
   test_family(true);
   test_table();
   test_stress();
+  test_close_race();
   test_unregister();
 #else
   test_flood();

@@ -36,12 +36,13 @@ config EXAMPLES_IPFWDMCAST
 		on the first one and the copies that the stack sends out of the
 		other two are counted.  No host network setup is needed.
 
-		Without CONFIG_NET_IPFORWARD_MCAST the test checks that multicast
-		packets are flooded.  With it, the test configures the multicast
-		forwarding table with the SIOCADDMCFWD and SIOCDELMCFWD ioctls and
-		checks that packets are only forwarded through the listed devices.
+		Without CONFIG_NET_IPFORWARD_MULTICAST the test checks that
+		multicast packets are flooded.  With it, the test configures
+		multicast routing with the MRT_* and MRT6_* socket options of
+		Linux and checks that packets are only forwarded as configured,
+		the ownership of the configuration, and the errors.
 
-		The program can also configure the table and join groups from the
+		The program can also route a group and join groups from the
 		command line, see "ipfwdmcast -h".
 
 if EXAMPLES_IPFWDMCAST
