@@ -81,16 +81,19 @@ void test_nuttx_mm11(FAR void **state)
     16, 32, 64
   };
 
+  static const struct mm_pool_config_s config =
+  {
+    poolsize, sizeof(poolsize) / sizeof(poolsize[0]), 0,
+    MM11_CHUNKSIZE, MM11_CHUNKSIZE, MM11_EXPANDSIZE, MM11_DICTSIZE
+  };
+
   FAR struct mempool_multiple_s *mpool;
   FAR void *blk;
   FAR char outside[8];
   ssize_t size;
 
-  mpool = mempool_multiple_init("mmtest_mm11", poolsize,
-                                sizeof(poolsize) / sizeof(poolsize[0]),
-                                mm11_alloc, mm11_alloc_size, mm11_free,
-                                NULL, MM11_CHUNKSIZE, MM11_CHUNKSIZE,
-                                MM11_EXPANDSIZE, MM11_DICTSIZE);
+  mpool = mempool_multiple_init("mmtest_mm11", &config, mm11_alloc,
+                                mm11_alloc_size, mm11_free, NULL);
   assert_non_null(mpool);
 
   /* A small request is served by the smallest pool. */
