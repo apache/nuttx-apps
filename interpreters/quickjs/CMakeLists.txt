@@ -75,6 +75,7 @@ if(CONFIG_INTERPRETERS_QUICKJS)
     -Wno-implicit-function-declaration
     -Wno-unused-function
     -Wno-format
+    -Wno-unused-variable
     -Wno-unused-but-set-variable
     -D__linux__
     -DCONFIG_VERSION=${QUICKJS_VERSION}
