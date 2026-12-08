@@ -102,6 +102,8 @@ if(CONFIG_NETUTILS_RTPTOOLS)
         ${CONFIG_NETUTILS_RTPTOOLS_RTPPLAY_PRIORITY}
         SRCS
         ${RTPTOOLS_DIR}/rtpplay.c
+        COMPILE_FLAGS
+        ${CFLAGS}
         DEPENDS
         rtptools)
     endif()
@@ -118,6 +120,8 @@ if(CONFIG_NETUTILS_RTPTOOLS)
         ${CONFIG_NETUTILS_RTPTOOLS_RTPSEND_PRIORITY}
         SRCS
         ${RTPTOOLS_DIR}/rtpsend.c
+        COMPILE_FLAGS
+        ${CFLAGS}
         DEPENDS
         rtptools)
     endif()
@@ -134,6 +138,8 @@ if(CONFIG_NETUTILS_RTPTOOLS)
         ${CONFIG_NETUTILS_RTPTOOLS_RTPDUMP_PRIORITY}
         SRCS
         ${RTPTOOLS_DIR}/rtpdump.c
+        COMPILE_FLAGS
+        ${CFLAGS}
         DEPENDS
         rtptools)
     endif()
@@ -150,6 +156,8 @@ if(CONFIG_NETUTILS_RTPTOOLS)
         ${CONFIG_NETUTILS_RTPTOOLS_RTPTRANS_PRIORITY}
         SRCS
         ${RTPTOOLS_DIR}/rtptrans.c
+        COMPILE_FLAGS
+        ${CFLAGS}
         DEPENDS
         rtptools)
     endif()

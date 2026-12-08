@@ -89,6 +89,9 @@ if(CONFIG_SYSTEM_ADBD)
     ${CONFIG_ADBD_PROGNAME}
     SRCS
     ${CSRCS}
+    COMPILE_FLAGS
+    -Wno-unused-variable
+    -Wno-unused-but-set-variable
     INCLUDE_DIRECTORIES
     ${CMAKE_CURRENT_LIST_DIR}/microADB
     STACKSIZE

@@ -497,7 +497,7 @@ static void *nxcamera_loopthread(pthread_addr_t pvarg)
 
       if (buf.index >= pcam->nbuffers)
         {
-          verr("Invalid buf.index %d\n", buf.index);
+          verr("Invalid buf.index %" PRIu32 "\n", buf.index);
           goto err_out;
         }
 
