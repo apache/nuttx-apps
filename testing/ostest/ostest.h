@@ -317,6 +317,10 @@ void pthread_sigqueue_test(void);
 
 void barrier_test(void);
 
+/* open_cancel.c ************************************************************/
+
+void open_cancel_test(void);
+
 /* prioinherit.c ************************************************************/
 
 void priority_inheritance(void);

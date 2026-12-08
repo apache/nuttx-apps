@@ -248,6 +248,12 @@ static int user_main(int argc, char *argv[])
   check_test_memory_usage();
 #endif
 
+#ifndef CONFIG_DISABLE_PTHREAD
+  printf("\nuser_main: open cancellation test\n");
+  open_cancel_test();
+  check_test_memory_usage();
+#endif
+
   printf("\nuser_main: Begin argument test\n");
   printf("user_main: Started with argc=%d\n", argc);
 
