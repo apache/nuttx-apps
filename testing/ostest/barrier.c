@@ -43,6 +43,12 @@
 
 static pthread_barrier_t barrier;
 
+#ifdef CONFIG_CANCELLATION_POINTS
+static pthread_barrier_t cancel_barrier;
+static volatile int g_cancel_waiting;
+static volatile int g_cancel_survived;
+#endif
+
 /****************************************************************************
  * Private Functions
  ****************************************************************************/
@@ -91,6 +97,147 @@ static void *barrier_func(void *parameter)
   FFLUSH();
   return NULL;
 }
+
+#ifdef CONFIG_CANCELLATION_POINTS
+static void *barrier_cancel_waiter(void *parameter)
+{
+  int status;
+
+  (void)parameter;
+  g_cancel_waiting = 1;
+
+  status = pthread_barrier_wait(&cancel_barrier);
+  if (status != 0 && status != PTHREAD_BARRIER_SERIAL_THREAD)
+    {
+      printf("barrier_cancel_waiter: ERROR status=%d\n", status);
+      ASSERT(false);
+    }
+
+  g_cancel_survived = 1;
+  pthread_testcancel();
+  return NULL;
+}
+
+static void *barrier_cancel_peer(void *parameter)
+{
+  int status;
+
+  (void)parameter;
+  status = pthread_barrier_wait(&cancel_barrier);
+  if (status != 0 && status != PTHREAD_BARRIER_SERIAL_THREAD)
+    {
+      printf("barrier_cancel_peer: ERROR status=%d\n", status);
+      ASSERT(false);
+    }
+
+  return NULL;
+}
+
+static void barrier_cancel_test(void)
+{
+  pthread_t waiter;
+  pthread_t peer;
+  pthread_addr_t result;
+  pthread_attr_t attr;
+  int status;
+  int i;
+
+  printf("barrier_cancel_test: Initializing barrier\n");
+
+  status = pthread_barrier_init(&cancel_barrier, NULL, 3);
+  if (status != 0)
+    {
+      printf("barrier_cancel_test: ERROR init status=%d\n", status);
+      ASSERT(false);
+      return;
+    }
+
+  status = pthread_attr_init(&attr);
+  if (status != 0)
+    {
+      printf("barrier_cancel_test: ERROR attr init status=%d\n", status);
+      ASSERT(false);
+      goto destroy_barrier;
+    }
+
+  g_cancel_waiting = 0;
+  g_cancel_survived = 0;
+
+  status = pthread_create(&waiter, &attr, barrier_cancel_waiter, NULL);
+  if (status != 0)
+    {
+      printf("barrier_cancel_test: ERROR waiter create status=%d\n", status);
+      ASSERT(false);
+      goto destroy_attr;
+    }
+
+  for (i = 0; i < 1000 && !g_cancel_waiting; i++)
+    {
+      usleep(1000);
+    }
+
+  if (!g_cancel_waiting)
+    {
+      printf("barrier_cancel_test: ERROR waiter did not start\n");
+      ASSERT(false);
+      goto destroy_attr;
+    }
+
+  usleep(HALF_SECOND);
+  status = pthread_cancel(waiter);
+  if (status != 0)
+    {
+      printf("barrier_cancel_test: ERROR cancel status=%d\n", status);
+      ASSERT(false);
+      goto destroy_attr;
+    }
+
+  status = pthread_create(&peer, &attr, barrier_cancel_peer, NULL);
+  if (status != 0)
+    {
+      printf("barrier_cancel_test: ERROR peer create status=%d\n", status);
+      ASSERT(false);
+      goto destroy_attr;
+    }
+
+  status = pthread_barrier_wait(&cancel_barrier);
+  if (status != 0 && status != PTHREAD_BARRIER_SERIAL_THREAD)
+    {
+      printf("barrier_cancel_test: ERROR main wait status=%d\n", status);
+      ASSERT(false);
+    }
+
+  status = pthread_join(waiter, &result);
+  if (status != 0)
+    {
+      printf("barrier_cancel_test: ERROR waiter join status=%d\n", status);
+      ASSERT(false);
+    }
+
+  status = pthread_join(peer, &result);
+  if (status != 0)
+    {
+      printf("barrier_cancel_test: ERROR peer join status=%d\n", status);
+      ASSERT(false);
+    }
+
+  if (!g_cancel_survived)
+    {
+      printf("barrier_cancel_test: ERROR waiter canceled before release\n");
+      ASSERT(false);
+    }
+  else
+    {
+      printf("barrier_cancel_test: PASSED\n");
+    }
+
+destroy_attr:
+  pthread_attr_destroy(&attr);
+destroy_barrier:
+  pthread_barrier_destroy(&cancel_barrier);
+  FFLUSH();
+}
+#endif
 
 /****************************************************************************
  * Public Functions
@@ -191,6 +338,10 @@ abort_test:
       printf("barrier_test: pthread_barrierattr_destroy failed, status=%d\n",
              status);
     }
+
+#ifdef CONFIG_CANCELLATION_POINTS
+  barrier_cancel_test();
+#endif
 
   FFLUSH();
 }
