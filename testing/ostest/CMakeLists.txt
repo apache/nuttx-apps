@@ -100,7 +100,8 @@ if(CONFIG_TESTING_OSTEST)
       sem.c
       semtimed.c
       barrier.c
-      open_cancel.c)
+      open_cancel.c
+      accept_cancel.c)
     list(APPEND SRCS timedwait.c pthread_rwlock.c pthread_rwlock_cancel.c
          schedlock.c)
 
