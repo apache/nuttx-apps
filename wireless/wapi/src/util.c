@@ -41,6 +41,7 @@
 #include <fcntl.h>
 #include <ctype.h>
 #include <netinet/ether.h>
+#include <net/route.h>
 #include <sys/types.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
