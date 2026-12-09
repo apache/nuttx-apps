@@ -275,13 +275,13 @@ static int verify_gpt(FAR struct efi_ptable_s *ptbl)
     {
       fprintf(stderr, "Invalid Protective or Hybrid MBR(%x)\n",
               ptbl->mbr[0x1c2]);
-      return -1;
+      return -EINVAL;
     }
 
   if (memcmp(hdr->magic, EFI_MAGIC, sizeof(hdr->magic)))
     {
       fprintf(stderr, "GPT: Header signature is wrong\n");
-      return -1;
+      return -EINVAL;
     }
 
   orgcrc = hdr->crc32;
@@ -290,7 +290,7 @@ static int verify_gpt(FAR struct efi_ptable_s *ptbl)
       sizeof(*hdr), ~0u) ^ ~0u))
     {
       fprintf(stderr, "GPT: Header CRC is wrong\n");
-      return -1;
+      return -EINVAL;
     }
 
   hdr->crc32 = orgcrc;
@@ -298,20 +298,20 @@ static int verify_gpt(FAR struct efi_ptable_s *ptbl)
     {
       fprintf(stderr, "GPT: entries count %" PRIu32 " invalid\n",
               hdr->entries_count);
-      return -1;
+      return -EINVAL;
     }
 
   if (hdr->header_lba != 1)
     {
       fprintf(stderr, "GPT: Header starting lba incorrect\n");
-      return -1;
+      return -EINVAL;
     }
 
   if (hdr->entries_crc32 != (crc32part((FAR const uint8_t *)ptbl->entry,
       sizeof(ptbl->entry[0]) * ptbl->header.entries_count, ~0u) ^ ~0u))
     {
       fprintf(stderr, "GPT: Header entry signature is wrong\n");
-      return -1;
+      return -EINVAL;
     }
 
   show(ptbl);
@@ -542,7 +542,6 @@ int mkgpt_verify(FAR const char *path)
         {
           lib_dumpbuffer("Dump GPT partition:", (FAR uint8_t *)ptbl,
                          sizeof(*ptbl));
-          ret = -EINVAL;
         }
     }
 
