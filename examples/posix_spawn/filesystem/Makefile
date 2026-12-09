@@ -56,7 +56,8 @@ $(ROMFS_IMG): hello/hello redirect/redirect testdata.txt
 
 $(ROMFS_SRC): $(ROMFS_IMG)
 	$(Q) (cd $(FILESYSTEM_DIR) && echo "#include <nuttx/compiler.h>" >$@ && \
-		xxd -i romfs.img | sed -e "s/^unsigned char/const unsigned char aligned_data(4)/g" >>$@)
+		xxd -i romfs.img | sed -e "s/^unsigned char/const unsigned char aligned_data(4)/g" | \
+		sed -e "s/romfs_img/spawn_romfs_img/g" >>$@)
 
 # Create the exported symbol table
 

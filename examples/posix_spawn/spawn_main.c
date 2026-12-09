@@ -105,8 +105,8 @@ static char * const g_redirect_argv[2] =
  * Symbols from Auto-Generated Code
  ****************************************************************************/
 
-extern const unsigned char romfs_img[];
-extern const unsigned int romfs_img_len;
+extern const unsigned char spawn_romfs_img[];
+extern const unsigned int spawn_romfs_img_len;
 
 extern const struct symtab_s g_spawn_exports[];
 extern const int g_spawn_nexports;
@@ -189,9 +189,9 @@ int main(int argc, FAR char *argv[])
   /* Create a ROM disk for the ROMFS filesystem */
 
   desc.minor    = CONFIG_EXAMPLES_POSIXSPAWN_DEVMINOR;  /* Minor device number of the ROM disk. */
-  desc.nsectors = NSECTORS(romfs_img_len);              /* The number of sectors in the ROM disk */
+  desc.nsectors = NSECTORS(spawn_romfs_img_len);        /* The number of sectors in the ROM disk */
   desc.sectsize = SECTORSIZE;                           /* The size of one sector in bytes */
-  desc.image    = (FAR uint8_t *)romfs_img;             /* File system image */
+  desc.image    = (FAR uint8_t *)spawn_romfs_img;       /* File system image */
 
   message("Registering romdisk at /dev/ram%d\n",
           CONFIG_EXAMPLES_POSIXSPAWN_DEVMINOR);
