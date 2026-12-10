@@ -75,6 +75,7 @@ if(CONFIG_INTERPRETERS_QUICKJS)
     -Wno-implicit-function-declaration
     -Wno-unused-function
     -Wno-format
+    -Wno-strict-prototypes
     -Wno-unused-variable
     -Wno-unused-but-set-variable
     -D__linux__
