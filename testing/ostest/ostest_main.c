@@ -737,6 +737,12 @@ static int user_main(int argc, char *argv[])
       check_test_memory_usage();
 #endif
 
+#ifdef CONFIG_SMP
+      printf("\nuser_main: IDLE task test\n");
+      idletask_test();
+      check_test_memory_usage();
+#endif
+
 #if defined(CONFIG_SMP) && defined(CONFIG_BUILD_FLAT)
       printf("\nuser_main: smp call test\n");
       smp_call_test();
