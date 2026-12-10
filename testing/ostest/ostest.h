@@ -358,6 +358,10 @@ void intstack_test(void);
 /* smp_terminate.c **********************************************************/
 
 void smp_terminate_test(void);
+
+/* idletask.c ***************************************************************/
+
+void idletask_test(void);
 #endif
 
 /* spinlock.c ***************************************************************/

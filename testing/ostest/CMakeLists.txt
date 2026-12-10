@@ -191,7 +191,7 @@ if(CONFIG_TESTING_OSTEST)
   endif()
 
   if(CONFIG_SMP)
-    list(APPEND SRCS cpu_call.c intstack.c smp_terminate.c)
+    list(APPEND SRCS cpu_call.c intstack.c smp_terminate.c idletask.c)
   endif()
 
   if(CONFIG_SCHED_EVENTS AND CONFIG_BUILD_FLAT)
