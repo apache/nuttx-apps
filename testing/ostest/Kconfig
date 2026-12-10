@@ -190,6 +190,14 @@ config TESTING_OSTEST_PTHREAD_SIGQUEUE
 		Enable automated unit test for pthread_sigqueue() in ostest to
 		verify signal and payload delivery to a target pthread.
 
+config TESTING_OSTEST_SA_NODEFER
+	bool "SA_NODEFER signal mask test"
+	default !DEFAULT_SMALL
+	depends on ENABLE_ALL_SIGNALS
+	---help---
+		Test the signal mask in a signal handler, with and without
+		SA_NODEFER.
+
 config TESTING_LOOP_SCALE
 	int "Loop scale of spinlock test (N x 10,000)"
 	default 5 if MM_KASAN

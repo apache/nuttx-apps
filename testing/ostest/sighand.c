@@ -52,6 +52,8 @@
 #define SIGPRIO_MID     (SIGRTMIN + 1)
 #define SIGPRIO_LOW     SIGRTMAX
 #define SIGPRIO_COUNT   5
+#define NODEFER_SIGNAL  SIGUSR1
+#define NODEFER_MASKED  SIGUSR2
 
 /****************************************************************************
  * Private Data
@@ -67,6 +69,11 @@ static DEFINE_PER_CPU_BSS_BMP(bool, thread1exited);
 static volatile int g_prio_count;
 static volatile int g_prio_signo[SIGPRIO_COUNT];
 static volatile int g_prio_val[SIGPRIO_COUNT];
+
+#ifdef CONFIG_TESTING_OSTEST_SA_NODEFER
+static volatile int g_nodefer_self;
+static volatile int g_nodefer_masked;
+#endif
 
 /****************************************************************************
  * Private Functions
@@ -412,6 +419,77 @@ static void sigprio_test(void)
   printf("sigprio_test: done\n");
 }
 
+#ifdef CONFIG_TESTING_OSTEST_SA_NODEFER
+static void nodefer_action(int signo)
+{
+  sigset_t set;
+
+  /* Record which signals are blocked while the handler runs */
+
+  if (sigprocmask(SIG_SETMASK, NULL, &set) == OK)
+    {
+      g_nodefer_self   = sigismember(&set, signo);
+      g_nodefer_masked = sigismember(&set, NODEFER_MASKED);
+    }
+}
+
+static void nodefer_check(int flags, int self)
+{
+  struct sigaction act;
+  struct sigaction oact;
+  int status;
+
+  act.sa_handler = nodefer_action;
+  act.sa_flags   = flags;
+  sigemptyset(&act.sa_mask);
+  sigaddset(&act.sa_mask, NODEFER_MASKED);
+
+  status = sigaction(NODEFER_SIGNAL, &act, &oact);
+  ASSERT(status == OK);
+
+  g_nodefer_self   = -1;
+  g_nodefer_masked = -1;
+
+  status = raise(NODEFER_SIGNAL);
+  ASSERT(status == OK);
+
+  sigaction(NODEFER_SIGNAL, &oact, NULL);
+
+  /* The handler blocks the signals of sa_mask, and its own signal only
+   * without SA_NODEFER.
+   */
+
+  if (g_nodefer_self != self || g_nodefer_masked != 1)
+    {
+      printf("nodefer_test: ERROR sa_flags=%x: in the handler signal %d "
+             "blocked=%d (expected %d), signal %d blocked=%d (expected 1)\n",
+             flags, NODEFER_SIGNAL, g_nodefer_self, self,
+             NODEFER_MASKED, g_nodefer_masked);
+      ASSERT(false);
+    }
+}
+
+static void nodefer_test(void)
+{
+  sigset_t oset;
+  sigset_t set;
+  int status;
+
+  printf("nodefer_test: Testing the signal mask of a handler\n");
+
+  sigemptyset(&set);
+  sigaddset(&set, NODEFER_SIGNAL);
+  status = sigprocmask(SIG_UNBLOCK, &set, &oset);
+  ASSERT(status == OK);
+
+  nodefer_check(0, 1);
+  nodefer_check(SA_NODEFER, 0);
+
+  sigprocmask(SIG_SETMASK, &oset, NULL);
+  printf("nodefer_test: done\n");
+}
+#endif
+
 /****************************************************************************
  * Public Functions
  ****************************************************************************/
@@ -553,4 +631,8 @@ void sighand_test(void)
   sem_destroy(&sem1);
 
   sigprio_test();
+
+#ifdef CONFIG_TESTING_OSTEST_SA_NODEFER
+  nodefer_test();
+#endif
 }
