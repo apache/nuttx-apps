@@ -477,6 +477,7 @@ int main(int argc, FAR char *argv[])
   if (fd < 0)
     {
       int errcode = errno;
+
       printf("ERROR: Failed to open device %s: %d\n", DEV_NAME, errcode);
       return 0;
     }
