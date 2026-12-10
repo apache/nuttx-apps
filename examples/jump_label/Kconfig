@@ -27,6 +27,7 @@
 config EXAMPLES_JUMP_LABEL
 	tristate "Jump Label / Static Key example"
 	default n
+	depends on BUILD_FLAT
 	---help---
 		Enable the Jump Label / Static Key example.
 		Demonstrates DEFINE_STATIC_KEY_FALSE, DEFINE_STATIC_KEY_TRUE,
