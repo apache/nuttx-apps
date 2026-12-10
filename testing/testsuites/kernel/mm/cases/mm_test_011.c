@@ -81,9 +81,18 @@ void test_nuttx_mm11(FAR void **state)
     16, 32, 64
   };
 
+  /* A zero block count keeps the pools expandable: the case fills them
+   * from the expand size and checks the block sizes.
+   */
+
+  static const size_t poolcount[] =
+  {
+    0, 0, 0
+  };
+
   static const struct mm_pool_config_s config =
   {
-    poolsize, sizeof(poolsize) / sizeof(poolsize[0]), 0,
+    poolsize, poolcount, sizeof(poolsize) / sizeof(poolsize[0]), 0,
     MM11_CHUNKSIZE, MM11_CHUNKSIZE, MM11_EXPANDSIZE, MM11_DICTSIZE
   };
 
