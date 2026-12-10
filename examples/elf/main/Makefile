@@ -106,7 +106,7 @@ $(PKG_FIXTURE_STAMP): $(PKG_FIXTURE_INPUTS) $(PKG_FIXTURE_GEN)
 endif
 
 $(ROMFSIMG): $(PKG_FIXTURE_OUTPUTS)
-	$(Q) genromfs -d $(BINDIR) -f $@
+	$(Q) genromfs -d $(BINDIR) -f $@ -V "ELFTEST"
 
 $(ROMFSSRC): $(ROMFSIMG)
 	$(Q) (echo "#include <nuttx/compiler.h>" >$@ && \
