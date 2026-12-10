@@ -76,10 +76,17 @@ static int ymodem_recv_buffer(FAR struct ymodem_ctx_s *ctx, FAR uint8_t *buf,
     {
       ssize_t ret = read(ctx->recvfd, buf + i, size - i);
 
-      if (ret >= 0)
+      if (ret > 0)
         {
           ymodem_debug("recv buffer data, size %zd\n", ret);
           i += ret;
+        }
+      else if (ret == 0)
+        {
+          /* VMIN=0: TIME expired without data */
+
+          ymodem_debug("recv buffer timeout\n");
+          return -ETIMEDOUT;
         }
       else
         {
@@ -593,8 +600,13 @@ int ymodem_recv(FAR struct ymodem_ctx_s *ctx)
   tcgetattr(ctx->recvfd, &term);
   memcpy(&saveterm, &term, sizeof(struct termios));
   cfmakeraw(&term);
+
+  /* VMIN=0: TIME runs from the read() call, so a silent peer ends a
+   * read() after interval tenths of a second.
+   */
+
   term.c_cc[VTIME] = ctx->interval;
-  term.c_cc[VMIN] = 255;
+  term.c_cc[VMIN] = 0;
   tcsetattr(ctx->recvfd, TCSANOW, &term);
 
   ret = ymodem_recv_file(ctx);
@@ -647,6 +659,8 @@ int ymodem_send(FAR struct ymodem_ctx_s *ctx)
   tcgetattr(ctx->recvfd, &term);
   memcpy(&saveterm, &term, sizeof(struct termios));
   cfmakeraw(&term);
+  term.c_cc[VTIME] = ctx->interval;
+  term.c_cc[VMIN] = 0;
   tcsetattr(ctx->recvfd, TCSANOW, &term);
 
   ret = ymodem_send_file(ctx);
