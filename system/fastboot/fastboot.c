@@ -46,9 +46,6 @@
 
 #include <netinet/in.h>
 #include <sys/boardctl.h>
-#ifdef CONFIG_BOARD_USBDEV_SERIALSTR
-#  include <nuttx/board.h>
-#endif
 #include <sys/epoll.h>
 #include <sys/ioctl.h>
 #include <sys/param.h>
@@ -205,6 +202,9 @@ struct fastboot_ctx_s
 
   uint64_t left;
   FAR void *handle;
+#ifdef CONFIG_BOARDCTL_UNIQUEID
+  char serialno[2 * CONFIG_BOARDCTL_UNIQUEID_SIZE + 1];
+#endif
   FAR void *download_buffer;
   FAR struct fastboot_var_s *varlist;
   CODE int (*upload_func)(FAR struct fastboot_ctx_s *);
@@ -1249,6 +1249,11 @@ static void fastboot_publish(FAR struct fastboot_ctx_s *ctx,
 static void fastboot_create_publish(FAR struct fastboot_ctx_s *ctx,
                                     size_t nctx)
 {
+#ifdef CONFIG_BOARDCTL_UNIQUEID
+  uint8_t uid[CONFIG_BOARDCTL_UNIQUEID_SIZE];
+  int i;
+#endif
+
   for (; nctx-- > 0; ctx++)
     {
       fastboot_publish(ctx, "product", "NuttX", NULL);
@@ -1257,8 +1262,18 @@ static void fastboot_create_publish(FAR struct fastboot_ctx_s *ctx,
       fastboot_publish(ctx, "slot-count", "1", NULL);
       fastboot_publish(ctx, "max-download-size", NULL,
                        &ctx->download_max);
-#ifdef CONFIG_BOARD_USBDEV_SERIALSTR
-      fastboot_publish(ctx, "serialno", board_usbdev_serialstr(), NULL);
+#ifdef CONFIG_BOARDCTL_UNIQUEID
+      memset(uid, 0, sizeof(uid));
+
+      if (boardctl(BOARDIOC_UNIQUEID, (uintptr_t)uid) == 0)
+        {
+          for (i = 0; i < CONFIG_BOARDCTL_UNIQUEID_SIZE; i++)
+            {
+              snprintf(&ctx->serialno[2 * i], 3, "%02X", uid[i]);
+            }
+
+          fastboot_publish(ctx, "serialno", ctx->serialno, NULL);
+        }
 #endif
     }
 }
