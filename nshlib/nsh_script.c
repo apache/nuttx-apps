@@ -107,6 +107,7 @@ int nsh_script(FAR struct nsh_vtbl_s *vtbl,
 {
   FAR char *fullpath;
   FAR char *buffer;
+#ifdef CONFIG_NSH_SCRIPT_ARGS
   FAR char **saveargv;
   FAR char *saveargcstr;
   FAR char *saveargstr;
@@ -116,10 +117,11 @@ int nsh_script(FAR struct nsh_vtbl_s *vtbl,
   FAR char *str;
   size_t len;
   size_t n;
-  int savestream;
   int saveargc;
-  int ret = ERROR;
   int i;
+#endif
+  int savestream;
+  int ret = ERROR;
 
   /* The path to the script may relative to the current working directory */
 
@@ -129,6 +131,7 @@ int nsh_script(FAR struct nsh_vtbl_s *vtbl,
       return ERROR;
     }
 
+#ifdef CONFIG_NSH_SCRIPT_ARGS
   /* Copy the positional parameters ($0 = script path, $1.. = arguments).
    * The arguments of "source" point into the line buffer, which is
    * overwritten when the script lines are read.  The parameters do not
@@ -175,6 +178,7 @@ int nsh_script(FAR struct nsh_vtbl_s *vtbl,
 
   argcstr = str + 1;
   itoa(argc - 2, argcstr, 10);
+#endif
 
   /* Get a reference to the common input buffer */
 
@@ -198,7 +202,9 @@ int nsh_script(FAR struct nsh_vtbl_s *vtbl,
           /* Free the allocated path and parameters */
 
           nsh_freefullpath(fullpath);
+#ifdef CONFIG_NSH_SCRIPT_ARGS
           free(args);
+#endif
 
           /* Restore the parent script stream */
 
@@ -206,6 +212,7 @@ int nsh_script(FAR struct nsh_vtbl_s *vtbl,
           return ERROR;
         }
 
+#ifdef CONFIG_NSH_SCRIPT_ARGS
       /* Save the parent positional parameters and set the new ones */
 
       saveargc    = vtbl->np.np_argc;
@@ -216,6 +223,7 @@ int nsh_script(FAR struct nsh_vtbl_s *vtbl,
       vtbl->np.np_argv    = args;
       vtbl->np.np_argcstr = argcstr;
       vtbl->np.np_argstr  = argstr;
+#endif
 
       /* Loop, processing each command line in the script file (or
        * until an error occurs)
@@ -273,16 +281,20 @@ int nsh_script(FAR struct nsh_vtbl_s *vtbl,
       /* Restore the parent script stream and positional parameters */
 
       vtbl->np.np_fd      = savestream;
+#ifdef CONFIG_NSH_SCRIPT_ARGS
       vtbl->np.np_argc    = saveargc;
       vtbl->np.np_argv    = saveargv;
       vtbl->np.np_argcstr = saveargcstr;
       vtbl->np.np_argstr  = saveargstr;
+#endif
     }
 
   /* Free the allocated path and parameters */
 
   nsh_freefullpath(fullpath);
+#ifdef CONFIG_NSH_SCRIPT_ARGS
   free(args);
+#endif
   return ret;
 }
 
