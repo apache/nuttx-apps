@@ -651,12 +651,14 @@ struct nsh_parser_s
 #ifndef CONFIG_NSH_DISABLESCRIPT
   uint8_t  np_flags;     /* See nsh_npflags_e above */
 
+#  ifdef CONFIG_NSH_SCRIPT_ARGS
   /* Positional parameters of the running script ($0..$9, $#, $*, $@) */
 
   int      np_argc;      /* Number of parameters, $0 included */
   FAR char **np_argv;    /* Parameter values */
   FAR char *np_argcstr;  /* $#: number of parameters, $0 excluded */
   FAR char *np_argstr;   /* $* and $@: parameters joined by spaces */
+#  endif
 #endif
 #ifndef CONFIG_NSH_DISABLEBG
   int      np_nice;      /* "nice" value applied to last background cmd */

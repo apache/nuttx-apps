@@ -240,6 +240,15 @@ config NSH_ARGCAT
 		FLASH footprint results but then also only simple environment
 		variables like $FOO can be used on the command line.
 
+config NSH_SCRIPT_ARGS
+	bool "Script positional parameters"
+	default !DEFAULT_SMALL
+	depends on !NSH_DISABLESCRIPT
+	---help---
+		Support positional parameters ($0..$9, $#, $*, $@) for NSH
+		scripts invoked via "sh", "source", or ".".  Disabling this on
+		DEFAULT_SMALL targets saves Flash footprint.
+
 config NSH_NESTDEPTH
 	int "Maximum command nesting"
 	default 3
