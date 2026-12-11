@@ -52,8 +52,7 @@
 
 /* /proc/backtrace must exist when the kernel has a backtrace pool */
 
-#if defined(CONFIG_LIBC_BACKTRACE_DEPTH) && CONFIG_LIBC_BACKTRACE_DEPTH > 0 && \
-    !defined(CONFIG_FS_PROCFS_EXCLUDE_BACKTRACE)
+#if defined(CONFIG_LIBC_BACKTRACE_DEPTH) && CONFIG_LIBC_BACKTRACE_DEPTH > 0
 #  define PROCFS_HAVE_BACKTRACE
 #endif
 
