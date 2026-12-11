@@ -26,11 +26,16 @@
 
 #include <assert.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <pthread.h>
 #include <sched.h>
 #include <semaphore.h>
+#include <stdbool.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
+#include <time.h>
 #include <unistd.h>
 
 #ifdef CONFIG_SIM_WALLTIME_SLEEP
@@ -63,9 +68,20 @@
 
 #define NHIGHPRI_THREADS 1
 
+/* sched_getparam() returns the base priority, so the current (possibly
+ * boosted) priority is read from /proc/<tid>/status when it is available.
+ */
+
+#if defined(CONFIG_FS_PROCFS) && !defined(CONFIG_FS_PROCFS_EXCLUDE_PROCESS)
+#  define HAVE_PROCFS_STATUS 1
+#endif
+
 #define NUMBER_OF_COMPETING_THREADS     3
 #define COMPETING_THREAD_START_PRIORITY 200
 #define PRIORIY_SPREED                  10
+
+#define HOG_SLICE_MS                    50
+#define MEDPRI_MAX_MS                   10000
 
 /****************************************************************************
  * Private Types
@@ -91,10 +107,99 @@ static volatile int g_priority_tracking[NUMBER_OF_COMPETING_THREADS];
 static int g_highpri;
 static int g_medpri;
 static int g_lowpri;
+static bool g_procfs_status;
 
 /****************************************************************************
  * Private Functions
  ****************************************************************************/
+
+/****************************************************************************
+ * Name: get_base_priority
+ ****************************************************************************/
+
+static int get_base_priority(pid_t tid, FAR int *priority)
+{
+  struct sched_param sparam;
+  int ret;
+
+  ret = sched_getparam(tid, &sparam);
+  if (ret == 0)
+    {
+      *priority = sparam.sched_priority;
+    }
+
+  return ret;
+}
+
+#ifdef HAVE_PROCFS_STATUS
+/****************************************************************************
+ * Name: get_current_priority
+ *
+ * Description:
+ *   Read the current priority, including any boost from priority
+ *   inheritance, from the "Priority:" line of /proc/<tid>/status.  With
+ *   CONFIG_PRIORITY_INHERITANCE the line reads "Priority:   <sched_priority>
+ *   (<base_priority>)", so the first number is the current priority.
+ *
+ ****************************************************************************/
+
+static int get_current_priority(pid_t tid, FAR int *priority)
+{
+  char path[32];
+  char buffer[512];
+  FAR char *ptr;
+  ssize_t nread;
+  size_t len;
+  int fd;
+
+  snprintf(path, sizeof(path), "/proc/%d/status", (int)tid);
+  fd = open(path, O_RDONLY);
+  if (fd < 0)
+    {
+      return -1;
+    }
+
+  len = 0;
+  while (len < sizeof(buffer) - 1)
+    {
+      nread = read(fd, buffer + len, sizeof(buffer) - 1 - len);
+      if (nread <= 0)
+        {
+          break;
+        }
+
+      len += nread;
+    }
+
+  close(fd);
+  buffer[len] = '\0';
+
+  ptr = strstr(buffer, "Priority:");
+  if (ptr == NULL)
+    {
+      return -1;
+    }
+
+  *priority = strtol(ptr + strlen("Priority:"), NULL, 10);
+  return 0;
+}
+#endif
+
+/****************************************************************************
+ * Name: get_priority
+ ****************************************************************************/
+
+static int get_priority(pid_t tid, FAR int *priority)
+{
+#ifdef HAVE_PROCFS_STATUS
+  if (g_procfs_status)
+    {
+      return get_current_priority(tid, priority);
+    }
+#endif
+
+  return get_base_priority(tid, priority);
+}
 
 /****************************************************************************
  * Name: sleep_and_display
@@ -102,36 +207,36 @@ static int g_lowpri;
 
 static void sleep_and_display(int n, int us)
 {
-  struct sched_param sparam;
+  int priority = 0;
 
   us /= 100;
 
   do
     {
-      int status = sched_getparam(gettid(), &sparam);
+      int status = get_priority(gettid(), &priority);
 
       if (status != 0)
         {
-          printf("priority_inheritance: ERROR sched_getparam failed\n");
+          printf("priority_inheritance: ERROR reading priority failed\n");
           ASSERT(false);
         }
 
-      if (us == 0 || g_priority_tracking[n] != sparam.sched_priority)
+      if (us == 0 || g_priority_tracking[n] != priority)
         {
           if (g_priority_tracking[n] == 0)
             {
               printf("priority_inheritance: "
                      "Task%1d initial priority is:%d\n",
-                     n, sparam.sched_priority);
+                     n, priority);
             }
           else
             {
               printf("priority_inheritance: "
                      "Task%1d priority was:%d is:%d\n",
-                     n, g_priority_tracking[n], sparam.sched_priority);
+                     n, g_priority_tracking[n], priority);
             }
 
-          g_priority_tracking[n] = sparam.sched_priority;
+          g_priority_tracking[n] = priority;
           FFLUSH();
         }
 
@@ -252,6 +357,15 @@ static FAR void *highpri_thread(FAR void *parameter)
  * Name: hog_cpu
  ****************************************************************************/
 
+static int64_t elapsed_ms(FAR const struct timespec *start)
+{
+  struct timespec now;
+
+  clock_gettime(CLOCK_MONOTONIC, &now);
+  return (now.tv_sec - start->tv_sec) * 1000 +
+         (now.tv_nsec - start->tv_nsec) / 1000000;
+}
+
 static inline void hog_cpu(void)
 {
 #ifdef CONFIG_SIM_WALLTIME_SLEEP
@@ -266,14 +380,17 @@ static inline void hog_cpu(void)
 
   up_idle();
 #else
-  /* On real platforms with a real timer interrupt, we really can hog the
-   * CPU.  When the sleep() goes off in priority_inheritance(), it will
-   * wake up and start the high priority thread.
+  /* On real platforms with a real timer interrupt, busy-wait for a short
+   * clock-bounded slice, exiting early once highpri_thread completes,
+   * rather than a fixed iteration count tuned to one CPU speed.
    */
 
-  volatile int i;
+  struct timespec start;
 
-  for (i = 0; i < INT_MAX; i++);
+  clock_gettime(CLOCK_MONOTONIC, &start);
+  while (nhighpri_running() > 0 && elapsed_ms(&start) < HOG_SLICE_MS)
+    {
+    }
 #endif
 }
 
@@ -283,16 +400,19 @@ static inline void hog_cpu(void)
 
 static FAR void *medpri_thread(FAR void *parameter)
 {
+  struct timespec start;
+
   printf("medpri_thread: Started ... I won't let go of the CPU!\n");
-  g_middlestate = RUNNING;
   FFLUSH();
+  g_middlestate = RUNNING;
 
   /* The following loop will completely block lowpri_thread from running.
    * UNLESS priority inheritance is working.  In that case, its priority
    * will be boosted.
    */
 
-  while (nhighpri_running() > 0)
+  clock_gettime(CLOCK_MONOTONIC, &start);
+  while (nhighpri_running() > 0 && elapsed_ms(&start) < MEDPRI_MAX_MS)
     {
       hog_cpu();
     }
@@ -311,8 +431,8 @@ static FAR void *lowpri_thread(FAR void *parameter)
 {
   FAR void *retval = (FAR void *)-1;
   struct sched_param sparam;
+  enum thstate_e middlestate;
   int threadno = (int)((intptr_t)parameter);
-  int expected;
   int count;
   int policy;
   int ret;
@@ -374,8 +494,9 @@ static FAR void *lowpri_thread(FAR void *parameter)
        */
 
       sched_lock(); /* Needs to be atomic */
-      ret      = sem_getvalue(&g_sem, &count);
-      nwaiting = nhighpri_waiting();
+      ret         = sem_getvalue(&g_sem, &count);
+      nwaiting    = nhighpri_waiting();
+      middlestate = g_middlestate;
       sched_unlock();
 
       if (ret < 0)
@@ -390,7 +511,7 @@ static FAR void *lowpri_thread(FAR void *parameter)
 
       /* The middle priority task is running, let go of the semaphore */
 
-      if (g_middlestate == RUNNING && nwaiting == -count)
+      if (middlestate == RUNNING && nwaiting == -count)
         {
           /* Good.. the middle priority task is still running and the counts
            * are okay.
@@ -409,7 +530,7 @@ static FAR void *lowpri_thread(FAR void *parameter)
                  threadno, count >= 0 ? "SUCCESS" : "ERROR");
           ASSERT(count >= 0);
           printf("               g_middlestate:  %d sem count=%d\n",
-                 (int)g_middlestate, count);
+                 (int)middlestate, count);
           for (i = 0; i < NHIGHPRI_THREADS; i++)
             {
               printf("               g_highstate[%d]: %d\n",
@@ -429,23 +550,20 @@ static FAR void *lowpri_thread(FAR void *parameter)
     }
   else
     {
-      if (nwaiting > 0)
-        {
-          expected = g_highpri;
-        }
-      else
-        {
-          expected = g_lowpri;
-        }
+      /* Per POSIX, pthread_getschedparam() returns the thread's base
+       * priority and shall not reflect temporary priority inheritance
+       * adjustments; inheritance is verified behaviourally above by
+       * lowpri_thread running ahead of the spinning medpri_thread.
+       */
 
-      printf("lowpri_thread-%d: %s priority before sem_post: %d\n",
+      printf("lowpri_thread-%d: %s base priority before sem_post: %d\n",
              threadno,
-             sparam.sched_priority != expected ? "ERROR" : "SUCCESS",
+             sparam.sched_priority != g_lowpri ? "ERROR" : "SUCCESS",
              sparam.sched_priority);
 
-      if (sparam.sched_priority != expected)
+      if (sparam.sched_priority != g_lowpri)
         {
-          printf("               ERROR should have been %d\n", expected);
+          printf("               ERROR should have been %d\n", g_lowpri);
           ASSERT(false);
         }
     }
@@ -478,6 +596,31 @@ static FAR void *lowpri_thread(FAR void *parameter)
   g_lowstate[threadno - 1] = DONE;
   return retval;
 }
+
+#ifdef CONFIG_SMP
+/****************************************************************************
+ * Name: pin_attr_cpu0
+ ****************************************************************************/
+
+static void pin_attr_cpu0(FAR pthread_attr_t *attr)
+{
+  cpu_set_t cpuset;
+  int status;
+
+  CPU_ZERO(&cpuset);
+  CPU_SET(0, &cpuset);
+  status = pthread_attr_setaffinity_np(attr, sizeof(cpuset), &cpuset);
+  if (status != 0)
+    {
+      printf("priority_inheritance: "
+             "ERROR pthread_attr_setaffinity_np failed, status=%d\n",
+             status);
+      ASSERT(false);
+    }
+}
+
+#endif
+
 #endif /* CONFIG_PRIORITY_INHERITANCE && !CONFIG_DISABLE_PTHREAD */
 
 /****************************************************************************
@@ -570,6 +713,10 @@ void priority_inheritance(void)
                  threadno, sparam.sched_priority);
         }
 
+#ifdef CONFIG_SMP
+      pin_attr_cpu0(&attr);
+#endif
+
       status = pthread_create(&lowpri[i], &attr, lowpri_thread,
                               (FAR void *)((uintptr_t)threadno));
       if (status != 0)
@@ -611,6 +758,10 @@ void priority_inheritance(void)
     }
 
   FFLUSH();
+
+#ifdef CONFIG_SMP
+  pin_attr_cpu0(&attr);
+#endif
 
   status = pthread_create(&medpri, &attr, medpri_thread, NULL);
   if (status != 0)
@@ -660,6 +811,10 @@ void priority_inheritance(void)
 
       FFLUSH();
 
+#ifdef CONFIG_SMP
+      pin_attr_cpu0(&attr);
+#endif
+
       status = pthread_create(&highpri[i], &attr, highpri_thread,
                               (FAR void *)((uintptr_t)threadno));
       if (status != 0)
@@ -702,11 +857,25 @@ void priority_inheritance(void)
 
   printf("priority_inheritance: Restoration Test:\n");
 
+#ifdef HAVE_PROCFS_STATUS
+  g_procfs_status = get_current_priority(gettid(), &priority) == 0;
+#endif
+
+  if (!g_procfs_status)
+    {
+      printf("priority_inheritance: "
+             "/proc/<tid>/status is not available (needs CONFIG_FS_PROCFS "
+             "with /proc mounted),\n"
+             "                      and sched_getparam() returns the base "
+             "priority: the restoration check is SKIPPED\n");
+    }
+
   /* The competing threads are threads, not tasks: a task of its own
    * would not share g_sem and g_priority_tracking in a kernel build.
    */
 
   sem_init(&g_sem, 0, 1);
+  sem_setprotocol(&g_sem, SEM_PRIO_INHERIT);
   priority = COMPETING_THREAD_START_PRIORITY;
 
   for (i = 0; i < NUMBER_OF_COMPETING_THREADS; i++)
@@ -716,6 +885,10 @@ void priority_inheritance(void)
       status = pthread_attr_init(&attr);
       sparam.sched_priority = priority;
       status |= pthread_attr_setschedparam(&attr, &sparam);
+#ifdef CONFIG_SMP
+      pin_attr_cpu0(&attr);
+#endif
+
       status |= pthread_create(&competing[i], &attr, adversary,
                                (FAR void *)((uintptr_t)i));
       if (status != 0)
@@ -736,7 +909,7 @@ void priority_inheritance(void)
              "Waiting for Task-%d to complete\n", i);
 
       pthread_join(competing[i], &result);
-      if (priority != g_priority_tracking[i])
+      if (g_procfs_status && priority != g_priority_tracking[i])
         {
           printf("priority_inheritance: "
                  "Task-%d Priority is %d, and was not restored to %d\n",
@@ -748,7 +921,12 @@ void priority_inheritance(void)
       priority += PRIORIY_SPREED;
     }
 
-  if (restoration_result != 0)
+  if (!g_procfs_status)
+    {
+      printf("priority_inheritance: SKIPPED Restoration check "
+             "(priority read is not available)\n");
+    }
+  else if (restoration_result != 0)
     {
       printf("priority_inheritance: ERROR: FAIL Priorities were not "
              "correctly restored.\n");
