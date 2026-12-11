@@ -198,6 +198,7 @@ endif
 ifeq ($(CONFIG_SMP),y)
 CSRCS += cpu_call.c
 CSRCS += intstack.c
+CSRCS += smp_terminate.c
 endif
 
 ifeq ($(CONFIG_SCHED_EVENTS),y)
