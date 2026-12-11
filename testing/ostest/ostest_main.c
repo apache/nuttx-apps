@@ -745,6 +745,12 @@ static int user_main(int argc, char *argv[])
       intstack_test();
 #endif
 
+#ifdef CONFIG_SMP
+      printf("\nuser_main: smp terminate test\n");
+      smp_terminate_test();
+      check_test_memory_usage();
+#endif
+
 #if defined(CONFIG_SCHED_EVENTS) && defined(CONFIG_BUILD_FLAT)
       /* Verify nxevent */
 
