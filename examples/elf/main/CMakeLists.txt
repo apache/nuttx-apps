@@ -101,7 +101,8 @@ if(CONFIG_EXAMPLES_ELF)
 
     add_custom_command(
       OUTPUT ${ELF_ROMFS_IMG}
-      COMMAND genromfs -f ${ELF_ROMFS_IMG} -d ${NUTTX_BINARY_DIR}/bin
+      COMMAND genromfs -f ${ELF_ROMFS_IMG} -d ${NUTTX_BINARY_DIR}/bin -V
+              "ELFTEST"
       DEPENDS ${ELF_ROMFS_DEPS}
       VERBATIM)
 
