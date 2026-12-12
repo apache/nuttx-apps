@@ -50,7 +50,7 @@ $(BLOBOBJ): %$(OBJEXT): %.c
 	$(call COMPILE, $<, $@)
 
 postinstall:: $(BLOBOBJ)
-	$(call ARLOCK, $(call CONVERT_PATH,$(BIN)), $^)
+	$(call ARPOSTINSTALL, $^)
 
 distclean::
 	$(call DELFILE, $(BLOBSRC) $(BLOBOBJ))

@@ -138,7 +138,7 @@ $(FSIMG_OBJ): %$(OBJEXT): %.c
 endif
 
 postinstall:: $(ROMFSOBJ) $(SYMTABOBJ) $(FSIMG_OBJ)
-	$(call ARLOCK, $(call CONVERT_PATH,$(BIN)), $^)
+	$(call ARPOSTINSTALL, $^)
 
 distclean::
 	$(Q) $(call DELFILE, $(SYMTABSRC) $(SYMTABOBJ) $(ROMFSSRC) $(ROMFSIMG) $(ROMFSOBJ) $(MODLUE_NAME) $(PKG_FIXTURE_GEN) $(PKG_FIXTURE_OBJS) $(PKG_FIXTURE_STAMP))

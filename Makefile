@@ -42,8 +42,9 @@ SYMTABOBJ = $(SYMTABSRC:.c=$(OBJEXT))
 
 # Build targets
 
-# We first remove libapps.a before letting the other rules add objects to it
-# so that we ensure libapps.a does not contain objects from prior build
+# On non-Windows hosts, libapps.a is assembled atomically from per-app
+# manifests in deterministic order via ARBUILD, so stale members from prior
+# builds cannot survive.
 
 all: $(BIN)
 
@@ -95,6 +96,9 @@ ifeq ($(CONFIG_BUILD_KERNEL),y)
 install: $(foreach SDIR, $(CONFIGURED_APPS), $(SDIR)_install)
 
 $(BIN): $(foreach SDIR, $(CONFIGURED_APPS), $(SDIR)_all)
+ifeq ($(ARDETERMINISTIC),y)
+	$(call ARBUILD, $(call CONVERT_PATH,$(BIN)))
+endif
 
 .import: $(BIN)
 	$(Q) install libapps.a $(APPDIR)$(DELIM)import$(DELIM)libs
@@ -117,12 +121,20 @@ ifeq ($(CONFIG_WINDOWS_NATIVE),y)
 $(BIN): $(foreach SDIR, $(CONFIGURED_APPS), $(SDIR)_all)
 else
 $(BIN): $(foreach SDIR, $(CONFIGURED_APPS), $(SDIR)_all)
+ifeq ($(ARDETERMINISTIC),y)
+	$(call ARBUILD, $(call CONVERT_PATH,$(BIN)))
+endif
 	$(call LINK_WASM)
 endif
 
 else
 
 $(SYMTABSRC): $(foreach SDIR, $(CONFIGURED_APPS), $(SDIR)_all)
+ifeq ($(ARDETERMINISTIC),y)
+# Parse-time wildcard: empty on clean builds; keeps $(SYMTABOBJ)
+# on incremental builds.
+	$(call ARBUILD, $(call CONVERT_PATH,$(BIN)), $(wildcard $(SYMTABOBJ)))
+endif
 	$(Q) $(MAKE) install
 	$(Q) $(APPDIR)$(DELIM)tools$(DELIM)mksymtab.sh $(BINDIR) $(SYMTABEXT) >$@.tmp
 	$(Q) $(call TESTANDREPLACEFILE, $@.tmp, $@)
@@ -136,13 +148,21 @@ $(SYMTABOBJ): %$(OBJEXT): %.c
 endif
 
 $(BIN): $(SYMTABOBJ)
+ifeq ($(ARDETERMINISTIC),y)
+	$(call ARBUILD, $(call CONVERT_PATH,$(BIN)), $^)
+else
 	$(call ARLOCK, $(call CONVERT_PATH,$(BIN)), $^)
+endif
 	$(call LINK_WASM)
 
 endif # !CONFIG_MODULES
 
 install: $(foreach SDIR, $(CONFIGURED_APPS), $(SDIR)_install)
 	$(Q) $(MAKE) postinstall_all
+ifeq ($(ARDETERMINISTIC),y)
+# Re-assemble $(BIN) so postinstall manifests take effect on the first make.
+	$(call ARBUILD, $(call CONVERT_PATH,$(BIN)), $(if $(CONFIG_MODULES),$(wildcard $(SYMTABOBJ))))
+endif
 
 # Link nuttx
 
@@ -230,6 +250,8 @@ clean: $(foreach SDIR, $(CLEANDIRS), $(SDIR)_clean)
 	$(call DELFILE, $(SYMTABSRC))
 	$(call DELFILE, $(SYMTABOBJ))
 	$(call DELFILE, $(BIN))
+	$(call DELFILE, $(BIN).list)
+	$(call DELDIR, $(ARLISTDIR))
 	$(call DELFILE, Kconfig)
 	$(call DELDIR, $(BINDIR))
 	$(call DELDIR, $(BINDIR_DEBUG))
@@ -241,6 +263,8 @@ distclean: $(foreach SDIR, $(CLEANDIRS), $(SDIR)_distclean)
 	$(call DELFILE, $(SYMTABSRC))
 	$(call DELFILE, $(SYMTABOBJ))
 	$(call DELFILE, $(BIN))
+	$(call DELFILE, $(BIN).list)
+	$(call DELDIR, $(ARLISTDIR))
 	$(call DELFILE, Kconfig)
 	$(call DELDIR, $(BINDIR))
 	$(call DELDIR, staging)

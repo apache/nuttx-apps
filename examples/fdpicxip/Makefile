@@ -44,7 +44,7 @@ $(BLOBOBJ): %$(OBJEXT): %.c
 	$(call COMPILE, $<, $@)
 
 postinstall:: $(BLOBOBJ)
-	$(call ARLOCK, $(call CONVERT_PATH,$(BIN)), $^)
+	$(call ARPOSTINSTALL, $^)
 
 clean::
 	$(Q) $(MAKE) -C modules clean APPDIR="$(APPDIR)" TOPDIR="$(TOPDIR)"
