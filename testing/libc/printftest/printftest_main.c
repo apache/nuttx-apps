@@ -34,6 +34,7 @@
 #include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
+#include <wchar.h>
 
 /****************************************************************************
  * Pre-processor Definitions
@@ -104,6 +105,23 @@
  ****************************************************************************/
 
 static char g_buf[512];
+
+#ifdef CONFIG_LIBC_LOCALE
+/* Wide strings without a null wide character.  The last element is no
+ * character where wchar_t has 32 bits: a read of it makes printf() fail
+ * with EILSEQ.
+ */
+
+static const wchar_t g_wa[2] =
+{
+  L'A', WCHAR_MAX
+};
+
+static const wchar_t g_wae[3] =
+{
+  L'A', 0xe9, WCHAR_MAX
+};
+#endif
 
 /****************************************************************************
  * Private Functions
@@ -204,6 +222,18 @@ int main(int argc, FAR char *argv[])
   CHECK("1|ab|", "%.*d|%.*s|", INT_MIN, 1, INT_MIN, "ab");
   CHECK("0|abcdef|", "%.*d|%.*s|", -1, 0, -2, "abcdef");
   CHECK("000042|", "%0*.*d|", 6, -1, 42);
+
+#ifdef CONFIG_LIBC_LOCALE
+  /* The precision of %ls ends the wide string: the array needs no null
+   * wide character then.  A character that does not fit is not written.
+   */
+
+  CHECK("A|str", "%.1ls|%s", g_wa, "str");
+  CHECK("|str", "%.0ls|%s", g_wa, "str");
+  CHECK("A|str", "%.2ls|%s", g_wae, "str");
+  CHECK("A\xc3\xa9|str", "%.3ls|%s", g_wae, "str");
+  CHECK("   A|str", "%4.1ls|%s", g_wa, "str");
+#endif
 
 #ifdef CONFIG_LIBC_PRINTF_INT_PRECISION
   errno = 0;
