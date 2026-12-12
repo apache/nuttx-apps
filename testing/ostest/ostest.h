@@ -313,6 +313,10 @@ void barrier_test(void);
 
 void open_cancel_test(void);
 
+/* accept_cancel.c **********************************************************/
+
+void accept_cancel_test(void);
+
 /* prioinherit.c ************************************************************/
 
 void priority_inheritance(void);

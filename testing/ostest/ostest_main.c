@@ -248,6 +248,10 @@ static int user_main(int argc, char *argv[])
   printf("\nuser_main: open cancellation test\n");
   open_cancel_test();
   check_test_memory_usage();
+
+  printf("\nuser_main: accept cancellation test\n");
+  accept_cancel_test();
+  check_test_memory_usage();
 #endif
 
   printf("\nuser_main: Begin argument test\n");
