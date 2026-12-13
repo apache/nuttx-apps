@@ -107,7 +107,7 @@ int nsh_script(FAR struct nsh_vtbl_s *vtbl,
 {
   FAR char *fullpath;
   FAR char *buffer;
-#ifdef CONFIG_NSH_SCRIPT_ARGS
+#ifdef CONFIG_NSH_SCRIPT_POSITIONAL_ARGS
   FAR char **saveargv;
   FAR char *saveargcstr;
   FAR char *saveargstr;
@@ -131,7 +131,7 @@ int nsh_script(FAR struct nsh_vtbl_s *vtbl,
       return ERROR;
     }
 
-#ifdef CONFIG_NSH_SCRIPT_ARGS
+#ifdef CONFIG_NSH_SCRIPT_POSITIONAL_ARGS
   /* Copy the positional parameters ($0 = script path, $1.. = arguments).
    * The arguments of "source" point into the line buffer, which is
    * overwritten when the script lines are read.  The parameters do not
@@ -202,7 +202,7 @@ int nsh_script(FAR struct nsh_vtbl_s *vtbl,
           /* Free the allocated path and parameters */
 
           nsh_freefullpath(fullpath);
-#ifdef CONFIG_NSH_SCRIPT_ARGS
+#ifdef CONFIG_NSH_SCRIPT_POSITIONAL_ARGS
           free(args);
 #endif
 
@@ -212,7 +212,7 @@ int nsh_script(FAR struct nsh_vtbl_s *vtbl,
           return ERROR;
         }
 
-#ifdef CONFIG_NSH_SCRIPT_ARGS
+#ifdef CONFIG_NSH_SCRIPT_POSITIONAL_ARGS
       /* Save the parent positional parameters and set the new ones */
 
       saveargc    = vtbl->np.np_argc;
@@ -281,7 +281,7 @@ int nsh_script(FAR struct nsh_vtbl_s *vtbl,
       /* Restore the parent script stream and positional parameters */
 
       vtbl->np.np_fd      = savestream;
-#ifdef CONFIG_NSH_SCRIPT_ARGS
+#ifdef CONFIG_NSH_SCRIPT_POSITIONAL_ARGS
       vtbl->np.np_argc    = saveargc;
       vtbl->np.np_argv    = saveargv;
       vtbl->np.np_argcstr = saveargcstr;
@@ -292,7 +292,7 @@ int nsh_script(FAR struct nsh_vtbl_s *vtbl,
   /* Free the allocated path and parameters */
 
   nsh_freefullpath(fullpath);
-#ifdef CONFIG_NSH_SCRIPT_ARGS
+#ifdef CONFIG_NSH_SCRIPT_POSITIONAL_ARGS
   free(args);
 #endif
   return ret;
