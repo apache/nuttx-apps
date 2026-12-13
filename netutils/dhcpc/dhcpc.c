@@ -41,6 +41,7 @@
 #include <sys/types.h>
 #include <sys/socket.h>
 #include <sys/time.h>
+#include <time.h>
 
 #include <inttypes.h>
 #include <stdlib.h>
@@ -157,6 +158,25 @@ static const uint8_t magic_cookie[4] =
 /****************************************************************************
  * Private Functions
  ****************************************************************************/
+
+/****************************************************************************
+ * Name: dhcpc_since
+ *
+ * Description:
+ *   The monotonic time in milliseconds since t0.  clock() is the processor
+ *   time of the process, which does not advance while the client waits for
+ *   the server.
+ *
+ ****************************************************************************/
+
+static long dhcpc_since(FAR const struct timespec *t0)
+{
+  struct timespec now;
+
+  clock_gettime(CLOCK_MONOTONIC, &now);
+  return (now.tv_sec - t0->tv_sec) * MSEC_PER_SEC +
+         (now.tv_nsec - t0->tv_nsec) / NSEC_PER_MSEC;
+}
 
 #ifdef CONFIG_ENABLE_ALL_SIGNALS
 /****************************************************************************
@@ -814,7 +834,7 @@ int dhcpc_request(FAR void *handle, FAR struct dhcpc_state *presult)
   uint8_t msgtype;
   int     retries;
   int     state;
-  clock_t start;
+  struct timespec start;
 
   memset(presult, 0, sizeof(*presult));
 
@@ -865,7 +885,7 @@ int dhcpc_request(FAR void *handle, FAR struct dhcpc_state *presult)
 
       /* Get the DHCPOFFER response */
 
-      start = clock();
+      clock_gettime(CLOCK_MONOTONIC, &start);
       do
         {
           result = recv(pdhcpc->sockfd, &pdhcpc->packet,
@@ -899,7 +919,7 @@ int dhcpc_request(FAR void *handle, FAR struct dhcpc_state *presult)
               return ERROR;
             }
         }
-      while (state == STATE_INITIAL && CLOCK2MSEC(clock() - start) <
+      while (state == STATE_INITIAL && dhcpc_since(&start) <
              CONFIG_NETUTILS_DHCPC_RECV_TIMEOUT_MS);
     }
   while (state == STATE_INITIAL &&
@@ -949,7 +969,7 @@ int dhcpc_request(FAR void *handle, FAR struct dhcpc_state *presult)
 
       /* Get the ACK/NAK response to the REQUEST (or timeout) */
 
-      start = clock();
+      clock_gettime(CLOCK_MONOTONIC, &start);
       do
         {
           result = recv(pdhcpc->sockfd, &pdhcpc->packet,
@@ -1015,7 +1035,7 @@ int dhcpc_request(FAR void *handle, FAR struct dhcpc_state *presult)
               return ERROR;
             }
         }
-      while (state == STATE_HAVE_OFFER && CLOCK2MSEC(clock() - start) <
+      while (state == STATE_HAVE_OFFER && dhcpc_since(&start) <
              CONFIG_NETUTILS_DHCPC_RECV_TIMEOUT_MS);
     }
   while (state == STATE_HAVE_OFFER &&

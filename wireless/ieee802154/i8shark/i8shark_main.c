@@ -116,6 +116,25 @@ static struct i8shark_state_s g_i8shark;
  ****************************************************************************/
 
 /****************************************************************************
+ * Name: i8shark_clock
+ *
+ * Description:
+ *   The monotonic time in CLOCKS_PER_SEC units.  clock() is the processor
+ *   time of the process, which does not advance while i8shark waits for
+ *   frames.
+ *
+ ****************************************************************************/
+
+static clock_t i8shark_clock(void)
+{
+  struct timespec ts;
+
+  clock_gettime(CLOCK_MONOTONIC, &ts);
+  return (clock_t)ts.tv_sec * CLOCKS_PER_SEC +
+         ts.tv_nsec / (1000000000 / CLOCKS_PER_SEC);
+}
+
+/****************************************************************************
  * Name: i8shark_init
  ****************************************************************************/
 
@@ -323,7 +342,7 @@ static int i8shark_daemon(int argc, FAR char *argv[])
            * include the system time
            */
 
-          systime = clock();
+          systime = i8shark_clock();
           memcpy(&zepframe[i], &systime, 8);
           i += 8;
 

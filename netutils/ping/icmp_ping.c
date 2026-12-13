@@ -68,8 +68,8 @@ struct ping_priv_s
   struct sockaddr_in fromaddr;
   struct pollfd recvfd;
   socklen_t addrlen;
-  clock_t kickoff;
-  clock_t start;
+  struct timespec kickoff;
+  struct timespec start;
   ssize_t nsent;
   ssize_t nrecvd;
   long elapsed;
@@ -87,6 +87,25 @@ static volatile bool g_exiting;
 /****************************************************************************
  * Private Functions
  ****************************************************************************/
+
+/****************************************************************************
+ * Name: ping_since
+ *
+ * Description:
+ *   The monotonic time in microseconds since t0.  clock() is the processor
+ *   time of the process, which does not advance while ping waits for a
+ *   reply.
+ *
+ ****************************************************************************/
+
+static long ping_since(FAR const struct timespec *t0)
+{
+  struct timespec now;
+
+  clock_gettime(CLOCK_MONOTONIC, &now);
+  return (now.tv_sec - t0->tv_sec) * USEC_PER_SEC +
+         (now.tv_nsec - t0->tv_nsec) / NSEC_PER_USEC;
+}
 
 #ifdef CONFIG_ENABLE_ALL_SIGNALS
 /****************************************************************************
@@ -294,7 +313,7 @@ void icmp_ping(FAR const struct ping_info_s *info)
     }
 #endif
 
-  priv->kickoff = clock();
+  clock_gettime(CLOCK_MONOTONIC, &priv->kickoff);
 
   memset(&priv->destaddr, 0, sizeof(struct sockaddr_in));
   priv->destaddr.sin_family      = AF_INET;
@@ -333,7 +352,7 @@ void icmp_ping(FAR const struct ping_info_s *info)
 
       priv->outhdr.icmpchksum = icmp_checksum(iobuffer, info->datalen);
 
-      priv->start = clock();
+      clock_gettime(CLOCK_MONOTONIC, &priv->start);
       result.nrequests++;
       priv->nsent = sendto(priv->sockfd, iobuffer, result.outsize, 0,
                            (FAR struct sockaddr *)&priv->destaddr,
@@ -403,7 +422,7 @@ void icmp_ping(FAR const struct ping_info_s *info)
 
           /* Skip IP header, IP header length including options */
 
-          priv->elapsed = CLOCK2USEC(clock() - priv->start);
+          priv->elapsed = ping_since(&priv->start);
           inhdr         = (FAR struct icmp_hdr_s *)
                           (iobuffer + sizeof(struct ipv4_hdr_s));
 
@@ -486,7 +505,7 @@ void icmp_ping(FAR const struct ping_info_s *info)
       /* Wait if necessary to preserved the requested ping rate */
 
 wait:
-      priv->elapsed = CLOCK2MSEC(clock() - priv->start);
+      priv->elapsed = ping_since(&priv->start) / USEC_PER_MSEC;
       if (priv->elapsed < info->delay)
         {
           struct timespec rqt;
@@ -507,7 +526,8 @@ wait:
       priv->outhdr.seqno = htons(++result.seqno);
     }
 
-  icmp_callback(&result, ICMP_I_FINISH, CLOCK2USEC(clock() - priv->kickoff));
+  icmp_callback(&result, ICMP_I_FINISH,
+                ping_since(&priv->kickoff));
   close(priv->sockfd);
   free(priv);
 }
