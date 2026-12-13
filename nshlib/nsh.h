@@ -651,7 +651,7 @@ struct nsh_parser_s
 #ifndef CONFIG_NSH_DISABLESCRIPT
   uint8_t  np_flags;     /* See nsh_npflags_e above */
 
-#  ifdef CONFIG_NSH_SCRIPT_ARGS
+#  ifdef CONFIG_NSH_SCRIPT_POSITIONAL_ARGS
   /* Positional parameters of the running script ($0..$9, $#, $*, $@) */
 
   int      np_argc;      /* Number of parameters, $0 included */

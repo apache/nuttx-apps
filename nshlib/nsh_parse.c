@@ -747,7 +747,7 @@ static FAR char *nsh_envexpand(FAR struct nsh_vtbl_s *vtbl,
       return vtbl->np.np_pids;
     }
 
-#ifdef CONFIG_NSH_SCRIPT_ARGS
+#ifdef CONFIG_NSH_SCRIPT_POSITIONAL_ARGS
   /* Check for positional parameters $0..$9, $#, $*, $@ */
 
   else if (varname[0] >= '0' && varname[0] <= '9' && varname[1] == '\0')
@@ -774,7 +774,7 @@ static FAR char *nsh_envexpand(FAR struct nsh_vtbl_s *vtbl,
       return vtbl->np.np_argstr ? vtbl->np.np_argstr :
                                   (FAR char *)g_nullstring;
     }
-#endif /* CONFIG_NSH_SCRIPT_ARGS */
+#endif /* CONFIG_NSH_SCRIPT_POSITIONAL_ARGS */
 
   else
     {
