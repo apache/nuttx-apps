@@ -30,7 +30,7 @@ include $(APPDIR)/Make.defs
 
 COREMARK_URL ?= "https://github.com/eembc/coremark/archive"
 
-COREMARK_VERSION = main
+COREMARK_VERSION = 1f483d5b8316753a742cbf5590caf5bd0a4e4777
 COREMARK_ZIP = $(COREMARK_VERSION).zip
 
 COREMARK_UNPACKNAME = coremark

@@ -31,8 +31,10 @@ if(CONFIG_BENCHMARK_COREMARK)
   if(NOT EXISTS ${COREMARKAPP_DIR})
     FetchContent_Declare(
       coremark_fetch
-      URL https://github.com/eembc/coremark/archive/main.zip SOURCE_DIR
-          ${CMAKE_CURRENT_LIST_DIR}/coremark BINARY_DIR
+      URL https://github.com/eembc/coremark/archive/1f483d5b8316753a742cbf5590caf5bd0a4e4777.zip
+          SOURCE_DIR
+          ${CMAKE_CURRENT_LIST_DIR}/coremark
+          BINARY_DIR
           ${NUTTX_BINARY_DIR}/apps/benchmarks/coremark/coremark
       DOWNLOAD_NO_PROGRESS true
       TIMEOUT 30)
