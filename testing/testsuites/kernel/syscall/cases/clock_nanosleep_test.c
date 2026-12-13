@@ -48,14 +48,22 @@ void test_nuttx_syscall_clocknanosleep01(FAR void **state)
   int ret;
   clockid_t type = CLOCK_REALTIME;
   struct timespec t;
-  clock_t start_time, end_time;
+  struct timespec start_time;
+  struct timespec end_time;
+
   t.tv_sec = 2;
   t.tv_nsec = 0;
-  start_time = clock();
+
+  /* The time slept is monotonic time: clock() is the processor time of
+   * the process, which does not advance while it sleeps.
+   */
+
+  clock_gettime(CLOCK_MONOTONIC, &start_time);
   ret = clock_nanosleep(type, 0, &t, NULL);
   assert_int_equal(ret, 0);
-  end_time = clock();
-  assert_int_equal((end_time - start_time) / CLOCKS_PER_SEC,
+  clock_gettime(CLOCK_MONOTONIC, &end_time);
+  assert_int_equal(end_time.tv_sec - start_time.tv_sec -
+                   (end_time.tv_nsec < start_time.tv_nsec),
                    t.tv_sec);
 }
 
