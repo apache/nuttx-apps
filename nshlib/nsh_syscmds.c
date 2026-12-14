@@ -156,6 +156,7 @@ static FAR const char * const g_resetflag[] =
   "factory",
   "thermal",
   "shutdown",
+  "restore_deep",
   NULL
 };
 #endif
