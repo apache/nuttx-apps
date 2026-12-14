@@ -35,7 +35,9 @@ config TESTING_KFENCE
 		Enable MM_KFENCE_LEAK for manual scans and growth demos.
 		The leak-gdemo command exercises the group and warning limits
 		with 387 live blocks from 129 allocation sites.
-		With pthreads, leak-edemo also checks the task exit signal.
+		The leak-bench command measures scan times with console output.
+		With pthreads, conc runs six concurrent workers and leak-edemo
+		checks the task exit signal.
 
 if TESTING_KFENCE
 

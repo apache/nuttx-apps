@@ -30,11 +30,13 @@
 #include <limits.h>
 #include <malloc.h>
 #include <pthread.h>
+#include <sched.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 
 #include <nuttx/compiler.h>
@@ -49,9 +51,20 @@
 #define CACHE_SIZE 8
 #define GROW_SIZE  20
 
+#ifndef CONFIG_DISABLE_PTHREAD
+#  define CONC_TASKS   6
+#  define CONC_ITERS   3000
+#  define CONC_RING    16
+#  define CONC_SHARED  64
+#endif
+
 #ifdef CONFIG_MM_KFENCE_LEAK
 #  define GDEMO_SITES  129
 #  define GDEMO_BLOCKS (3 * GDEMO_SITES)
+#  define BENCH_SITES    128
+#  define BENCH_PER_SITE 6
+#  define BENCH_SCANS    5
+#  define BENCH_PAIRS    20
 
 /* Expand separate malloc calls.  A loop would create just one site.
  * Each expansion has a distinct request size and destination.
@@ -107,6 +120,38 @@ struct suite_s
   int passed;
   int skipped;
 };
+
+#ifndef CONFIG_DISABLE_PTHREAD
+struct conc_block_s
+{
+  FAR void *data;
+  size_t size;
+  unsigned char pattern;
+  int owner;
+};
+
+struct conc_worker_s
+{
+  FAR struct conc_run_s *run;
+  struct conc_block_s ring[CONC_RING];
+  int id;
+  unsigned int seed;
+  unsigned int errors;
+  unsigned int fails;
+  unsigned int ops;
+  unsigned int handoffs;
+  bool finished;
+};
+
+struct conc_run_s
+{
+  pthread_rwlock_t gate;
+  pthread_mutex_t lock;
+  bool ready;
+  struct conc_block_s shared[CONC_SHARED];
+  struct conc_worker_s workers[CONC_TASKS];
+};
+#endif
 
 /****************************************************************************
  * Private Functions
@@ -659,6 +704,346 @@ static int kfence_legal(void)
   return suite.passed == suite.total ? EXIT_SUCCESS : EXIT_FAILURE;
 }
 
+#ifndef CONFIG_DISABLE_PTHREAD
+static unsigned int conc_rand(FAR unsigned int *seed)
+{
+  *seed = *seed * 1103515245u + 12345u;
+  return (*seed >> 16) & 0x7fff;
+}
+
+static bool conc_matches(FAR const struct conc_block_s *block)
+{
+  FAR const volatile unsigned char *p = block->data;
+  size_t i;
+
+  for (i = 0; i < block->size; i++)
+    {
+      if (p[i] != block->pattern)
+        {
+          return false;
+        }
+    }
+
+  return true;
+}
+
+static void conc_release(FAR struct conc_block_s *block,
+                         FAR unsigned int *errors)
+{
+  if (!conc_matches(block))
+    {
+      (*errors)++;
+    }
+
+  free(block->data);
+  block->data = NULL;
+  block->size = 0;
+}
+
+/* For a resize, check the prefix before installing the next pattern. */
+
+static void conc_fill(FAR struct conc_worker_s *worker,
+                      FAR struct conc_block_s *block, size_t size,
+                      size_t align, unsigned char pattern)
+{
+  FAR void *p;
+
+  if (align != 0)
+    {
+      p = memalign(align, size);
+    }
+  else if (block->data == NULL)
+    {
+      p = malloc(size);
+    }
+  else
+    {
+      p = realloc(block->data, size);
+    }
+
+  if (p == NULL)
+    {
+      worker->fails++;
+      return;
+    }
+
+  block->data = p;
+  if (block->size > size)
+    {
+      block->size = size;
+    }
+
+  if ((align != 0 && (uintptr_t)p % align != 0) ||
+      !conc_matches(block))
+    {
+      worker->errors++;
+    }
+
+  memset(p, pattern, size);
+  block->size = size;
+  block->pattern = pattern;
+  block->owner = worker->id;
+  worker->ops++;
+}
+
+static void conc_step(FAR struct conc_worker_s *worker, int i)
+{
+  FAR struct conc_run_s *run = worker->run;
+  FAR struct conc_block_s *block = &worker->ring[i % CONC_RING];
+  FAR unsigned int *seed = &worker->seed;
+  unsigned char pattern = 0x30 + 7 * worker->id + (i & 31);
+  unsigned int op = conc_rand(seed) % 10;
+  size_t size;
+
+  if (op < 4)
+    {
+      if (block->data != NULL)
+        {
+          conc_release(block, &worker->errors);
+          worker->ops++;
+        }
+
+      conc_fill(worker, block, 8 + conc_rand(seed) % 505, 0, pattern);
+    }
+  else if (op < 6)
+    {
+      size = block->data == NULL ? 32 + conc_rand(seed) % 97 :
+             8 + conc_rand(seed) % 1017;
+      conc_fill(worker, block, size, 0, pattern);
+    }
+  else if (op < 8)
+    {
+      struct conc_block_s temp =
+      {
+        0
+      };
+
+      size_t align = (size_t)16 << (conc_rand(seed) % 4);
+
+      conc_fill(worker, &temp, 37 + conc_rand(seed) % 200, align,
+                pattern);
+      if (temp.data != NULL)
+        {
+          conc_release(&temp, &worker->errors);
+        }
+    }
+  else
+    {
+      /* Only count transfers between different workers. */
+
+      block = &run->shared[conc_rand(seed) % CONC_SHARED];
+      pthread_mutex_lock(&run->lock);
+      if (block->data == NULL)
+        {
+          conc_fill(worker, block, 24 + conc_rand(seed) % 233, 0,
+                    pattern);
+        }
+      else
+        {
+          if (block->owner != worker->id)
+            {
+              worker->handoffs++;
+            }
+
+          conc_release(block, &worker->errors);
+          worker->ops++;
+        }
+
+      pthread_mutex_unlock(&run->lock);
+    }
+}
+
+static FAR void *conc_worker(FAR void *arg)
+{
+  FAR struct conc_worker_s *worker = arg;
+  FAR struct conc_run_s *run = worker->run;
+  unsigned int tracked = 0;
+  int i;
+
+  /* The caller opens the gate only after creating all six workers. */
+
+  pthread_rwlock_rdlock(&run->gate);
+  if (!run->ready)
+    {
+      goto done;
+    }
+
+  for (i = 0; i < CONC_ITERS; i++)
+    {
+      /* Isolate each existing positive control from competing frees. */
+
+      if (i == CONC_ITERS / 2 && worker->id < NFAULTS)
+        {
+          pthread_rwlock_unlock(&run->gate);
+          pthread_rwlock_wrlock(&run->gate);
+          if (!inject_one(worker->id, &tracked) || tracked != 1)
+            {
+              worker->errors++;
+            }
+
+          pthread_rwlock_unlock(&run->gate);
+          pthread_rwlock_rdlock(&run->gate);
+        }
+
+      conc_step(worker, i);
+      if ((i & 7) == 7)
+        {
+          pthread_rwlock_unlock(&run->gate);
+          sched_yield();
+          pthread_rwlock_rdlock(&run->gate);
+        }
+    }
+
+  for (i = 0; i < CONC_RING; i++)
+    {
+      if (worker->ring[i].data != NULL)
+        {
+          conc_release(&worker->ring[i], &worker->errors);
+        }
+    }
+
+done:
+  pthread_rwlock_unlock(&run->gate);
+  __atomic_store_n(&worker->finished, true, __ATOMIC_RELEASE);
+  return worker;
+}
+
+static int kfence_conc(void)
+{
+  FAR struct conc_worker_s *worker;
+  FAR struct conc_run_s *run;
+  pthread_t threads[CONC_TASKS];
+  pthread_attr_t attr;
+  unsigned int before[NFAULTS];
+  unsigned int delta[NFAULTS];
+  unsigned int errors = 0;
+  unsigned int fails = 0;
+  unsigned int ops = 0;
+  unsigned int handoffs = 0;
+  int result = EXIT_FAILURE;
+  int count;
+  int i;
+
+  if (CONFIG_MM_KFENCE_SAMPLE_N != 1)
+    {
+      printf("KFENCE CONC requires full tracking\n");
+      return EXIT_FAILURE;
+    }
+
+  run = calloc(1, sizeof(*run));
+  if (run == NULL)
+    {
+      return EXIT_FAILURE;
+    }
+
+  if (pthread_rwlock_init(&run->gate, NULL) != 0)
+    {
+      goto out;
+    }
+
+  if (pthread_mutex_init(&run->lock, NULL) != 0)
+    {
+      goto destroy_gate;
+    }
+
+  if (pthread_attr_init(&attr) != 0)
+    {
+      goto destroy_lock;
+    }
+
+  if (pthread_attr_setstacksize(&attr,
+                                CONFIG_TESTING_KFENCE_STACKSIZE) != 0)
+    {
+      goto destroy_attr;
+    }
+
+  printf("KFENCE CONC start tasks=%d iters=%d\n", CONC_TASKS, CONC_ITERS);
+  mm_kfence_stats();
+  reports(before);
+  pthread_rwlock_wrlock(&run->gate);
+  for (count = 0; count < CONC_TASKS; count++)
+    {
+      worker = &run->workers[count];
+      worker->run = run;
+      worker->id = count;
+      worker->seed = 12345u + count * 99991u;
+      if (pthread_create(&threads[count], &attr, conc_worker, worker) != 0)
+        {
+          errors++;
+          break;
+        }
+    }
+
+  run->ready = count == CONC_TASKS;
+  pthread_rwlock_unlock(&run->gate);
+  for (i = 0; i < count; i++)
+    {
+      worker = &run->workers[i];
+      if (pthread_join(threads[i], NULL) != 0)
+        {
+          /* Never drain shared slots while a worker still owns them. */
+
+          errors++;
+          while (!__atomic_load_n(&worker->finished, __ATOMIC_ACQUIRE))
+            {
+              usleep(1000);
+            }
+
+          pthread_detach(threads[i]);
+        }
+
+      errors += worker->errors;
+      fails += worker->fails;
+      ops += worker->ops;
+      handoffs += worker->handoffs;
+    }
+
+  for (i = 0; i < CONC_SHARED; i++)
+    {
+      if (run->shared[i].data != NULL)
+        {
+          conc_release(&run->shared[i], &errors);
+        }
+    }
+
+  if (!churn(48, CHURN_MAX))
+    {
+      fails++;
+    }
+
+  reports(delta);
+  mm_kfence_stats();
+  printf("KFENCE CONC handoffs=%u\n", handoffs);
+  for (i = 0; i < NFAULTS; i++)
+    {
+      delta[i] -= before[i];
+    }
+
+  if (errors == 0 && fails == 0 && handoffs > 0 &&
+      delta[OVERFLOW] == 1 && delta[UAF] == 1 && delta[DOUBLE_FREE] == 1)
+    {
+      result = EXIT_SUCCESS;
+    }
+
+  printf("KFENCE CONC SUMMARY tasks=%d iters=%d ops=%u "
+         "errors=%u alloc_fails=%u overflow_delta=%u "
+         "uaf_delta=%u doublefree_delta=%u verdict=%s\n",
+         count, CONC_ITERS, ops, errors, fails, delta[OVERFLOW],
+         delta[UAF], delta[DOUBLE_FREE],
+         result == EXIT_SUCCESS ? "PASS" : "FAIL");
+
+destroy_attr:
+  pthread_attr_destroy(&attr);
+destroy_lock:
+  pthread_mutex_destroy(&run->lock);
+destroy_gate:
+  pthread_rwlock_destroy(&run->gate);
+out:
+  free(run);
+  return result;
+}
+#endif
+
 #ifdef CONFIG_MM_KFENCE_LEAK
 
 /* Keep both allocation sites visible to the unwinder. A volatile local
@@ -903,6 +1288,140 @@ out:
   return result;
 }
 
+static long long leak_bench_us(void)
+{
+  struct timespec ts;
+
+  if (clock_gettime(CLOCK_MONOTONIC, &ts) < 0)
+    {
+      return -1;
+    }
+
+  return (long long)ts.tv_sec * 1000000 + ts.tv_nsec / 1000;
+}
+
+/* Time the whole scan, including GROUP lines and the scan summary. */
+
+static bool leak_bench_scans(FAR const char *name)
+{
+  long long samples[BENCH_SCANS];
+  long long start;
+  long long end;
+  int i;
+  int j;
+
+  for (i = 0; i < BENCH_SCANS; i++)
+    {
+      start = leak_bench_us();
+      if (start < 0)
+        {
+          return false;
+        }
+
+      mm_kfence_leak_scan();
+      end = leak_bench_us();
+      if (end < start || end - start > UINT32_MAX)
+        {
+          return false;
+        }
+
+      /* Insert this measurement in order outside the timed region. */
+
+      for (j = i; j > 0 && samples[j - 1] > end - start; j--)
+        {
+          samples[j] = samples[j - 1];
+        }
+
+      samples[j] = end - start;
+    }
+
+  printf("KFENCE LEAKBENCH %s runs=%d min_us=%lu "
+         "median_us=%lu max_us=%lu\n", name, BENCH_SCANS,
+         (unsigned long)samples[0], (unsigned long)samples[BENCH_SCANS / 2],
+         (unsigned long)samples[BENCH_SCANS - 1]);
+  return true;
+}
+
+static int kfence_leak_bench(void)
+{
+  FAR void **blocks;
+  long long total = 0;
+  long long start;
+  long long end;
+  bool complete = false;
+  int i;
+
+  if (CONFIG_MM_KFENCE_SAMPLE_N != 1)
+    {
+      printf("KFENCE LEAKBENCH requires full tracking\n");
+      return EXIT_FAILURE;
+    }
+
+  blocks = calloc(BENCH_SITES * BENCH_PER_SITE, sizeof(*blocks));
+  if (blocks == NULL)
+    {
+      printf("KFENCE LEAKBENCH ABORT (pointer array)\n");
+      return EXIT_FAILURE;
+    }
+
+  printf("KFENCE LEAKBENCH start (times include console printing)\n");
+  mm_kfence_leak_start(-1);
+  if (!leak_bench_scans("scan_empty"))
+    {
+      goto out;
+    }
+
+  /* Reuse the first 128 distinct sites for six rounds of allocations. */
+
+  for (i = 0; i < BENCH_PER_SITE; i++)
+    {
+      if (!leak_gdemo_alloc(blocks + i * BENCH_SITES, 0, BENCH_SITES,
+                            64 + 16 * i))
+        {
+          goto out;
+        }
+    }
+
+  printf("KFENCE LEAKBENCH allocated sites=%d per_site=%d objects=%d\n",
+         BENCH_SITES, BENCH_PER_SITE, BENCH_SITES * BENCH_PER_SITE);
+  complete = leak_bench_scans("scan_128groups_768objects");
+
+out:
+  mm_kfence_leak_stop();
+  for (i = 0; i < BENCH_SITES * BENCH_PER_SITE; i++)
+    {
+      free(blocks[i]);
+    }
+
+  free(blocks);
+  if (!complete)
+    {
+      printf("KFENCE LEAKBENCH ABORT (clock, allocation or tracking)\n");
+      return EXIT_FAILURE;
+    }
+
+  for (i = 0; i < BENCH_PAIRS; i++)
+    {
+      start = leak_bench_us();
+      mm_kfence_leak_start(-1);
+      mm_kfence_leak_stop();
+      end = leak_bench_us();
+      if (start < 0 || end < start || end - start > UINT32_MAX)
+        {
+          printf("KFENCE LEAKBENCH ABORT (clock)\n");
+          return EXIT_FAILURE;
+        }
+
+      total += end - start;
+    }
+
+  printf("KFENCE LEAKBENCH start_stop_pair runs=%d "
+         "avg_us=%lu (includes two console lines)\n",
+         BENCH_PAIRS, (unsigned long)(total / BENCH_PAIRS));
+  printf("KFENCE LEAKBENCH DONE\n");
+  return EXIT_SUCCESS;
+}
+
 #endif
 
 /****************************************************************************
@@ -940,7 +1459,19 @@ int main(int argc, FAR char *argv[])
       return kfence_inject(count);
     }
 
+#ifndef CONFIG_DISABLE_PTHREAD
+  if (argc == 2 && strcmp(argv[1], "conc") == 0)
+    {
+      return kfence_conc();
+    }
+#endif
+
 #ifdef CONFIG_MM_KFENCE_LEAK
+  if (argc == 2 && strcmp(argv[1], "leak-bench") == 0)
+    {
+      return kfence_leak_bench();
+    }
+
   if (argc == 2 && strcmp(argv[1], "leak-demo") == 0)
     {
       return kfence_leak_demo(false);
@@ -984,9 +1515,12 @@ int main(int argc, FAR char *argv[])
 
   printf("Usage: kfence stats | legal | cases | inject [1..%d]\n",
          INJECT_MAX);
+#ifndef CONFIG_DISABLE_PTHREAD
+  printf("       kfence conc\n");
+#endif
 #ifdef CONFIG_MM_KFENCE_LEAK
   printf("       kfence leak start [pid] | leak scan | leak stop\n");
-  printf("       kfence leak-demo | leak-gdemo\n");
+  printf("       kfence leak-demo | leak-gdemo | leak-bench\n");
 #ifndef CONFIG_DISABLE_PTHREAD
   printf("       kfence leak-edemo\n");
 #endif
