@@ -50,6 +50,9 @@
 #define CHURN_MAX  40
 #define CACHE_SIZE 8
 #define GROW_SIZE  20
+#define OOM_BLOCKS 32
+#define OOM_SIZE   16384
+#define OOM_RETRY  (384 * 1024)
 
 #ifndef CONFIG_DISABLE_PTHREAD
 #  define CONC_TASKS   6
@@ -559,6 +562,10 @@ static enum result_e rollback_test(void)
 {
   FAR unsigned char *p;
   FAR void *q;
+  unsigned int before;
+  unsigned int after;
+  size_t held;
+  size_t left;
   bool ok;
 
   p = malloc(64);
@@ -574,7 +581,12 @@ static enum result_e rollback_test(void)
     }
 
   memset(p, 0x61, 64);
+  mm_kfence_oom_stats(&before, &held);
   q = realloc(p, (size_t)256 * 1024 * 1024);
+  mm_kfence_oom_stats(&after, &left);
+  printf("KFENCE probe retry=%s qbytes_before=%zu qbytes_after=%zu "
+         "oom_drained_delta=%u\n", q == NULL ? "failed" : "ok",
+         held, left, after - before);
   if (q != NULL)
     {
       /* This heap is too large to force the intended failure path. */
@@ -702,6 +714,111 @@ static int kfence_legal(void)
   printf("KFENCE LEGAL SUMMARY pass=%d/%d skip=%d\n",
          suite.passed, suite.total, suite.skipped);
   return suite.passed == suite.total ? EXIT_SUCCESS : EXIT_FAILURE;
+}
+
+/* Run on a quiet test image.  Check both the retained payload and the
+ * largest available chunk before starting the positive control.
+ */
+
+static int kfence_oom(void)
+{
+  FAR unsigned char *blocks[OOM_BLOCKS];
+  FAR void *hold;
+  FAR void *retry;
+  struct mallinfo mi;
+  size_t held;
+  size_t size;
+  unsigned int before[NFAULTS];
+  unsigned int after[NFAULTS];
+  unsigned int drained;
+  unsigned int total;
+  bool pass;
+  int i;
+
+  if (CONFIG_MM_KFENCE_SAMPLE_N != 1)
+    {
+      printf("KFENCE OOM SUMMARY verdict=SKIP (full tracking required)\n");
+      return EXIT_FAILURE;
+    }
+
+  for (i = 0; i < OOM_BLOCKS; i++)
+    {
+      blocks[i] = malloc(OOM_SIZE);
+      if (blocks[i] == NULL || !mm_kfence_is_tracked(blocks[i]))
+        {
+          printf("KFENCE OOM SUMMARY verdict=FAIL stage=fill i=%d\n", i);
+          for (; i >= 0; i--)
+            {
+              free(blocks[i]);
+            }
+
+          return EXIT_FAILURE;
+        }
+
+      memset(blocks[i], 0x40 + i, OOM_SIZE);
+    }
+
+  for (i = 0; i < OOM_BLOCKS; i++)
+    {
+      test_release(blocks[i]);
+    }
+
+  mm_kfence_oom_stats(&drained, &held);
+  mi = mallinfo();
+  printf("KFENCE OOM filled blocks=%d size=%d qbytes=%zu "
+         "largest_free=%d\n", OOM_BLOCKS, OOM_SIZE, held, mi.mxordblk);
+  if (held != OOM_BLOCKS * OOM_SIZE || mi.mxordblk < 1024 * 1024)
+    {
+      printf("KFENCE OOM SUMMARY verdict=SKIP (budget or heap size)\n");
+      return EXIT_FAILURE;
+    }
+
+  /* Leave about 256 KiB.  Fragmentation or an early drain can invalidate
+   * the setup, so verify it before testing the 384 KiB allocation.
+   */
+
+  size = mi.mxordblk - 256 * 1024;
+  hold = malloc(size);
+  if (hold == NULL)
+    {
+      printf("KFENCE OOM SUMMARY verdict=FAIL stage=hold\n");
+      return EXIT_FAILURE;
+    }
+
+  mi = mallinfo();
+  printf("KFENCE OOM hold=%zu largest_free=%d retry_size=%d\n",
+         size, mi.mxordblk, OOM_RETRY);
+  mm_kfence_oom_stats(&total, &held);
+  if (mi.mxordblk >= OOM_RETRY || total != drained ||
+      held != OOM_BLOCKS * OOM_SIZE)
+    {
+      free(hold);
+      printf("KFENCE OOM SUMMARY verdict=SKIP (heap layout)\n");
+      return EXIT_FAILURE;
+    }
+
+  reports(before);
+  test_write(blocks[0], 100);
+  retry = malloc(OOM_RETRY);
+  if (retry != NULL)
+    {
+      memset(retry, 0xa5, OOM_RETRY);
+    }
+
+  reports(after);
+  mm_kfence_oom_stats(&total, NULL);
+  pass = retry != NULL && total != drained &&
+         after[UAF] - before[UAF] == 1 &&
+         after[OVERFLOW] == before[OVERFLOW] &&
+         after[DOUBLE_FREE] == before[DOUBLE_FREE];
+  printf("KFENCE OOM SUMMARY retry=%s oom_drained_delta=%u "
+         "uaf_delta=%u overflow_delta=%u doublefree_delta=%u "
+         "verdict=%s\n", retry != NULL ? "ok" : "null", total - drained,
+         after[UAF] - before[UAF], after[OVERFLOW] - before[OVERFLOW],
+         after[DOUBLE_FREE] - before[DOUBLE_FREE], pass ? "PASS" : "FAIL");
+  free(retry);
+  free(hold);
+  return pass ? EXIT_SUCCESS : EXIT_FAILURE;
 }
 
 #ifndef CONFIG_DISABLE_PTHREAD
@@ -1453,6 +1570,11 @@ int main(int argc, FAR char *argv[])
       return kfence_legal();
     }
 
+  if (argc == 2 && strcmp(argv[1], "oom") == 0)
+    {
+      return kfence_oom();
+    }
+
   if ((argc == 2 || argc == 3) && strcmp(argv[1], "inject") == 0 &&
       (argc == 2 || parse_number(argv[2], 1, INJECT_MAX, &count)))
     {
@@ -1513,7 +1635,7 @@ int main(int argc, FAR char *argv[])
     }
 #endif
 
-  printf("Usage: kfence stats | legal | cases | inject [1..%d]\n",
+  printf("Usage: kfence stats | legal | cases | oom | inject [1..%d]\n",
          INJECT_MAX);
 #ifndef CONFIG_DISABLE_PTHREAD
   printf("       kfence conc\n");
