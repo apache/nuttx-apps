@@ -83,8 +83,13 @@ void test_nuttx_mm11(FAR void **state)
 
   static const struct mm_pool_config_s config =
   {
-    poolsize, sizeof(poolsize) / sizeof(poolsize[0]), 0,
-    MM11_CHUNKSIZE, MM11_CHUNKSIZE, MM11_EXPANDSIZE, MM11_DICTSIZE
+    .poolsize        = poolsize,
+    .npools          = sizeof(poolsize) / sizeof(poolsize[0]),
+    .threshold       = 0,
+    .chunksize       = MM11_CHUNKSIZE,
+    .init_chunksize  = MM11_CHUNKSIZE,
+    .expandsize      = MM11_EXPANDSIZE,
+    .dict_expandsize = MM11_DICTSIZE
   };
 
   FAR struct mempool_multiple_s *mpool;
