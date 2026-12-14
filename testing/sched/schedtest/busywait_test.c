@@ -1,6 +1,8 @@
 /****************************************************************************
  * apps/testing/sched/schedtest/busywait_test.c
  *
+ * SPDX-License-Identifier: Apache-2.0
+ *
  * Licensed to the Apache Software Foundation (ASF) under one or more
  * contributor license agreements.  See the NOTICE file distributed with
  * this work for additional information regarding copyright ownership.  The
@@ -58,6 +60,7 @@ FAR static void *busy_loop(FAR void *arg)
   irqstate_t flags;
 
   clock_t current = perf_gettime();
+
   printf("Thread: %d; CPU: %d; current_time = %"PRIu64"\n",
          tcb->pid, cpu, current);
   printf("tcb->busywait_max = %"PRIu64"; tcb->busywait_total = %"PRIu64"\n",
@@ -243,10 +246,11 @@ static void test_rw_spinlock(void **state)
 
 int main(int argc, FAR char *argv[])
 {
-  const struct CMUnitTest tests[] = {
-      cmocka_unit_test(test_critical_section),
+  const struct CMUnitTest tests[] =
+  {
+    cmocka_unit_test(test_critical_section),
 #ifdef CONFIG_RW_SPINLOCK
-      cmocka_unit_test(test_rw_spinlock),
+    cmocka_unit_test(test_rw_spinlock),
 #endif
   };
 

@@ -1,6 +1,8 @@
 /****************************************************************************
  * apps/testing/sched/schedtest/eventtest.c
  *
+ * SPDX-License-Identifier: Apache-2.0
+ *
  * Licensed to the Apache Software Foundation (ASF) under one or more
  * contributor license agreements.  See the NOTICE file distributed with
  * this work for additional information regarding copyright ownership.  The
@@ -156,6 +158,7 @@ static void test_post_and_tickwait(FAR void **state)
 static int setup_nxevent_init(FAR void **state)
 {
   FAR nxevent_t *event = (nxevent_t *)malloc(sizeof(nxevent_t));
+
   assert_non_null(event);
   *state = event;
 

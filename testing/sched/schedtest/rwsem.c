@@ -1,6 +1,8 @@
 /****************************************************************************
  * apps/testing/sched/schedtest/rwsem.c
  *
+ * SPDX-License-Identifier: Apache-2.0
+ *
  * Licensed to the Apache Software Foundation (ASF) under one or more
  * contributor license agreements.  See the NOTICE file distributed with
  * this work for additional information regarding copyright ownership.  The
@@ -57,17 +59,17 @@ static void test_rwsem(void **state);
 
 static void *writer_thread(void *arg)
 {
-    shared_data_t *data = (shared_data_t *)arg;
-    int id = 1;
+  shared_data_t *data = (shared_data_t *)arg;
+  int id = 1;
 
-    down_write(&data->rwsem);
-    printf("writer %d acquired write lock.\n", id);
-    data->shared_resource += 10;
-    printf("writer %d updated shared_resource "
-           "to %d.\n", id, data->shared_resource);
-    sleep(2);
-    up_write(&data->rwsem);
-    printf("writer %d released write lock.\n", id);
+  down_write(&data->rwsem);
+  printf("writer %d acquired write lock.\n", id);
+  data->shared_resource += 10;
+  printf("writer %d updated shared_resource "
+         "to %d.\n", id, data->shared_resource);
+  sleep(2);
+  up_write(&data->rwsem);
+  printf("writer %d released write lock.\n", id);
 
   return NULL;
 }
@@ -92,6 +94,7 @@ static void *reader_thread(void *arg)
       case 2:
         printf("Reader %d attempt to acquire read lock (blocking).\n", id);
         int acquired = down_read_trylock(&data->rwsem);
+
         assert_int_equal(acquired, 0);
         printf("Reader %d failed to acquire read lock as expected.\n", id);
         break;
@@ -113,7 +116,7 @@ static void *reader_thread(void *arg)
         break;
 
       default:
-        printf("Unknwown reader id: %d\n", id);
+        printf("Unknown reader id: %d\n", id);
         break;
     }
 
@@ -124,13 +127,15 @@ static void *reader_thread(void *arg)
 static void test_rwsem(void **state)
 {
   shared_data_t *data = (shared_data_t *)*state;
-  pthread_t readers[3], writer;
+  pthread_t readers[3];
+  pthread_t writer;
   int rd_id[] =
     {
       1, 2, 3
     };
 
   int i;
+
   init_rwsem(&data->rwsem);
   data->shared_resource = 0;
 
@@ -138,10 +143,11 @@ static void test_rwsem(void **state)
 
   for (i = 0; i < 3; i++)
     {
-        reader_arg_t *args = malloc(sizeof(reader_arg_t));
-        args->data = data;
-        args->id = rd_id[i];
-        pthread_create(&readers[i], NULL, reader_thread, args);
+      reader_arg_t *args = malloc(sizeof(reader_arg_t));
+
+      args->data = data;
+      args->id = rd_id[i];
+      pthread_create(&readers[i], NULL, reader_thread, args);
     }
 
   for (i = 0; i < 3; i++)

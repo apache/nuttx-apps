@@ -1,6 +1,8 @@
 /****************************************************************************
  * apps/testing/sched/schedtest/cpucount_test.c
  *
+ * SPDX-License-Identifier: Apache-2.0
+ *
  * Licensed to the Apache Software Foundation (ASF) under one or more
  * contributor license agreements.  See the NOTICE file distributed with
  * this work for additional information regarding copyright ownership.  The
@@ -62,8 +64,9 @@ static void test_cpu_count(void **state)
 
 int main(int argc, FAR char *argv[])
 {
-  const struct CMUnitTest tests[] = {
-      cmocka_unit_test(test_cpu_count),
+  const struct CMUnitTest tests[] =
+  {
+    cmocka_unit_test(test_cpu_count),
   };
 
   return cmocka_run_group_tests(tests, NULL, NULL);

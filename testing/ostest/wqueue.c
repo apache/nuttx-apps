@@ -1153,6 +1153,7 @@ void wqueue_priority_test(int qid, FAR void *wq, int prio)
 static void test_notifier1_callback(FAR void *arg)
 {
   FAR struct test_work1_s *test_work = (FAR struct test_work1_s *)arg;
+
   printf("notifier_callback: triggered.\n");
   fflush(stdout);
   if (test_work)
@@ -1167,6 +1168,7 @@ static void test_notifier1_callback(FAR void *arg)
 static void test_notifier2_callback(FAR void *arg)
 {
   FAR struct test_work1_s *test_work = (struct test_work1_s *)arg;
+
   test_work->completed               = true;
   printf("notifier callback2 triggered.\n");
 }
@@ -1177,6 +1179,7 @@ static int create_and_add_notifier(FAR void *test_work,
                                    worker_t worker)
 {
   struct work_notifier_s info;
+
   memset(&info, 0, sizeof(struct work_notifier_s));
   info.evtype    = evtype;
   info.qid       = HPWORK;
@@ -1185,6 +1188,7 @@ static int create_and_add_notifier(FAR void *test_work,
   info.worker    = worker;
 
   int ret = work_notifier_setup(&info);
+
   wqtest_assert(ret != -ENOMEM, "wqueue_test: work_notifier_setup() failed");
 
   return ret;
@@ -1257,6 +1261,7 @@ static void test_work_notifier_signal(void)
 static void test_notifier_callback2(FAR void *arg)
 {
   FAR struct test_work2_s *test_work = (struct test_work2_s *)arg;
+
   if (test_work->first_notify)
     {
       printf("notifier callback2 triggered:first notify.\n");
@@ -1275,6 +1280,7 @@ static void test_work_notifier_teardown(void)
   int notifier_key;
   int fd                 = 1;
   unsigned int elapsed   = 0;
+
   test_work.first_notify = true;
 
   memset(&test_work, 0, sizeof(test_work));

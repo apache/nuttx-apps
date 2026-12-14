@@ -1,6 +1,8 @@
 /****************************************************************************
  * apps/testing/sched/schedtest/tls_test.c
  *
+ * SPDX-License-Identifier: Apache-2.0
+ *
  * Licensed to the Apache Software Foundation (ASF) under one or more
  * contributor license agreements.  See the NOTICE file distributed with
  * this work for additional information regarding copyright ownership.  The
@@ -55,6 +57,7 @@ static void test_tls_task(FAR void **state)
   /* Get and verify TLS values */
 
   uintptr_t value = task_tls_get_value(tlsindex);
+
   assert_int_equal(value, test_value);
 
   /* Call task_tls_destruct to trigger the destructor */
@@ -69,6 +72,7 @@ static void test_tls_task(FAR void **state)
 void mock_cleanup_function(void *arg)
 {
   int *value = (int *)arg;
+
   printf("Cleanup: %d\n", *value);
   free(value);
 }
@@ -80,6 +84,7 @@ static void test_tls_cleanup(void **state)
   /* Simulate the data to be cleaned. */
 
   int *data = malloc(sizeof(int));
+
   *data = 666;
 
   tls_cleanup_push(&tls, mock_cleanup_function, data);
@@ -102,8 +107,10 @@ static void test_tls_cleanup_popall(void **state)
   struct tls_info_s tls;
 
   int *data1 = malloc(sizeof(int));
+
   *data1 = 777;
   int *data2 = malloc(sizeof(int));
+
   *data2 = 888;
 
   tls_cleanup_push(&tls, mock_cleanup_function, data1);
@@ -126,10 +133,11 @@ static void test_tls_cleanup_popall(void **state)
 
 int main(int argc, FAR char *argv[])
 {
-  const struct CMUnitTest tests[] = {
-      cmocka_unit_test(test_tls_task),
-      cmocka_unit_test(test_tls_cleanup),
-      cmocka_unit_test(test_tls_cleanup_popall),
+  const struct CMUnitTest tests[] =
+  {
+    cmocka_unit_test(test_tls_task),
+    cmocka_unit_test(test_tls_cleanup),
+    cmocka_unit_test(test_tls_cleanup_popall),
   };
 
   return cmocka_run_group_tests(tests, NULL, NULL);

@@ -1,6 +1,8 @@
 /****************************************************************************
  * apps/testing/sched/schedtest/setaffinity_test.c
  *
+ * SPDX-License-Identifier: Apache-2.0
+ *
  * Licensed to the Apache Software Foundation (ASF) under one or more
  * contributor license agreements.  See the NOTICE file distributed with
  * this work for additional information regarding copyright ownership.  The
@@ -149,6 +151,7 @@ static void test_parallel(void **state)
   cpu_set_t cpuset;
   pthread_attr_t attr;
   pthread_t thread[2];
+
   g_count = 0;
 
   int old_cpu = sched_getcpu();
@@ -188,10 +191,11 @@ static void test_parallel(void **state)
 
 int main(int argc, FAR char *argv[])
 {
-  const struct CMUnitTest tests[] = {
-      cmocka_unit_test(test_set_current),
-      cmocka_unit_test(test_set_others),
-      cmocka_unit_test(test_parallel),
+  const struct CMUnitTest tests[] =
+  {
+    cmocka_unit_test(test_set_current),
+    cmocka_unit_test(test_set_others),
+    cmocka_unit_test(test_parallel),
   };
 
   return cmocka_run_group_tests(tests, NULL, NULL);

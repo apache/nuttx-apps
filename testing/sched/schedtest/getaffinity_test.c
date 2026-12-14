@@ -1,6 +1,8 @@
 /****************************************************************************
  * apps/testing/sched/schedtest/getaffinity_test.c
  *
+ * SPDX-License-Identifier: Apache-2.0
+ *
  * Licensed to the Apache Software Foundation (ASF) under one or more
  * contributor license agreements.  See the NOTICE file distributed with
  * this work for additional information regarding copyright ownership.  The
@@ -93,9 +95,10 @@ static void test_get_others(void **state)
 
 int main(int argc, FAR char *argv[])
 {
-  const struct CMUnitTest tests[] = {
-      cmocka_unit_test(test_get_current),
-      cmocka_unit_test(test_get_others),
+  const struct CMUnitTest tests[] =
+  {
+    cmocka_unit_test(test_get_current),
+    cmocka_unit_test(test_get_others),
   };
 
   return cmocka_run_group_tests(tests, NULL, NULL);

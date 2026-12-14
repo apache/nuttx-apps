@@ -1,6 +1,8 @@
 /****************************************************************************
  * apps/testing/sched/schedtest/signaltest.c
  *
+ * SPDX-License-Identifier: Apache-2.0
+ *
  * Licensed to the Apache Software Foundation (ASF) under one or more
  * contributor license agreements.  See the NOTICE file distributed with
  * this work for additional information regarding copyright ownership.  The
@@ -96,11 +98,13 @@ static void test_nxsig_action(FAR void **state)
 static void test_nxsig_default_initialize(FAR void **state)
 {
   FAR struct test_data_t *data;
+
   data = (FAR struct test_data_t *)*state;
 
   data->tcb.group = &data->group;
 
   int result = nxsig_default_initialize(&data->tcb);
+
   assert_int_equal(result, OK);
 }
 #endif
@@ -148,6 +152,7 @@ static void test_nxsig_kill(FAR void **state)
   pthread_t thread;
 
   int ret = pthread_create(&thread, NULL, thread_nxsig_kill, NULL);
+
   assert_true(ret == 0);
 
   sleep(1);
@@ -202,6 +207,7 @@ static void test_nxsig_nanosleep(FAR void **state)
 static void nxsig_notification_work(union sigval sv)
 {
   int value = (int)(intptr_t)sv.sival_ptr;
+
   assert_int_equal(value, 42);
 }
 #endif
@@ -328,6 +334,7 @@ static void test_nxsig_queue(FAR void **state)
   int valid_signo = SIGUSR1;
   int invalid_signo = -1;
   int ret;
+
   valid_value.sival_int = 42;
 
   ret = pthread_create(&thread, NULL, thread_nxsig_queue, NULL);
@@ -411,9 +418,12 @@ static void test_nxsig_usleep(void **state)
 static void test_nxsig_tcbdispatch(FAR void **state)
 {
   FAR struct test_data_t *data;
+
   data = (FAR struct test_data_t *)*state;
 
-  int ret = nxsig_tcbdispatch(&data->tcb, &data->siginfo, false, NULL, false);
+  int ret = nxsig_tcbdispatch(&data->tcb, &data->siginfo, false, NULL,
+                              false);
+
   assert_int_equal(ret, OK);
 }
 
@@ -424,7 +434,9 @@ static void *thread_nxsig_dispatch(FAR void *arg)
   data->siginfo.si_signo = SIGUSR1;
   data->tcb.pid = getpid();
 
-  int ret = nxsig_dispatch(data->tcb.pid, &data->siginfo, false, NULL, false);
+  int ret = nxsig_dispatch(data->tcb.pid, &data->siginfo, false, NULL,
+                           false);
+
   assert_int_equal(ret, OK);
 
   return NULL;
@@ -436,6 +448,7 @@ static void test_nxsig_dispatch(FAR void **state)
   pthread_t thread;
 
   int err = pthread_create(&thread, NULL, thread_nxsig_dispatch, data);
+
   assert_int_equal(err, 0);
 
   pthread_join(thread, NULL);
@@ -448,6 +461,7 @@ static void test_nxsig_dispatch(FAR void **state)
 static int test_setup(FAR void **state)
 {
   FAR struct test_data_t *data = malloc(sizeof(struct test_data_t));
+
   assert_non_null(data);
 
   memset(data, 0, sizeof(struct test_data_t));

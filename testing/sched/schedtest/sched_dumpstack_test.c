@@ -1,6 +1,8 @@
 /****************************************************************************
  * apps/testing/sched/schedtest/sched_dumpstack_test.c
  *
+ * SPDX-License-Identifier: Apache-2.0
+ *
  * Licensed to the Apache Software Foundation (ASF) under one or more
  * contributor license agreements.  See the NOTICE file distributed with
  * this work for additional information regarding copyright ownership.  The
@@ -139,13 +141,14 @@ static void test_other_cpu_ready(void **state)
 
 int main(int argc, FAR char *argv[])
 {
-  const struct CMUnitTest tests[] = {
-      cmocka_unit_test(test_error_id),
-      cmocka_unit_test(test_current_cpu_run),
-      cmocka_unit_test(test_current_cpu_ready),
+  const struct CMUnitTest tests[] =
+  {
+    cmocka_unit_test(test_error_id),
+    cmocka_unit_test(test_current_cpu_run),
+    cmocka_unit_test(test_current_cpu_ready),
 #ifdef CONFIG_SMP
-      cmocka_unit_test(test_other_cpu_run),
-      cmocka_unit_test(test_other_cpu_ready),
+    cmocka_unit_test(test_other_cpu_run),
+    cmocka_unit_test(test_other_cpu_ready),
 #endif
   };
 

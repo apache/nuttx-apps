@@ -1,6 +1,8 @@
 # ##############################################################################
 # apps/testing/sched/schedtest/CMakeLists.txt
 #
+# SPDX-License-Identifier: Apache-2.0
+#
 # Licensed to the Apache Software Foundation (ASF) under one or more contributor
 # license agreements.  See the NOTICE file distributed with this work for
 # additional information regarding copyright ownership.  The ASF licenses this
@@ -30,6 +32,8 @@ if(CONFIG_TESTING_SCHEDTEST)
       ${CONFIG_TESTING_SCHEDTEST_STACKSIZE}
       MODULE
       ${CONFIG_TESTING_SCHEDTEST}
+      DEPENDS
+      cmocka
       SRCS
       eventtest.c)
   endif()
@@ -43,6 +47,8 @@ if(CONFIG_TESTING_SCHEDTEST)
     ${CONFIG_TESTING_SCHEDTEST_STACKSIZE}
     MODULE
     ${CONFIG_TESTING_SCHEDTEST}
+    DEPENDS
+    cmocka
     SRCS
     rwsem.c)
 
@@ -56,6 +62,8 @@ if(CONFIG_TESTING_SCHEDTEST)
       ${CONFIG_TESTING_SCHEDTEST_STACKSIZE}
       MODULE
       ${CONFIG_TESTING_SCHEDTEST}
+      DEPENDS
+      cmocka
       SRCS
       setaffinity_test.c)
     nuttx_add_application(
@@ -67,6 +75,8 @@ if(CONFIG_TESTING_SCHEDTEST)
       ${CONFIG_TESTING_SCHEDTEST_STACKSIZE}
       MODULE
       ${CONFIG_TESTING_SCHEDTEST}
+      DEPENDS
+      cmocka
       SRCS
       getaffinity_test.c)
     nuttx_add_application(
@@ -78,11 +88,13 @@ if(CONFIG_TESTING_SCHEDTEST)
       ${CONFIG_TESTING_SCHEDTEST_STACKSIZE}
       MODULE
       ${CONFIG_TESTING_SCHEDTEST}
+      DEPENDS
+      cmocka
       SRCS
       cpucount_test.c)
 
     if(CONFIG_SCHED_CRITMONITOR)
-      if(NOT CONFIG_SCHED_CRITMONITOR_MAXTIME_BUSYWAIT -1)
+      if(NOT CONFIG_SCHED_CRITMONITOR_MAXTIME_BUSYWAIT EQUAL -1)
         nuttx_add_application(
           NAME
           busywait_test
@@ -92,6 +104,8 @@ if(CONFIG_TESTING_SCHEDTEST)
           ${CONFIG_TESTING_SCHEDTEST_STACKSIZE}
           MODULE
           ${CONFIG_TESTING_SCHEDTEST}
+          DEPENDS
+          cmocka
           INCLUDE_DIRECTORIES
           ${NUTTX_DIR}/sched
           SRCS
@@ -110,6 +124,8 @@ if(CONFIG_TESTING_SCHEDTEST)
       ${CONFIG_TESTING_SCHEDTEST_STACKSIZE}
       MODULE
       ${CONFIG_TESTING_SCHEDTEST}
+      DEPENDS
+      cmocka
       SRCS
       sched_backtrace_test.c)
     nuttx_add_application(
@@ -121,6 +137,8 @@ if(CONFIG_TESTING_SCHEDTEST)
       ${CONFIG_TESTING_SCHEDTEST_STACKSIZE}
       MODULE
       ${CONFIG_TESTING_SCHEDTEST}
+      DEPENDS
+      cmocka
       SRCS
       sched_dumpstack_test.c)
   endif()
@@ -136,6 +154,8 @@ if(CONFIG_TESTING_SCHEDTEST)
     ${CONFIG_TESTING_SCHEDTEST_STACKSIZE}
     MODULE
     ${CONFIG_TESTING_SCHEDTEST}
+    DEPENDS
+    cmocka
     SRCS
     signaltest.c)
 
@@ -149,6 +169,8 @@ if(CONFIG_TESTING_SCHEDTEST)
       ${CONFIG_TESTING_SCHEDTEST_STACKSIZE}
       MODULE
       ${CONFIG_TESTING_SCHEDTEST}
+      DEPENDS
+      cmocka
       SRCS
       signalfdtest.c)
   endif()
@@ -163,6 +185,8 @@ if(CONFIG_TESTING_SCHEDTEST)
       ${CONFIG_TESTING_SCHEDTEST_STACKSIZE}
       MODULE
       ${CONFIG_TESTING_SCHEDTEST}
+      DEPENDS
+      cmocka
       SRCS
       tls_test.c)
   endif()
