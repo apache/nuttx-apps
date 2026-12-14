@@ -1029,9 +1029,9 @@ int cmd_exec(FAR struct nsh_vtbl_s *vtbl, int argc, FAR char **argv)
 int cmd_ps(FAR struct nsh_vtbl_s *vtbl, int argc, FAR char **argv)
 {
   bool heap = false;
+  bool pids;
   int i;
 
-#ifdef PS_SHOW_HEAPSIZE
   for (i = 1; i < argc; i++)
     {
       if (strcmp(argv[i], "-heap") == 0)
@@ -1039,11 +1039,17 @@ int cmd_ps(FAR struct nsh_vtbl_s *vtbl, int argc, FAR char **argv)
           heap = true;
         }
     }
+
+  /* -heap must leave the PID list even when it is not supported */
+
+  pids = argc - heap > 1;
+#ifndef PS_SHOW_HEAPSIZE
+  heap = false;
 #endif
 
   ps_title(vtbl, heap);
 
-  if (argc - heap > 1)
+  if (pids)
     {
       for (i = 1; i < argc; i++)
         {
