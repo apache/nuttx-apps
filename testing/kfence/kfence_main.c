@@ -29,6 +29,7 @@
 #include <errno.h>
 #include <limits.h>
 #include <malloc.h>
+#include <pthread.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -645,7 +646,45 @@ static noinline_function FAR void *leak_demo_leak_alloc(int i)
   return p;
 }
 
-static int kfence_leak_demo(void)
+/* Take the baseline while the allocating task is still alive. */
+
+static bool leak_demo_grow(FAR void **growing, bool exit_early)
+{
+  int i;
+
+  for (i = 0; i < GROW_SIZE; i++)
+    {
+      if (i == GROW_SIZE / 2)
+        {
+          mm_kfence_leak_scan();
+          if (!exit_early && usleep(2200000) != 0)
+            {
+              return false;
+            }
+        }
+
+      growing[i] = leak_demo_leak_alloc(i);
+      if (growing[i] == NULL || !mm_kfence_is_tracked(growing[i]))
+        {
+          return false;
+        }
+    }
+
+  return true;
+}
+
+#ifndef CONFIG_DISABLE_PTHREAD
+static FAR void *leak_edemo_worker(FAR void *arg)
+{
+#if CONFIG_TASK_NAME_SIZE > 0
+  pthread_setname_np(pthread_self(), "kfence-edemo");
+#endif
+
+  return leak_demo_grow(arg, true) ? arg : NULL;
+}
+#endif
+
+static int kfence_leak_demo(bool exited)
 {
   FAR void *cache[CACHE_SIZE] =
   {
@@ -670,28 +709,28 @@ static int kfence_leak_demo(void)
         }
     }
 
-  for (i = 0; i < GROW_SIZE / 2; i++)
+#ifndef CONFIG_DISABLE_PTHREAD
+  if (exited)
     {
-      growing[i] = leak_demo_leak_alloc(i);
-      if (growing[i] == NULL || !mm_kfence_is_tracked(growing[i]))
+      FAR void *ret;
+      pthread_t tid;
+
+      /* Join before the second scan.  The caller owns the blocks
+       * until observation stops, even after the worker has exited.
+       */
+
+      if (pthread_create(&tid, NULL, leak_edemo_worker, growing) != 0 ||
+          pthread_join(tid, &ret) != 0 || ret != growing ||
+          usleep(2200000) != 0)
         {
           goto out;
         }
     }
-
-  mm_kfence_leak_scan();
-  if (usleep(2200000) != 0)
+  else
+#endif
+  if (!leak_demo_grow(growing, false))
     {
       goto out;
-    }
-
-  for (i = GROW_SIZE / 2; i < GROW_SIZE; i++)
-    {
-      growing[i] = leak_demo_leak_alloc(i);
-      if (growing[i] == NULL || !mm_kfence_is_tracked(growing[i]))
-        {
-          goto out;
-        }
     }
 
   mm_kfence_leak_scan();
@@ -709,7 +748,8 @@ out:
       free(growing[i]);
     }
 
-  printf("KFENCE LEAK DEMO %s\n", result == EXIT_SUCCESS ? "DONE" :
+  printf("KFENCE LEAK %s %s\n", exited ? "EDEMO" : "DEMO",
+         result == EXIT_SUCCESS ? "DONE" :
          "ABORT (check allocations, sampling and sleep)");
   return result;
 }
@@ -754,8 +794,15 @@ int main(int argc, FAR char *argv[])
 #ifdef CONFIG_MM_KFENCE_LEAK
   if (argc == 2 && strcmp(argv[1], "leak-demo") == 0)
     {
-      return kfence_leak_demo();
+      return kfence_leak_demo(false);
     }
+
+#ifndef CONFIG_DISABLE_PTHREAD
+  if (argc == 2 && strcmp(argv[1], "leak-edemo") == 0)
+    {
+      return kfence_leak_demo(true);
+    }
+#endif
 
   if (argc >= 3 && strcmp(argv[1], "leak") == 0)
     {
@@ -786,6 +833,9 @@ int main(int argc, FAR char *argv[])
 #ifdef CONFIG_MM_KFENCE_LEAK
   printf("       kfence leak-demo | leak start [pid] | leak scan | "
          "leak stop\n");
+#ifndef CONFIG_DISABLE_PTHREAD
+  printf("       kfence leak-edemo\n");
+#endif
 #endif
   return EXIT_FAILURE;
 }

@@ -33,6 +33,7 @@ config TESTING_KFENCE
 		regression tests include intentional faults on tracked blocks.
 		Run them without other heap users and with sampling set to one.
 		Enable MM_KFENCE_LEAK to add manual scans and the leak demo.
+		With pthreads, leak-edemo also checks the task exit signal.
 
 if TESTING_KFENCE
 
