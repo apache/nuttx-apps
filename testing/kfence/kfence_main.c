@@ -49,6 +49,39 @@
 #define CACHE_SIZE 8
 #define GROW_SIZE  20
 
+#ifdef CONFIG_MM_KFENCE_LEAK
+#  define GDEMO_SITES  129
+#  define GDEMO_BLOCKS (3 * GDEMO_SITES)
+
+/* Expand separate malloc calls.  A loop would create just one site.
+ * Each expansion has a distinct request size and destination.
+ */
+
+#  define GDEMO_SITE(n) \
+  do \
+    { \
+      if ((n) >= first && (n) < last) \
+        { \
+          blocks[n] = malloc(base + (n)); \
+        } \
+    } \
+  while (0)
+
+#  define GDEMO_EIGHT(n) \
+  do \
+    { \
+      GDEMO_SITE((n) + 0); \
+      GDEMO_SITE((n) + 1); \
+      GDEMO_SITE((n) + 2); \
+      GDEMO_SITE((n) + 3); \
+      GDEMO_SITE((n) + 4); \
+      GDEMO_SITE((n) + 5); \
+      GDEMO_SITE((n) + 6); \
+      GDEMO_SITE((n) + 7); \
+    } \
+  while (0)
+#endif
+
 /****************************************************************************
  * Private Types
  ****************************************************************************/
@@ -754,6 +787,122 @@ out:
   return result;
 }
 
+/* Keep the same call sites across all three allocation rounds. */
+
+static noinline_function bool leak_gdemo_alloc(FAR void **blocks,
+                                               int first, int last,
+                                               int base)
+{
+  int i;
+
+  GDEMO_EIGHT(0);
+  GDEMO_EIGHT(8);
+  GDEMO_EIGHT(16);
+  GDEMO_EIGHT(24);
+  GDEMO_EIGHT(32);
+  GDEMO_EIGHT(40);
+  GDEMO_EIGHT(48);
+  GDEMO_EIGHT(56);
+  GDEMO_EIGHT(64);
+  GDEMO_EIGHT(72);
+  GDEMO_EIGHT(80);
+  GDEMO_EIGHT(88);
+  GDEMO_EIGHT(96);
+  GDEMO_EIGHT(104);
+  GDEMO_EIGHT(112);
+  GDEMO_EIGHT(120);
+  GDEMO_SITE(128);
+
+  for (i = first; i < last; i++)
+    {
+      if (blocks[i] == NULL || !mm_kfence_is_tracked(blocks[i]))
+        {
+          return false;
+        }
+    }
+
+  return true;
+}
+
+static void leak_gdemo_scan(int scan)
+{
+  printf("KFENCE LEAK GDEMO scan%d\n", scan);
+  mm_kfence_leak_scan();
+}
+
+static int kfence_leak_gdemo(void)
+{
+  FAR void **blocks;
+  int result = EXIT_FAILURE;
+  int i;
+
+  /* Keep the pointer array off the task stack and outside the scan. */
+
+  blocks = calloc(GDEMO_BLOCKS, sizeof(*blocks));
+  if (blocks == NULL)
+    {
+      printf("KFENCE LEAK GDEMO ABORT (pointer array)\n");
+      return EXIT_FAILURE;
+    }
+
+  /* Approach the group limit from below, then exceed it by one. */
+
+  mm_kfence_leak_start(-1);
+  if (!leak_gdemo_alloc(blocks, 0, 127, 64))
+    {
+      goto out;
+    }
+
+  leak_gdemo_scan(1);
+  if (!leak_gdemo_alloc(blocks, 127, 128, 64))
+    {
+      goto out;
+    }
+
+  leak_gdemo_scan(2);
+  if (!leak_gdemo_alloc(blocks, 128, GDEMO_SITES, 64))
+    {
+      goto out;
+    }
+
+  leak_gdemo_scan(3);
+
+  /* Grow every group after the age threshold.  Without more allocations,
+   * the fifth scan should still show the next five pending warnings.
+   */
+
+  if (usleep(2200000) != 0 ||
+      !leak_gdemo_alloc(blocks + GDEMO_SITES, 0, GDEMO_SITES, 256))
+    {
+      goto out;
+    }
+
+  leak_gdemo_scan(4);
+  leak_gdemo_scan(5);
+
+  /* Grow again.  Only the ten groups already shown should be suppressed. */
+
+  if (!leak_gdemo_alloc(blocks + 2 * GDEMO_SITES, 0, GDEMO_SITES, 512))
+    {
+      goto out;
+    }
+
+  leak_gdemo_scan(6);
+  result = EXIT_SUCCESS;
+
+out:
+  mm_kfence_leak_stop();
+  for (i = 0; i < GDEMO_BLOCKS; i++)
+    {
+      free(blocks[i]);
+    }
+
+  free(blocks);
+  printf("KFENCE LEAK GDEMO %s\n", result == EXIT_SUCCESS ? "DONE" :
+         "ABORT (check allocations, sampling and sleep)");
+  return result;
+}
+
 #endif
 
 /****************************************************************************
@@ -797,6 +946,11 @@ int main(int argc, FAR char *argv[])
       return kfence_leak_demo(false);
     }
 
+  if (argc == 2 && strcmp(argv[1], "leak-gdemo") == 0)
+    {
+      return kfence_leak_gdemo();
+    }
+
 #ifndef CONFIG_DISABLE_PTHREAD
   if (argc == 2 && strcmp(argv[1], "leak-edemo") == 0)
     {
@@ -831,8 +985,8 @@ int main(int argc, FAR char *argv[])
   printf("Usage: kfence stats | legal | cases | inject [1..%d]\n",
          INJECT_MAX);
 #ifdef CONFIG_MM_KFENCE_LEAK
-  printf("       kfence leak-demo | leak start [pid] | leak scan | "
-         "leak stop\n");
+  printf("       kfence leak start [pid] | leak scan | leak stop\n");
+  printf("       kfence leak-demo | leak-gdemo\n");
 #ifndef CONFIG_DISABLE_PTHREAD
   printf("       kfence leak-edemo\n");
 #endif

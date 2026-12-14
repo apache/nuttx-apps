@@ -32,7 +32,9 @@ config TESTING_KFENCE
 		Build the kfence command for an isolated debug system. The
 		regression tests include intentional faults on tracked blocks.
 		Run them without other heap users and with sampling set to one.
-		Enable MM_KFENCE_LEAK to add manual scans and the leak demo.
+		Enable MM_KFENCE_LEAK for manual scans and growth demos.
+		The leak-gdemo command exercises the group and warning limits
+		with 387 live blocks from 129 allocation sites.
 		With pthreads, leak-edemo also checks the task exit signal.
 
 if TESTING_KFENCE
