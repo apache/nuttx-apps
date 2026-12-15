@@ -1757,7 +1757,8 @@ static int match(FAR unsigned char *a, FAR unsigned char *b, size_t len)
 }
 
 static int syscrypt(FAR const unsigned char *key, size_t klen,
-                    u_int64_t seqno, FAR const unsigned char *in,
+                    u_int64_t seqno, size_t ivlen,
+                    FAR const unsigned char *in,
                     FAR unsigned char *out, size_t len, int encrypt)
 {
   struct session_op session;
@@ -1792,6 +1793,7 @@ static int syscrypt(FAR const unsigned char *key, size_t klen,
   cryp.op = encrypt ? COP_ENCRYPT : COP_DECRYPT;
   cryp.flags = 0;
   cryp.len = len;
+  cryp.ivlen = ivlen;
   cryp.src = (caddr_t) in;
   cryp.dst = (caddr_t) out;
   cryp.iv = (caddr_t) &seqno;
@@ -1843,7 +1845,7 @@ int main(int argc, FAR char **argv)
 
       /* Encrypt test */
 
-      if (syscrypt(tv->key, tv->key_len, tv->seqno, tv->plaintext,
+      if (syscrypt(tv->key, tv->key_len, tv->seqno, 16, tv->plaintext,
                       result, tv->text_len, 1) < 0)
         {
           printf("FAIL encrypt test vector %zu\n", i);
@@ -1861,7 +1863,7 @@ int main(int argc, FAR char **argv)
 
       /* Decrypt test */
 
-      if (syscrypt(tv->key, tv->key_len, tv->seqno, tv->ciphertext,
+      if (syscrypt(tv->key, tv->key_len, tv->seqno, 16, tv->ciphertext,
           result, tv->text_len, 0) < 0)
         {
           printf("FAIL decrypt test vector %zu\n", i);
