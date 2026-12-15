@@ -64,6 +64,10 @@ if(CONFIG_NETUTILS_NANOPB)
                    ${NANOPB_DIR}/pb_encode.c)
   target_include_directories(nanopb PUBLIC ${NANOPB_DIR})
 
+  if(CONFIG_NETUTILS_NANOPB_MALLOC)
+    target_compile_definitions(nanopb PRIVATE PB_ENABLE_MALLOC)
+  endif()
+
   set_property(
     TARGET nuttx
     APPEND
