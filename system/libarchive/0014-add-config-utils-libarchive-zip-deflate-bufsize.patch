@@ -1,0 +1,87 @@
+From 2a0e338a490491d0af972531c490f0805f668ae8 Mon Sep 17 00:00:00 2001
+From: Junbo Zheng <zhengjunbo1@xiaomi.com>
+Date: Fri, 11 Dec 2026 10:56:27 +0800
+Subject: [PATCH] libarchive: make the zip decompression buffer size
+ configurable
+
+The zip reader allocates a fixed 256KB output buffer for every archive
+it reads with deflate, xz, lzma, ppmd8 or bzip2 entries. zipfs keeps
+one archive per open file, so a script and a dd reading from the same
+ota.zip hold two of these buffers at once, which exceeds the heap of
+a small SRAM based OTA image.
+
+Add ZIP_UNCOMPRESSED_BUFFER_SIZE, defaulting to 256KB, so platforms can
+lower it at build time. This is the same change as the upstream pull
+request libarchive/libarchive#3982; the default behavior is unchanged.
+
+Signed-off-by: Junbo Zheng <zhengjunbo1@xiaomi.com>
+---
+ libarchive/archive_read_support_format_zip.c | 17 ++++++++++++-----
+ 1 file changed, 12 insertions(+), 5 deletions(-)
+
+diff --git a/libarchive/archive_read_support_format_zip.c b/libarchive/archive_read_support_format_zip.c
+index 57260084..9e7bf876 100644
+--- a/libarchive/archive_read_support_format_zip.c
++++ b/libarchive/archive_read_support_format_zip.c
+@@ -79,6 +79,13 @@
+ #include "archive_crc32.h"
+ #endif
+ 
++/* Output buffer used by the deflate, xz, lzma, ppmd8 and bzip2 readers.
++ * Every archive being read owns one, so memory constrained platforms may
++ * define a smaller value at build time. */
++#ifndef ZIP_UNCOMPRESSED_BUFFER_SIZE
++#define ZIP_UNCOMPRESSED_BUFFER_SIZE	(256 * 1024)
++#endif
++
+ struct zip_entry {
+ 	struct archive_rb_node	node;
+ 	struct zip_entry	*next;
+@@ -1804,7 +1811,7 @@ zipx_xz_init(struct archive_read *a, struct zip *zip)
+ 
+ 	free(zip->uncompressed_buffer);
+ 
+-	zip->uncompressed_buffer_size = 256 * 1024;
++	zip->uncompressed_buffer_size = ZIP_UNCOMPRESSED_BUFFER_SIZE;
+ 	zip->uncompressed_buffer = malloc(zip->uncompressed_buffer_size);
+ 	if (zip->uncompressed_buffer == NULL) {
+ 		archive_set_error(&a->archive, ENOMEM,
+@@ -1914,7 +1921,7 @@ zipx_lzma_alone_init(struct archive_read *a, struct zip *zip)
+ 	alone_header.uncompressed_size = UINT64_MAX;
+ 
+ 	if(!zip->uncompressed_buffer) {
+-		zip->uncompressed_buffer_size = 256 * 1024;
++		zip->uncompressed_buffer_size = ZIP_UNCOMPRESSED_BUFFER_SIZE;
+ 		zip->uncompressed_buffer = malloc(zip->uncompressed_buffer_size);
+ 
+ 		if (zip->uncompressed_buffer == NULL) {
+@@ -2219,7 +2226,7 @@ zipx_ppmd8_init(struct archive_read *a, struct zip *zip)
+ 	/* Allocate the buffer that will hold uncompressed data. */
+ 	free(zip->uncompressed_buffer);
+ 
+-	zip->uncompressed_buffer_size = 256 * 1024;
++	zip->uncompressed_buffer_size = ZIP_UNCOMPRESSED_BUFFER_SIZE;
+ 	zip->uncompressed_buffer = malloc(zip->uncompressed_buffer_size);
+ 
+ 	if(zip->uncompressed_buffer == NULL) {
+@@ -2343,7 +2350,7 @@ zipx_bzip2_init(struct archive_read *a, struct zip *zip)
+ 	/* (Re)allocate the buffer that will contain decompressed bytes. */
+ 	free(zip->uncompressed_buffer);
+ 
+-	zip->uncompressed_buffer_size = 256 * 1024;
++	zip->uncompressed_buffer_size = ZIP_UNCOMPRESSED_BUFFER_SIZE;
+ 	zip->uncompressed_buffer = malloc(zip->uncompressed_buffer_size);
+ 	if (zip->uncompressed_buffer == NULL) {
+ 		archive_set_error(&a->archive, ENOMEM,
+@@ -2626,7 +2633,7 @@ zip_read_data_deflate(struct archive_read *a, const void **buff,
+ 
+ 	/* If the buffer hasn't been allocated, allocate it now. */
+ 	if (zip->uncompressed_buffer == NULL) {
+-		zip->uncompressed_buffer_size = 256 * 1024;
++		zip->uncompressed_buffer_size = ZIP_UNCOMPRESSED_BUFFER_SIZE;
+ 		zip->uncompressed_buffer
+ 		    = malloc(zip->uncompressed_buffer_size);
+ 		if (zip->uncompressed_buffer == NULL) {
+-- 
+2.43.0
+
