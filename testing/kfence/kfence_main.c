@@ -56,9 +56,15 @@
 #define OOM_SIZE   16384
 #define OOM_RETRY  (384 * 1024)
 #define EVICT_SIZE 32
+#define REPORT_SIZE      512
+#define PRESSURE_HOLD    1400
+#define PRESSURE_SIZE    48
+#define PRESSURE_CHURN   20000
+#define PRESSURE_RECENT  64
 
 #ifndef CONFIG_DISABLE_PTHREAD
 #  define CONC_TASKS   6
+#  define CONC_MAX     16
 #  define CONC_ITERS   3000
 #  define CONC_RING    16
 #  define CONC_SHARED  64
@@ -74,6 +80,11 @@
 #  define BENCH_PER_SITE 6
 #  define BENCH_SCANS    5
 #  define BENCH_PAIRS    20
+#  define FDEMO_SITES    17
+#  define OFFBENCH_ITERS 100000
+#  define OFFBENCH_RUNS  3
+#  define CALIB_SHAPES   5
+#  define CALIB_SCANS    3
 
 /* Expand separate malloc calls.  A loop would create just one site.
  * Each expansion has a distinct request size and destination.
@@ -146,6 +157,22 @@ struct leak_worker_s
   FAR void *blocks[GROW_SIZE];
   int first;
   bool fixed;
+  bool calibration;
+};
+
+struct calib_shape_s
+{
+  FAR const char *name;
+  unsigned int count[CALIB_SCANS];
+  unsigned int bytes[CALIB_SCANS];
+  int expected[CALIB_SCANS];
+  unsigned int first;
+};
+
+struct calib_result_s
+{
+  int score[CALIB_SCANS];
+  unsigned int first;
 };
 #  endif
 
@@ -176,7 +203,7 @@ struct conc_run_s
   pthread_mutex_t lock;
   bool ready;
   struct conc_block_s shared[CONC_SHARED];
-  struct conc_worker_s workers[CONC_TASKS];
+  struct conc_worker_s workers[CONC_MAX];
 };
 #endif
 
@@ -753,10 +780,13 @@ static int kfence_legal(void)
     0
   };
 
+  unsigned int start[4];
+  unsigned int end[4];
   unsigned int before;
   char name[32];
   size_t align;
 
+  mm_kfence_realloc_stats(&start[0], &start[1], &start[2], &start[3]);
   before = report_total();
   record(&suite, "realloc-grow-32-40", resize_test(32, 40, 0, false, false),
          before, 0);
@@ -808,6 +838,10 @@ static int kfence_legal(void)
   record(&suite, "true-positive", resize_test(32, 64, 0, false, true),
          before, 1);
 
+  mm_kfence_realloc_stats(&end[0], &end[1], &end[2], &end[3]);
+  printf("KFENCE LEGAL realloc_paths inplace=%u move=%u "
+         "fail=%u untracked=%u\n", end[0] - start[0], end[1] - start[1],
+         end[2] - start[2], end[3] - start[3]);
   mm_kfence_stats();
   printf("KFENCE LEGAL SUMMARY pass=%d/%d skip=%d\n",
          suite.passed, suite.total, suite.skipped);
@@ -997,6 +1031,266 @@ static int kfence_evict(void)
   return pass ? EXIT_SUCCESS : EXIT_FAILURE;
 }
 
+/* Compare the production offset rule with sampling only the last
+ * allocation of each block. This measures coverage of the rule itself.
+ */
+
+static int kfence_phase(int n, int blocks)
+{
+  FAR unsigned int *hist;
+  unsigned int high = 0;
+  unsigned int low = UINT_MAX;
+  unsigned int index;
+  unsigned int total = 0;
+  bool ok;
+  int i;
+
+  hist = calloc(n, sizeof(*hist));
+  if (hist == NULL)
+    {
+      return EXIT_FAILURE;
+    }
+
+  for (i = 0; i < blocks; i++)
+    {
+      index = mm_kfence_sample_offset(i, n);
+      if (index >= (unsigned int)n)
+        {
+          free(hist);
+          return EXIT_FAILURE;
+        }
+
+      hist[index]++;
+    }
+
+  for (i = 0; i < n; i++)
+    {
+      total += hist[i];
+      if (hist[i] > high)
+        {
+          high = hist[i];
+        }
+
+      if (hist[i] < low)
+        {
+          low = hist[i];
+        }
+
+      if (n <= 20)
+        {
+          printf("KFENCE PHASE r=%d rotating_hits=%u fixed_hits=%d\n",
+                 i, hist[i], i == n - 1 ? blocks : 0);
+        }
+    }
+
+  free(hist);
+  ok = total == (unsigned int)blocks && low > 0;
+  printf("KFENCE PHASE SUMMARY n=%d blocks=%d "
+         "rotating_min=%u rotating_max=%u rotating_total=%u "
+         "expected_per_position=%d fixed_blind_positions=%d verdict=%s\n",
+         n, blocks, low, high, total, blocks / n, n - 1,
+         ok ? "PASS" : "FAIL");
+  return ok ? EXIT_SUCCESS : EXIT_FAILURE;
+}
+
+/* Compare the offset in the saved prefix with a write in the hashed
+ * remainder. Verify report attribution here and inspect offsets in logs.
+ */
+
+static int kfence_report(void)
+{
+  FAR unsigned char *exact;
+  FAR unsigned char *region;
+  unsigned int before[NFAULTS];
+  unsigned int after[NFAULTS];
+  unsigned int seq;
+  bool ok;
+
+  if (CONFIG_MM_KFENCE_SAMPLE_N != 1 ||
+      CONFIG_MM_KFENCE_QUARANTINE_BUDGET_BYTES < 2 * REPORT_SIZE)
+    {
+      printf("KFENCE REPORT SUMMARY verdict=SKIP (tracking or budget)\n");
+      return EXIT_FAILURE;
+    }
+
+  reports(before);
+  exact = malloc(REPORT_SIZE);
+  region = malloc(REPORT_SIZE);
+  if (exact == NULL || region == NULL ||
+      !mm_kfence_is_tracked(exact) || !mm_kfence_is_tracked(region))
+    {
+      free(exact);
+      free(region);
+      printf("KFENCE REPORT SUMMARY verdict=FAIL stage=track\n");
+      return EXIT_FAILURE;
+    }
+
+  memset(exact, 0x41, REPORT_SIZE);
+  memset(region, 0x42, REPORT_SIZE);
+  printf("KFENCE REPORT exact addr=%p region addr=%p size=%d "
+         "offset 10 (exact) and 300 (region)\n",
+         exact, region, REPORT_SIZE);
+  seq = mm_kfence_report_seq();
+  test_release(exact);
+  test_release(region);
+  test_write(exact, 10);
+  test_write(region, 300);
+  ok = churn(64, CHURN_MAX);
+  reports(after);
+  ok = ok && after[UAF] - before[UAF] == 2 &&
+       after[OVERFLOW] == before[OVERFLOW] &&
+       after[DOUBLE_FREE] == before[DOUBLE_FREE] &&
+       mm_kfence_report_match(exact, MM_KFENCE_RPT_UAF, seq) == 1 &&
+       mm_kfence_report_match(region, MM_KFENCE_RPT_UAF, seq) == 1;
+  printf("KFENCE REPORT SUMMARY uaf_delta=%u overflow_delta=%u "
+         "doublefree_delta=%u verdict=%s\n", after[UAF] - before[UAF],
+         after[OVERFLOW] - before[OVERFLOW],
+         after[DOUBLE_FREE] - before[DOUBLE_FREE], ok ? "PASS" : "FAIL");
+  return ok ? EXIT_SUCCESS : EXIT_FAILURE;
+}
+
+static bool pressure_check(FAR const volatile unsigned char *p,
+                           size_t size, unsigned char expected)
+{
+  size_t i;
+
+  for (i = 0; i < size; i++)
+    {
+      if (p[i] != expected)
+        {
+          return false;
+        }
+    }
+
+  return true;
+}
+
+/* Exceed the 1024 tracking slots. Recycle addresses after checking all
+ * live blocks. Remember address values only across calls to free().
+ */
+
+static int kfence_pressure(void)
+{
+  static const size_t sizes[] =
+  {
+    32, 48, 64, 96
+  };
+
+  uintptr_t recent[PRESSURE_RECENT] =
+  {
+    0
+  };
+
+  FAR unsigned char **blocks;
+  FAR unsigned char *p;
+  unsigned int before[NFAULTS];
+  unsigned int after[NFAULTS];
+  unsigned int dropped;
+  unsigned int final;
+  int tracked = 0;
+  int held = 0;
+  int errors = 0;
+  int fails = 0;
+  int reuse = 0;
+  size_t size;
+  bool ok;
+  int i;
+  int j;
+
+  if (CONFIG_MM_KFENCE_SAMPLE_N != 1)
+    {
+      printf("KFENCE PRESSURE requires full tracking\n");
+      return EXIT_FAILURE;
+    }
+
+  blocks = calloc(PRESSURE_HOLD, sizeof(*blocks));
+  if (blocks == NULL)
+    {
+      return EXIT_FAILURE;
+    }
+
+  reports(before);
+  mm_kfence_table_stats(&dropped, NULL, NULL);
+  for (i = 0; i < PRESSURE_HOLD; i++)
+    {
+      blocks[i] = malloc(PRESSURE_SIZE);
+      if (blocks[i] == NULL)
+        {
+          fails++;
+          continue;
+        }
+
+      held++;
+      memset(blocks[i], i, PRESSURE_SIZE);
+      if (mm_kfence_is_tracked(blocks[i]))
+        {
+          tracked++;
+        }
+    }
+
+  for (i = 0; i < PRESSURE_HOLD; i++)
+    {
+      if (blocks[i] != NULL && !pressure_check(blocks[i], PRESSURE_SIZE, i))
+        {
+          errors++;
+        }
+    }
+
+  mm_kfence_table_stats(&final, NULL, NULL);
+  printf("KFENCE PRESSURE hold=%d held=%d tracked_held=%d "
+         "dropped_delta=%u alloc_fails=%d content_errors=%d\n",
+         PRESSURE_HOLD, held, tracked, final - dropped, fails, errors);
+  ok = final != dropped && tracked > 0 && tracked <= 1024;
+  for (i = 0; i < PRESSURE_HOLD; i++)
+    {
+      free(blocks[i]);
+    }
+
+  free(blocks);
+  for (i = 0; i < PRESSURE_CHURN; i++)
+    {
+      size = sizes[i % 4];
+      p = malloc(size);
+      if (p == NULL)
+        {
+          fails++;
+          continue;
+        }
+
+      for (j = 0; j < PRESSURE_RECENT; j++)
+        {
+          if (recent[j] == (uintptr_t)p)
+            {
+              reuse++;
+              break;
+            }
+        }
+
+      recent[i % PRESSURE_RECENT] = (uintptr_t)p;
+      memset(p, 0x5a, size);
+      if (!pressure_check(p, size, 0x5a))
+        {
+          errors++;
+        }
+
+      free(p);
+    }
+
+  reports(after);
+  mm_kfence_table_stats(&final, NULL, NULL);
+  ok = ok && fails == 0 && errors == 0 && reuse > 0 &&
+       after[OVERFLOW] == before[OVERFLOW] && after[UAF] == before[UAF] &&
+       after[DOUBLE_FREE] == before[DOUBLE_FREE];
+  printf("KFENCE PRESSURE SUMMARY held=%d tracked_held=%d "
+         "dropped_delta=%u churn=%d reuse_hits=%d "
+         "alloc_fails=%d content_errors=%d report_delta=%u/%u/%u "
+         "verdict=%s\n", held, tracked, final - dropped, PRESSURE_CHURN,
+         reuse, fails, errors, after[OVERFLOW] - before[OVERFLOW],
+         after[UAF] - before[UAF], after[DOUBLE_FREE] - before[DOUBLE_FREE],
+         ok ? "PASS" : "FAIL");
+  return ok ? EXIT_SUCCESS : EXIT_FAILURE;
+}
+
 #ifndef CONFIG_DISABLE_PTHREAD
 static unsigned int conc_rand(FAR unsigned int *seed)
 {
@@ -1158,7 +1452,7 @@ static FAR void *conc_worker(FAR void *arg)
   unsigned int counts[NFAULTS];
   int i;
 
-  /* The caller opens the gate only after creating all six workers. */
+  /* The caller opens the gate only after creating all workers. */
 
   pthread_rwlock_rdlock(&run->gate);
   if (!run->ready)
@@ -1208,11 +1502,11 @@ done:
   return worker;
 }
 
-static int kfence_conc(void)
+static int kfence_conc(int tasks)
 {
   FAR struct conc_worker_s *worker;
   FAR struct conc_run_s *run;
-  pthread_t threads[CONC_TASKS];
+  pthread_t threads[CONC_MAX];
   pthread_attr_t attr;
   unsigned int before[NFAULTS];
   unsigned int delta[NFAULTS];
@@ -1257,11 +1551,11 @@ static int kfence_conc(void)
       goto destroy_attr;
     }
 
-  printf("KFENCE CONC start tasks=%d iters=%d\n", CONC_TASKS, CONC_ITERS);
+  printf("KFENCE CONC start tasks=%d iters=%d\n", tasks, CONC_ITERS);
   mm_kfence_stats();
   reports(before);
   pthread_rwlock_wrlock(&run->gate);
-  for (count = 0; count < CONC_TASKS; count++)
+  for (count = 0; count < tasks; count++)
     {
       worker = &run->workers[count];
       worker->run = run;
@@ -1274,7 +1568,7 @@ static int kfence_conc(void)
         }
     }
 
-  run->ready = count == CONC_TASKS;
+  run->ready = count == tasks;
   pthread_rwlock_unlock(&run->gate);
   for (i = 0; i < count; i++)
     {
@@ -1599,6 +1893,61 @@ out:
   return leak_verdict("GDEMO", total, 379, ok);
 }
 
+static bool leak_fdemo_scan(FAR int *total, int scan, int warnings,
+                            int old, int fresh, int pending)
+{
+  int shown_old;
+  int shown_new;
+  int deferred;
+  int wait;
+
+  if (!leak_scan(total, warnings) ||
+      mm_kfence_leak_scan_stats(&shown_old, &shown_new,
+                                &deferred, &wait) != 1)
+    {
+      return false;
+    }
+
+  printf("KFENCE LEAK FDEMO scan%d shown_pending=%d shown_new=%d "
+         "deferred=%d max_pending_wait=%d\n",
+         scan, shown_old, shown_new, deferred, wait);
+  return shown_old == old && shown_new == fresh && deferred == pending &&
+         (scan != 3 || wait >= 1);
+}
+
+/* Five fresh groups grow after seven older warnings were deferred.
+ * Check that pending warnings get all five display slots first.
+ */
+
+static int kfence_leak_fdemo(void)
+{
+  FAR void *blocks[2 * FDEMO_SITES] =
+  {
+    NULL
+  };
+
+  FAR void **growth = blocks + FDEMO_SITES;
+  int total = 0;
+  bool ok;
+
+  if (mm_kfence_leak_try_start(-1) < 0)
+    {
+      return EXIT_FAILURE;
+    }
+
+  ok = leak_gdemo_alloc(blocks, 0, FDEMO_SITES, 64) &&
+       leak_fdemo_scan(&total, 1, 0, 0, 0, 0) && usleep(2200000) == 0 &&
+       leak_gdemo_alloc(growth, 5, FDEMO_SITES, 256) &&
+       leak_fdemo_scan(&total, 2, 12, 0, 5, 7) &&
+       leak_gdemo_alloc(growth, 0, 5, 256) &&
+       leak_fdemo_scan(&total, 3, 12, 5, 0, 7) &&
+       leak_fdemo_scan(&total, 4, 7, 5, 0, 2) &&
+       leak_fdemo_scan(&total, 5, 2, 2, 0, 0);
+  ok = mm_kfence_leak_stop() == 0 && ok;
+  leak_cleanup(blocks, 2 * FDEMO_SITES);
+  return leak_verdict("FDEMO", total, 33, ok);
+}
+
 /* Use distinct marker stores so that optimization cannot fold these
  * equal-size allocation sites into one function.  The stable group uses
  * the existing cache allocator.
@@ -1726,6 +2075,13 @@ out:
 }
 
 #ifndef CONFIG_DISABLE_PTHREAD
+static noinline_function FAR void *leak_calib_exit_alloc(int i)
+{
+  FAR void * volatile p = malloc(96 + i * 16);
+
+  return p;
+}
+
 /* Start the worker before observation so its stack is excluded. The
  * caller owns all objects, including those left by an exited worker.
  */
@@ -1745,8 +2101,16 @@ static FAR void *leak_worker(FAR void *arg)
 
       for (i = worker->first; i < worker->first + GROW_SIZE / 2; i++)
         {
-          worker->blocks[i] = worker->fixed ? leak_sdemo_backlog_alloc() :
-                              leak_demo_leak_alloc(i);
+          if (worker->calibration)
+            {
+              worker->blocks[i] = leak_calib_exit_alloc(i);
+            }
+          else
+            {
+              worker->blocks[i] = worker->fixed ?
+                                  leak_sdemo_backlog_alloc() :
+                                  leak_demo_leak_alloc(i);
+            }
         }
 
       pthread_barrier_wait(&worker->barrier);
@@ -1962,6 +2326,325 @@ static int kfence_leak_task_demo(bool boundary)
        leak_task_epochs(boundary, &total);
   return leak_verdict(boundary ? "BDEMO" : "PDEMO", total, 1, ok);
 }
+
+/* Match the five workloads by the distinct count and byte total at each
+ * scan. Populate the result from the scanner, rejecting missing or
+ * ambiguous matches. Scores in the reference table are assertions only.
+ */
+
+static bool calib_read(FAR const struct calib_shape_s *shapes,
+                       FAR struct calib_result_s *results, int scan)
+{
+  unsigned long long bytes;
+  unsigned int count;
+  unsigned int first;
+  int score;
+  int i;
+  int j;
+
+  for (i = 0; i < CALIB_SHAPES; i++)
+    {
+      results[i].score[scan] = -1;
+    }
+
+  for (j = 0; ; j++)
+    {
+      if (mm_kfence_leak_last_group(j, NULL, &count, &bytes, &score,
+                                    NULL, &first) < 0)
+        {
+          break;
+        }
+
+      for (i = 0; i < CALIB_SHAPES; i++)
+        {
+          if (shapes[i].count[scan] == count &&
+              shapes[i].bytes[scan] == bytes)
+            {
+              if (results[i].score[scan] >= 0)
+                {
+                  return false;
+                }
+
+              results[i].score[scan] = score;
+              results[i].first = first;
+            }
+        }
+    }
+
+  for (i = 0; i < CALIB_SHAPES; i++)
+    {
+      if (results[i].score[scan] < 0)
+        {
+          return false;
+        }
+    }
+
+  return true;
+}
+
+static bool calib_summary(FAR const struct calib_shape_s *shapes,
+                          FAR const struct calib_result_s *results,
+                          int total)
+{
+  int threshold = CONFIG_MM_KFENCE_LEAK_THRESHOLD;
+  int legal = 0;
+  int abnormal = INT_MAX;
+  int peak;
+  int i;
+  int j;
+  bool ok = true;
+
+  for (i = 0; i < CALIB_SHAPES; i++)
+    {
+      peak = 0;
+      for (j = 0; j < CALIB_SCANS; j++)
+        {
+          if (results[i].score[j] > peak)
+            {
+              peak = results[i].score[j];
+            }
+
+          if (results[i].score[j] != shapes[i].expected[j])
+            {
+              ok = false;
+            }
+        }
+
+      if (results[i].first != shapes[i].first)
+        {
+          ok = false;
+        }
+
+      printf("KFENCE LEAK CALIB %-17s class=%s scan1=%d "
+             "scan2=%d scan3=%d max=%d first_over_scan=%u\n",
+             shapes[i].name, i < 2 ? "legal" : "abnormal",
+             results[i].score[0], results[i].score[1], results[i].score[2],
+             peak, results[i].first);
+      if (i < 2 && peak > legal)
+        {
+          legal = peak;
+        }
+      else if (i >= 2 && peak < abnormal)
+        {
+          abnormal = peak;
+        }
+    }
+
+  printf("KFENCE LEAK CALIB separation legal_max=%d threshold=%d "
+         "abnormal_min_warn=%d warnings=%d expect_warnings=3\n",
+         legal, threshold, abnormal, total);
+  return ok && legal < threshold && threshold < abnormal;
+}
+
+/* Measure two legitimate workloads and three warning cases together.
+ * Reuse distinct, non-inlined allocation sites. Create the worker before
+ * observation and join it before scan two to exercise task exit.
+ */
+
+static int kfence_leak_calib(void)
+{
+  static const struct calib_shape_s shapes[CALIB_SHAPES] =
+  {
+    {
+      "legal-cache",
+      {
+        8, 8, 8
+      },
+      {
+        512, 512, 512
+      },
+      {
+        0, 20, 20
+      },
+      0
+    },
+    {
+      "warmup-fallback",
+      {
+        4, 16, 8
+      },
+      {
+        192, 768, 384
+      },
+      {
+        0, 50, 20
+      },
+      0
+    },
+    {
+      "same-size-backlog",
+      {
+        10, 20, 30
+      },
+      {
+        640, 1280, 1920
+      },
+      {
+        0, 50, 70
+      },
+      3
+    },
+    {
+      "varlen-backlog",
+      {
+        10, 20, 20
+      },
+      {
+        2000, 5600, 5600
+      },
+      {
+        0, 70, 20
+      },
+      2
+    },
+    {
+      "task-exit",
+      {
+        10, 20, 20
+      },
+      {
+        1680, 4960, 4960
+      },
+      {
+        0, 100, 50
+      },
+      2
+    }
+  };
+
+  FAR void *cache[CACHE_SIZE] =
+  {
+    NULL
+  };
+
+  FAR void *warmup[SDEMO_WARMUP] =
+  {
+    NULL
+  };
+
+  FAR void *backlog[SDEMO_BACKLOG] =
+  {
+    NULL
+  };
+
+  FAR void *varlen[GROW_SIZE] =
+  {
+    NULL
+  };
+
+  struct calib_result_s results[CALIB_SHAPES];
+  struct leak_worker_s worker;
+  pthread_t tid;
+  bool active = false;
+  bool joined = false;
+  bool ok = false;
+  int total = 0;
+  int verbose = -1;
+  int i;
+
+  memset(&worker, 0, sizeof(worker));
+  worker.calibration = true;
+  if (pthread_barrier_init(&worker.barrier, NULL, 2) != 0)
+    {
+      return EXIT_FAILURE;
+    }
+
+  if (pthread_create(&tid, NULL, leak_worker, &worker) != 0)
+    {
+      pthread_barrier_destroy(&worker.barrier);
+      return EXIT_FAILURE;
+    }
+
+  if (mm_kfence_leak_try_start(-1) < 0)
+    {
+      goto out;
+    }
+
+  active = true;
+  verbose = mm_kfence_leak_set_verbose(1);
+  if (verbose < 0)
+    {
+      goto out;
+    }
+
+  for (i = 0; i < CACHE_SIZE; i++)
+    {
+      cache[i] = leak_demo_cache_alloc();
+    }
+
+  for (i = 0; i < 4; i++)
+    {
+      warmup[i] = leak_bdemo_flat(48);
+    }
+
+  for (i = 0; i < 10; i++)
+    {
+      backlog[i] = leak_sdemo_backlog_alloc();
+      varlen[i] = leak_bdemo_rising(128 + 16 * i);
+    }
+
+  if (!leak_worker_grow(&worker, 0) || !leak_scan(&total, 0) ||
+      !calib_read(shapes, results, 0) || usleep(2200000) != 0)
+    {
+      goto out;
+    }
+
+  for (i = 4; i < SDEMO_WARMUP; i++)
+    {
+      warmup[i] = leak_bdemo_flat(48);
+    }
+
+  for (i = 10; i < GROW_SIZE; i++)
+    {
+      backlog[i] = leak_sdemo_backlog_alloc();
+      varlen[i] = leak_bdemo_rising(128 + 16 * i);
+    }
+
+  if (!leak_worker_grow(&worker, GROW_SIZE / 2))
+    {
+      goto out;
+    }
+
+  joined = true;
+  if (!leak_worker_stop(&worker, tid) || !leak_scan(&total, 2) ||
+      !calib_read(shapes, results, 1))
+    {
+      goto out;
+    }
+
+  for (i = 20; i < SDEMO_BACKLOG; i++)
+    {
+      backlog[i] = leak_sdemo_backlog_alloc();
+    }
+
+  leak_cleanup(warmup + 8, SDEMO_WARMUP - 8);
+  ok = leak_scan(&total, 1) && calib_read(shapes, results, 2) &&
+       calib_summary(shapes, results, total);
+
+out:
+  if (active)
+    {
+      ok = mm_kfence_leak_stop() == 0 && ok;
+    }
+
+  if (verbose >= 0)
+    {
+      ok = mm_kfence_leak_set_verbose(verbose) >= 0 && ok;
+    }
+
+  if (!joined)
+    {
+      leak_worker_stop(&worker, tid);
+    }
+
+  pthread_barrier_destroy(&worker.barrier);
+  leak_cleanup(worker.blocks, GROW_SIZE);
+  leak_cleanup(cache, CACHE_SIZE);
+  leak_cleanup(warmup, SDEMO_WARMUP);
+  leak_cleanup(backlog, SDEMO_BACKLOG);
+  leak_cleanup(varlen, GROW_SIZE);
+  return leak_verdict("CALIB", total, 3, ok);
+}
 #endif
 
 /* Retain one site across the initial allocation and later backlog. */
@@ -2142,6 +2825,112 @@ static long long leak_bench_us(void)
   return (long long)ts.tv_sec * 1000000 + ts.tv_nsec / 1000;
 }
 
+/* Use a volatile byte store to retain every pair in optimized builds.
+ * Exclude observer start and stop from both timings.
+ */
+
+static long long offbench_churn(void)
+{
+  long long start;
+  long long end;
+  FAR unsigned char *p;
+  int i;
+
+  start = leak_bench_us();
+  if (start < 0)
+    {
+      return -1;
+    }
+
+  for (i = 0; i < OFFBENCH_ITERS; i++)
+    {
+      p = malloc(64);
+      if (p == NULL)
+        {
+          return -1;
+        }
+
+      *(FAR volatile unsigned char *)p = (unsigned char)i;
+      free(p);
+    }
+
+  end = leak_bench_us();
+  if (end <= start || end - start > UINT32_MAX)
+    {
+      return -1;
+    }
+
+  return end - start;
+}
+
+static long long offbench_median(FAR long long *samples)
+{
+  int i;
+  int j;
+
+  for (i = 1; i < OFFBENCH_RUNS; i++)
+    {
+      long long value = samples[i];
+
+      for (j = i; j > 0 && samples[j - 1] > value; j--)
+        {
+          samples[j] = samples[j - 1];
+        }
+
+      samples[j] = value;
+    }
+
+  return samples[OFFBENCH_RUNS / 2];
+}
+
+static int kfence_leak_offbench(void)
+{
+  long long off[OFFBENCH_RUNS];
+  long long on[OFFBENCH_RUNS];
+  long long inactive;
+  long long active;
+  int i;
+
+  if (CONFIG_MM_KFENCE_SAMPLE_N != 1 || mm_kfence_leak_is_active() != 0)
+    {
+      printf("KFENCE OFFBENCH requires full tracking and no session\n");
+      return EXIT_FAILURE;
+    }
+
+  if (offbench_churn() < 0)
+    {
+      return EXIT_FAILURE;
+    }
+
+  for (i = 0; i < OFFBENCH_RUNS; i++)
+    {
+      off[i] = offbench_churn();
+      if (off[i] < 0 || mm_kfence_leak_try_start(-1) < 0)
+        {
+          return EXIT_FAILURE;
+        }
+
+      on[i] = offbench_churn();
+      if (mm_kfence_leak_stop() < 0 || on[i] < 0)
+        {
+          return EXIT_FAILURE;
+        }
+
+      printf("KFENCE OFFBENCH round=%d off_us=%lu on_us=%lu iters=%d\n",
+             i, (unsigned long)off[i], (unsigned long)on[i],
+             OFFBENCH_ITERS);
+    }
+
+  inactive = offbench_median(off);
+  active = offbench_median(on);
+  printf("KFENCE OFFBENCH SUMMARY iters=%d off_median_ns_per_op=%ld "
+         "on_median_ns_per_op=%ld delta_ns_per_op=%ld verdict=PASS\n",
+         OFFBENCH_ITERS, (long)(inactive * 1000 / OFFBENCH_ITERS),
+         (long)(active * 1000 / OFFBENCH_ITERS),
+         (long)((active - inactive) * 1000 / OFFBENCH_ITERS));
+  return EXIT_SUCCESS;
+}
+
 /* Time the whole scan, including GROUP lines and the scan summary. */
 
 static bool leak_bench_scans(FAR const char *name)
@@ -2283,6 +3072,11 @@ out:
 int main(int argc, FAR char *argv[])
 {
   int count = 100;
+  int n = 10;
+  int blocks = 10000;
+#ifndef CONFIG_DISABLE_PTHREAD
+  int tasks = CONC_TASKS;
+#endif
 #ifdef CONFIG_MM_KFENCE_LEAK
   int pid = -1;
 #endif
@@ -2310,6 +3104,23 @@ int main(int argc, FAR char *argv[])
       return kfence_oom();
     }
 
+  if (argc >= 2 && argc <= 4 && strcmp(argv[1], "phase") == 0 &&
+      (argc < 3 || parse_number(argv[2], 2, 1000, &n)) &&
+      (argc < 4 || parse_number(argv[3], 100, 1000000, &blocks)))
+    {
+      return kfence_phase(n, blocks);
+    }
+
+  if (argc == 2 && strcmp(argv[1], "report") == 0)
+    {
+      return kfence_report();
+    }
+
+  if (argc == 2 && strcmp(argv[1], "pressure") == 0)
+    {
+      return kfence_pressure();
+    }
+
   if (argc == 2 && strcmp(argv[1], "evict") == 0)
     {
       return kfence_evict();
@@ -2322,9 +3133,10 @@ int main(int argc, FAR char *argv[])
     }
 
 #ifndef CONFIG_DISABLE_PTHREAD
-  if (argc == 2 && strcmp(argv[1], "conc") == 0)
+  if ((argc == 2 || argc == 3) && strcmp(argv[1], "conc") == 0 &&
+      (argc == 2 || parse_number(argv[2], 3, CONC_MAX, &tasks)))
     {
-      return kfence_conc();
+      return kfence_conc(tasks);
     }
 #endif
 
@@ -2332,6 +3144,16 @@ int main(int argc, FAR char *argv[])
   if (argc == 2 && strcmp(argv[1], "leak-bench") == 0)
     {
       return kfence_leak_bench();
+    }
+
+  if (argc == 2 && strcmp(argv[1], "leak-offbench") == 0)
+    {
+      return kfence_leak_offbench();
+    }
+
+  if (argc == 2 && strcmp(argv[1], "leak-fdemo") == 0)
+    {
+      return kfence_leak_fdemo();
     }
 
   if (argc == 2 && strcmp(argv[1], "leak-demo") == 0)
@@ -2365,6 +3187,11 @@ int main(int argc, FAR char *argv[])
     }
 
 #ifndef CONFIG_DISABLE_PTHREAD
+  if (argc == 2 && strcmp(argv[1], "leak-calib") == 0)
+    {
+      return kfence_leak_calib();
+    }
+
   if (argc == 2 && strcmp(argv[1], "leak-edemo") == 0)
     {
       return kfence_leak_demo(true);
@@ -2414,17 +3241,20 @@ int main(int argc, FAR char *argv[])
 
   printf("Usage: kfence stats | legal | cases | oom | evict | "
          "inject [1..%d]\n", INJECT_MAX);
+  printf("       kfence report | pressure | phase [n] [blocks]\n");
 #ifndef CONFIG_DISABLE_PTHREAD
-  printf("       kfence conc\n");
+  printf("       kfence conc [tasks 3..%d]\n", CONC_MAX);
 #endif
 #ifdef CONFIG_MM_KFENCE_LEAK
   printf("       kfence leak start [pid] | leak scan | leak stop\n");
   printf("       kfence leak summary | leak verbose\n");
   printf("       kfence leak-auto [count] [interval_ms] [pid]\n");
   printf("       kfence leak-demo | leak-gdemo | leak-sdemo | leak-bench\n");
-  printf("       kfence leak-cdemo | leak-rdemo\n");
+  printf("       kfence leak-cdemo | leak-rdemo | leak-fdemo\n");
+  printf("       kfence leak-offbench\n");
 #ifndef CONFIG_DISABLE_PTHREAD
   printf("       kfence leak-edemo | leak-pdemo | leak-bdemo\n");
+  printf("       kfence leak-calib\n");
 #endif
 #endif
   return EXIT_FAILURE;

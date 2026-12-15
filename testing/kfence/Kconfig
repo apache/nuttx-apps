@@ -37,6 +37,9 @@ config TESTING_KFENCE
 		The oom command checks allocation retry after draining the
 		quarantine. It needs the default budget and a large test heap.
 		The evict command checks tail guards at quarantine eviction.
+		Use report to compare exact and regional offsets. Pressure
+		fills the tracking table and checks address reuse. Phase
+		compares rotating and fixed sampling offsets.
 		Enable MM_KFENCE_LEAK for manual scans and growth demos.
 		The leak-gdemo command exercises the group and warning limits
 		with 387 live blocks from 129 allocation sites.
@@ -44,10 +47,13 @@ config TESTING_KFENCE
 		growth and a temporary increase over three scans.
 		The leak-cdemo and leak-rdemo commands test burst recovery
 		and resizing. Use leak-auto for a bounded scan sequence.
-		The leak-bench command measures scans with verbose output.
-		With pthreads, conc runs six concurrent workers. The commands
-		leak-edemo, leak-pdemo and leak-bdemo check task exit, PID
-		filtering and scoring boundaries.
+		Use leak-fdemo to check deferred warning order. Leak-bench
+		times scans with verbose output. Leak-offbench measures the
+		extra bookkeeping cost of observing allocations without scans.
+		With pthreads, conc runs 3 to 16 workers, defaulting to six.
+		The commands leak-edemo, leak-pdemo and leak-bdemo check task
+		exit, PID filtering and scoring boundaries. Use leak-calib to
+		check default scores and first crossings across five workloads.
 
 if TESTING_KFENCE
 
