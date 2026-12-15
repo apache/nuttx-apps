@@ -48,7 +48,9 @@ static DEFINE_PER_CPU_BSS_BMP(pthread_mutex_t, mut);
 static void thread_inner(int id, int level)
 {
   int status;
+
   if (level < NRECURSIONS)
+
     {
       /* Take the mutex */
 
