@@ -22,26 +22,36 @@
 
 include $(APPDIR)/Make.defs
 
-NANOPB_VERSION = $(CONFIG_NETUTILS_NANOPB_VERSION)
-ifeq ($(CONFIG_HOST_WINDOWS),y)
-	NANOPB_NAME = nanopb-$(NANOPB_VERSION)-windows-x86
+NANOPB_VERSION = $(patsubst "%",%,$(strip $(CONFIG_NETUTILS_NANOPB_VERSION)))
+NANOPB_URL     = https://github.com/nanopb/nanopb/releases/download/nanopb-$(NANOPB_VERSION)
+NANOPB_UNPACK  = nanopb
+NANOPB_SRCDIR  = $(NANOPB_UNPACK)
+
+# The example needs the generator, that is only in the packages of each host.
+# The library only needs the sources.
+
+ifeq ($(CONFIG_NETUTILS_NANOPB_EXAMPLE),)
+NANOPB_NAME = nanopb-$(NANOPB_VERSION)
+else ifeq ($(CONFIG_HOST_WINDOWS),y)
+NANOPB_NAME = nanopb-$(NANOPB_VERSION)-windows-x86
 else ifeq ($(CONFIG_HOST_LINUX),y)
-	NANOPB_NAME = nanopb-$(NANOPB_VERSION)-linux-x86
+NANOPB_NAME = nanopb-$(NANOPB_VERSION)-linux-x86
 else
-	NANOPB_NAME = nanopb-$(NANOPB_VERSION)-macosx-x86
+NANOPB_NAME = nanopb-$(NANOPB_VERSION)-macosx-$(shell uname -m)
 endif
 
-NANOPB_TARBALL	= $(NANOPB_NAME).tar.gz
-NANOPB_UNPACK	= nanopb
-NANOPB_SRCDIR	= $(NANOPB_UNPACK)
+NANOPB_TARBALL = $(NANOPB_NAME).tar.gz
 
 $(NANOPB_TARBALL):
 	$(Q) echo "Downloading $(NANOPB_TARBALL)"
-	$(Q) curl -O -L https://jpa.kapsi.fi/nanopb/download/$(NANOPB_TARBALL)
+	$(Q) curl -f -O -L $(NANOPB_URL)/$(NANOPB_TARBALL)
+
+# The name of the top directory is not the same in all the packages
 
 $(NANOPB_UNPACK): $(NANOPB_TARBALL)
-	$(Q) tar zxf $(NANOPB_TARBALL)
-	$(Q) mv $(NANOPB_NAME) $(NANOPB_UNPACK)
+	$(Q) mkdir -p $(NANOPB_UNPACK).tmp
+	$(Q) tar zxf $(NANOPB_TARBALL) -C $(NANOPB_UNPACK).tmp --strip-components=1
+	$(Q) mv $(NANOPB_UNPACK).tmp $(NANOPB_UNPACK)
 	$(Q) mv $(NANOPB_TARBALL) $(NANOPB_UNPACK)
 
 ifeq ($(wildcard $(NANOPB_UNPACK)),)

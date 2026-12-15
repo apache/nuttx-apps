@@ -36,7 +36,7 @@ if NETUTILS_NANOPB
 
 config NETUTILS_NANOPB_VERSION
 	string "Nanopb Version"
-	default "0.4.8"
+	default "0.4.9.3"
 
 config NETUTILS_NANOPB_EXAMPLE
 	tristate "Enable Nanopb example"
