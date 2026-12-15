@@ -477,10 +477,14 @@ void aio_test(void)
       if (ret < 0)
         {
           int status = sigwaitinfo(&set, NULL);
+
           if (status < 0)
+
             {
               int errcode = errno;
+
               if (errcode == EINTR)
+
                 {
                   printf("  Interrupted by a signal)\n");
                 }
@@ -545,10 +549,14 @@ void aio_test(void)
       if (ret < 0)
         {
           int status = sigwaitinfo(&set, NULL);
+
           if (status < 0)
+
             {
               int errcode = errno;
+
               if (errcode == EINTR)
+
                 {
                   printf("aio_test: Interrupted by a signal\n");
                 }

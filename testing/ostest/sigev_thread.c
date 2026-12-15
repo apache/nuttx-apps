@@ -126,7 +126,9 @@ void sigev_thread_test(void)
       if (status < 0)
         {
           int error = errno;
+
           if (error == EINTR)
+
             {
               printf("sigev_thread_test: sem_wait() interrupted by "
                      "signal\n");

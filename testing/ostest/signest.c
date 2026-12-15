@@ -107,7 +107,9 @@ static bool signest_catchable(int signo)
 static void interfere_action(int signo)
 {
   pthread_t pid = pthread_self();
+
   if (pid != g_interferepid)
+
     {
       printf("interfere_action: Delivered to wrong TID %d, expected %d\n",
              pid, g_interferepid);
@@ -120,7 +122,9 @@ static void waiter_action(int signo)
   int nest_level;
 
   pthread_t pid = pthread_self();
+
   if (pid != g_waiterpid)
+
     {
       printf("waiter_action: Delivered to wrong TID %d, expected %d\n",
              pid, g_waiterpid);
