@@ -38,6 +38,13 @@ config NETUTILS_NANOPB_VERSION
 	string "Nanopb Version"
 	default "0.4.9.3"
 
+config NETUTILS_NANOPB_MALLOC
+	bool "Support fields allocated dynamically"
+	default n
+	---help---
+		Build the library with PB_ENABLE_MALLOC, for messages that have
+		fields of the type FT_POINTER.
+
 config NETUTILS_NANOPB_EXAMPLE
 	tristate "Enable Nanopb example"
 	default n
