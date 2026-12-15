@@ -545,6 +545,14 @@ int disconn_main(int argc, char *argv[])
 
   boardctl(BOARDIOC_USBDEV_CONTROL, (uintptr_t)&ctrl);
 
+  ctrl.usbdev   = BOARDIOC_USBDEV_COMPOSITE;
+  ctrl.action   = BOARDIOC_USBDEV_UNINITIALIZE;
+  ctrl.instance = 0;
+  ctrl.config   = config;
+  ctrl.handle   = &g_composite.cmphandle;
+
+  boardctl(BOARDIOC_USBDEV_CONTROL, (uintptr_t)&ctrl);
+
   g_composite.cmphandle = NULL;
   printf("disconn_main: Disconnected\n");
   check_test_memory_usage("After boardctl(BOARDIOC_USBDEV_CONTROL)");
