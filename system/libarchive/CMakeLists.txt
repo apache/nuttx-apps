@@ -59,8 +59,14 @@ if(CONFIG_UTILS_LIBARCHIVE)
   # Flags
   # ############################################################################
 
-  set(CFLAGS -Wno-undef -Wno-varargs -DHAVE_CONFIG_H=1
-             -D__LIBARCHIVE_CONFIG_H_INCLUDED=1 -UMAX_SIGNO)
+  set(CFLAGS
+      -Wno-undef
+      -Wno-varargs
+      -DHAVE_CONFIG_H=1
+      -D__LIBARCHIVE_CONFIG_H_INCLUDED=1
+      -UMAX_SIGNO
+      -DZIP_UNCOMPRESSED_BUFFER_SIZE=${CONFIG_UTILS_LIBARCHIVE_ZIP_DEFLATE_BUFSIZE}
+  )
 
   # ############################################################################
   # Sources

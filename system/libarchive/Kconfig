@@ -89,6 +89,14 @@ config UTILS_LIBARCHIVE_ZIP64
 	---help---
 		Enable Zip64 extension for large files (>4GB) and archives with >65535 entries.
 
+config UTILS_LIBARCHIVE_ZIP_DEFLATE_BUFSIZE
+	int "ZIP deflate decompression buffer size"
+	default 262144
+	---help---
+		Output buffer allocated per open deflate entry. Every file read
+		through zipfs holds its own buffer, so images with a small heap
+		can lower it at the cost of more inflate iterations.
+
 config UTILS_LIBARCHIVE_ZIP_XL_FIELD
 	bool "Enable experimental 'xl' field support"
 	default n
