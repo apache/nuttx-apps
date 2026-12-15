@@ -1083,7 +1083,7 @@ int cmd_chown(FAR struct nsh_vtbl_s *vtbl, int argc, FAR char **argv)
  * Name: cmd_dmesg
  ****************************************************************************/
 
-#if defined(CONFIG_SYSLOG_DEVPATH) && !defined(CONFIG_NSH_DISABLE_DMESG)
+#if defined(CONFIG_RAMLOG_DEVPATH) && !defined(CONFIG_NSH_DISABLE_DMESG)
 int cmd_dmesg(FAR struct nsh_vtbl_s *vtbl, int argc, FAR char **argv)
 {
   int ret = ERROR;
@@ -1095,13 +1095,13 @@ int cmd_dmesg(FAR struct nsh_vtbl_s *vtbl, int argc, FAR char **argv)
       switch (option)
         {
           case 'c':
-            ret = nsh_catfile_oflags(vtbl, argv[0], CONFIG_SYSLOG_DEVPATH,
+            ret = nsh_catfile_oflags(vtbl, argv[0], CONFIG_RAMLOG_DEVPATH,
                                      O_RDONLY | O_CLOEXEC | O_NONBLOCK);
 
             /* Go through */
 
           case 'C':
-            fd = open(CONFIG_SYSLOG_DEVPATH, O_RDONLY);
+            fd = open(CONFIG_RAMLOG_DEVPATH, O_RDONLY);
             if (fd < 0)
               {
                 nsh_error(vtbl, g_fmtcmdfailed, argv[0], "open", NSH_ERRNO);
@@ -1120,7 +1120,7 @@ int cmd_dmesg(FAR struct nsh_vtbl_s *vtbl, int argc, FAR char **argv)
     }
   else
     {
-      ret = nsh_catfile_oflags(vtbl, argv[0], CONFIG_SYSLOG_DEVPATH,
+      ret = nsh_catfile_oflags(vtbl, argv[0], CONFIG_RAMLOG_DEVPATH,
                                O_RDONLY | O_CLOEXEC | O_NONBLOCK);
     }
 
