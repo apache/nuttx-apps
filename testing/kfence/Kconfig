@@ -31,7 +31,9 @@ config TESTING_KFENCE
 	---help---
 		Build the kfence command for an isolated debug system. The
 		regression tests include intentional faults on tracked blocks.
-		Run them without other heap users and with sampling set to one.
+		Run them without other heap users. Use full tracking for all
+		demos with the default scores. The inject command also works
+		with sampling and checks reports for each tracked target.
 		The oom command checks allocation retry after draining the
 		quarantine. It needs the default budget and a large test heap.
 		The evict command checks tail guards at quarantine eviction.
@@ -40,9 +42,12 @@ config TESTING_KFENCE
 		with 387 live blocks from 129 allocation sites.
 		The leak-sdemo command compares a stable cache, sustained
 		growth and a temporary increase over three scans.
-		The leak-bench command measures scan times with console output.
-		With pthreads, conc runs six concurrent workers and leak-edemo
-		checks the task exit signal.
+		The leak-cdemo and leak-rdemo commands test burst recovery
+		and resizing. Use leak-auto for a bounded scan sequence.
+		The leak-bench command measures scans with verbose output.
+		With pthreads, conc runs six concurrent workers. The commands
+		leak-edemo, leak-pdemo and leak-bdemo check task exit, PID
+		filtering and scoring boundaries.
 
 if TESTING_KFENCE
 

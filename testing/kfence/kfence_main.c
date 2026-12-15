@@ -46,7 +46,9 @@
  * Pre-processor Definitions
  ****************************************************************************/
 
-#define INJECT_MAX 1000
+#define INJECT_MAX       1000
+#define INJECT_BATCH     16
+#define INJECT_FLUSH_MAX 200000
 #define CHURN_MAX  40
 #define CACHE_SIZE 8
 #define GROW_SIZE  20
@@ -67,6 +69,7 @@
 #  define GDEMO_BLOCKS (3 * GDEMO_SITES)
 #  define SDEMO_BACKLOG 30
 #  define SDEMO_WARMUP  16
+#  define CDEMO_WARMUP  20
 #  define BENCH_SITES    128
 #  define BENCH_PER_SITE 6
 #  define BENCH_SCANS    5
@@ -127,7 +130,25 @@ struct suite_s
   int skipped;
 };
 
+struct inject_s
+{
+  unsigned int tracked;
+  unsigned int attributed;
+  unsigned int immediate;
+  unsigned int flush;
+};
+
 #ifndef CONFIG_DISABLE_PTHREAD
+#  ifdef CONFIG_MM_KFENCE_LEAK
+struct leak_worker_s
+{
+  pthread_barrier_t barrier;
+  FAR void *blocks[GROW_SIZE];
+  int first;
+  bool fixed;
+};
+#  endif
+
 struct conc_block_s
 {
   FAR void *data;
@@ -234,51 +255,111 @@ static bool churn(size_t size, int count)
   return i == count;
 }
 
-/* Never inject into a sampled-out or dropped allocation. Only the target
- * contributes to the tracked count, not the additional churn allocations.
+/* Keep one batch alive together so that a report's address is unique.
+ * Capture the report sequence after allocation and before any control.
+ * Never inject into an untracked allocation.
  */
 
-static bool inject_one(enum fault_e fault, FAR unsigned int *tracked)
+static bool inject_batch(enum fault_e fault, int count, unsigned int base,
+                         FAR struct inject_s *run)
 {
   static const size_t sizes[NFAULTS] =
   {
     32, 48, 24
   };
 
-  FAR unsigned char *p;
-  bool active;
+  static const int types[NFAULTS] =
+  {
+    MM_KFENCE_RPT_OVERFLOW, MM_KFENCE_RPT_UAF, MM_KFENCE_RPT_DOUBLEFREE
+  };
 
-  p = malloc(sizes[fault]);
-  if (p == NULL)
+  FAR unsigned char *blocks[INJECT_BATCH];
+  uintptr_t targets[INJECT_BATCH];
+  unsigned int counts[NFAULTS];
+  unsigned int sequence;
+  unsigned int iter = 0;
+  unsigned int hits;
+  int i;
+
+  for (i = 0; i < count; i++)
     {
-      return false;
+      blocks[i] = malloc(sizes[fault]);
+      if (blocks[i] == NULL)
+        {
+          while (i > 0)
+            {
+              free(blocks[--i]);
+            }
+
+          return false;
+        }
+
+      memset(blocks[i], 0x5a, sizes[fault]);
+      targets[i] = mm_kfence_is_tracked(blocks[i]) ?
+                   (uintptr_t)blocks[i] : 0;
     }
 
-  memset(p, 0x5a, sizes[fault]);
-  active = mm_kfence_is_tracked(p);
-  if (active)
+  sequence = mm_kfence_report_seq();
+  for (i = 0; i < count; i++)
     {
-      (*tracked)++;
+      if (targets[i] == 0)
+        {
+          free(blocks[i]);
+          continue;
+        }
+
+      run->tracked++;
       if (fault == OVERFLOW)
         {
-          test_write(p, sizes[fault]);
+          test_write(blocks[i], sizes[fault]);
         }
-    }
 
-  test_release(p);
-  if (fault == UAF)
-    {
-      if (active)
+      test_release(blocks[i]);
+      if (fault == UAF)
         {
-          test_write(p, 10);
+          test_write(blocks[i], 10);
         }
-
-      return churn(48, CHURN_MAX);
+      else if (fault == DOUBLE_FREE)
+        {
+          test_release(blocks[i]);
+        }
     }
 
-  if (active && fault == DOUBLE_FREE)
+  /* At the final batch this includes reports from earlier flushes.
+   * A sampled release may not evict a target for many allocations.
+   */
+
+  reports(counts);
+  hits = counts[fault] - base;
+  run->immediate = hits;
+  while (hits < run->tracked && iter < INJECT_FLUSH_MAX)
     {
-      test_release(p);
+      for (i = 0; i < 64 && iter < INJECT_FLUSH_MAX; i++, iter++)
+        {
+          FAR void *p = malloc(48);
+
+          if (p == NULL)
+            {
+              return false;
+            }
+
+          memset(p, 0x44, 48);
+          test_release(p);
+        }
+
+      reports(counts);
+      hits = counts[fault] - base;
+    }
+
+  run->flush += iter;
+  for (i = 0; i < count; i++)
+    {
+      if (targets[i] != 0 &&
+          mm_kfence_report_match((FAR void *)targets[i], types[fault],
+                                 sequence) == 1)
+        {
+          run->attributed++;
+        }
     }
 
   return true;
@@ -291,24 +372,34 @@ static int kfence_inject(int count)
     "overflow", "uaf", "doublefree"
   };
 
+  struct inject_s run;
   unsigned int before[NFAULTS];
   unsigned int after[NFAULTS];
-  unsigned int tracked;
   unsigned int hits;
   unsigned int rate;
   int result = EXIT_SUCCESS;
   int fault;
+  int batch;
+  int done;
   int i;
+  bool ok;
 
   for (fault = 0; fault < NFAULTS; fault++)
     {
-      tracked = 0;
+      memset(&run, 0, sizeof(run));
       reports(before);
-      for (i = 0; i < count; i++)
+      for (done = 0; done < count; done += batch)
         {
-          if (!inject_one(fault, &tracked))
+          batch = count - done;
+          if (batch > INJECT_BATCH)
             {
-              printf("KFENCE INJECT %s ALLOC FAIL at %d\n", names[fault], i);
+              batch = INJECT_BATCH;
+            }
+
+          if (!inject_batch(fault, batch, before[fault], &run))
+            {
+              printf("KFENCE INJECT %s ALLOC FAIL batch=%d\n",
+                     names[fault], done);
               return EXIT_FAILURE;
             }
         }
@@ -316,26 +407,30 @@ static int kfence_inject(int count)
       reports(after);
       hits = after[fault] - before[fault];
       rate = hits * 1000 / count;
-      printf("KFENCE INJECT class=%s n=%d hits=%u rate=%u.%u%% tracked=%u\n",
-             names[fault], count, hits, rate / 10, rate % 10, tracked);
-
+      ok = run.tracked != 0 && run.attributed == run.tracked;
       for (i = 0; i < NFAULTS; i++)
         {
-          if (after[i] - before[i] != (i == fault ? tracked : 0))
+          if (after[i] - before[i] != (i == fault ? run.tracked : 0))
             {
-              result = EXIT_FAILURE;
+              ok = false;
             }
         }
 
-      if (!tracked)
+      printf("KFENCE INJECT class=%s n=%d hits=%u hits_immediate=%u "
+             "rate=%u.%u%% tracked=%u attributed=%u unmatched=%u "
+             "flush=%u verdict=%s\n",
+             names[fault], count, hits, run.immediate, rate / 10,
+             rate % 10, run.tracked, run.attributed,
+             run.tracked - run.attributed, run.flush, ok ? "PASS" : "FAIL");
+      if (!ok)
         {
-          printf("KFENCE INJECT %s SKIP untracked\n", names[fault]);
           result = EXIT_FAILURE;
         }
     }
 
   mm_kfence_stats();
-  printf("KFENCE INJECT DONE\n");
+  printf("KFENCE INJECT DONE verdict=%s\n",
+         result == EXIT_SUCCESS ? "PASS" : "FAIL");
   return result;
 }
 
@@ -1055,7 +1150,12 @@ static FAR void *conc_worker(FAR void *arg)
 {
   FAR struct conc_worker_s *worker = arg;
   FAR struct conc_run_s *run = worker->run;
-  unsigned int tracked = 0;
+  struct inject_s ctrl =
+  {
+    0
+  };
+
+  unsigned int counts[NFAULTS];
   int i;
 
   /* The caller opens the gate only after creating all six workers. */
@@ -1074,7 +1174,9 @@ static FAR void *conc_worker(FAR void *arg)
         {
           pthread_rwlock_unlock(&run->gate);
           pthread_rwlock_wrlock(&run->gate);
-          if (!inject_one(worker->id, &tracked) || tracked != 1)
+          reports(counts);
+          if (!inject_batch(worker->id, 1, counts[worker->id], &ctrl) ||
+              ctrl.tracked != 1 || ctrl.attributed != 1)
             {
               worker->errors++;
             }
@@ -1244,6 +1346,41 @@ out:
 
 #ifdef CONFIG_MM_KFENCE_LEAK
 
+/* Validate each scan before accepting the overall demonstration. */
+
+static bool leak_scan(FAR int *total, int expected)
+{
+  int warnings = mm_kfence_leak_scan();
+
+  if (warnings < 0)
+    {
+      return false;
+    }
+
+  *total += warnings;
+  return warnings == expected;
+}
+
+static int leak_verdict(FAR const char *name, int total,
+                        int expected, bool ok)
+{
+  ok = ok && total == expected;
+  printf("KFENCE LEAK %s DONE warnings=%d expect=%d verdict=%s\n",
+         name, total, expected, ok ? "PASS" : "FAIL");
+  return ok ? EXIT_SUCCESS : EXIT_FAILURE;
+}
+
+static void leak_cleanup(FAR void **blocks, int count)
+{
+  int i;
+
+  for (i = 0; i < count; i++)
+    {
+      free(blocks[i]);
+      blocks[i] = NULL;
+    }
+}
+
 /* Keep both allocation sites visible to the unwinder. A volatile local
  * after malloc also prevents a tail call in optimized builds.
  */
@@ -1272,7 +1409,11 @@ static bool leak_demo_grow(FAR void **growing, bool exit_early)
     {
       if (i == GROW_SIZE / 2)
         {
-          mm_kfence_leak_scan();
+          if (mm_kfence_leak_scan() != 0)
+            {
+              return false;
+            }
+
           if (!exit_early && usleep(2200000) != 0)
             {
               return false;
@@ -1312,10 +1453,15 @@ static int kfence_leak_demo(bool exited)
     NULL
   };
 
-  int result = EXIT_FAILURE;
+  bool ok = false;
+  int total = 0;
   int i;
 
-  mm_kfence_leak_start(-1);
+  if (mm_kfence_leak_try_start(-1) < 0)
+    {
+      return EXIT_FAILURE;
+    }
+
   for (i = 0; i < CACHE_SIZE; i++)
     {
       cache[i] = leak_demo_cache_alloc();
@@ -1349,25 +1495,13 @@ static int kfence_leak_demo(bool exited)
       goto out;
     }
 
-  mm_kfence_leak_scan();
-  result = EXIT_SUCCESS;
+  ok = leak_scan(&total, 1);
 
 out:
-  mm_kfence_leak_stop();
-  for (i = 0; i < CACHE_SIZE; i++)
-    {
-      free(cache[i]);
-    }
-
-  for (i = 0; i < GROW_SIZE; i++)
-    {
-      free(growing[i]);
-    }
-
-  printf("KFENCE LEAK %s %s\n", exited ? "EDEMO" : "DEMO",
-         result == EXIT_SUCCESS ? "DONE" :
-         "ABORT (check allocations, sampling and sleep)");
-  return result;
+  ok = mm_kfence_leak_stop() == 0 && ok;
+  leak_cleanup(cache, CACHE_SIZE);
+  leak_cleanup(growing, GROW_SIZE);
+  return leak_verdict(exited ? "EDEMO" : "DEMO", total, 1, ok);
 }
 
 /* Keep the same call sites across all three allocation rounds. */
@@ -1407,17 +1541,11 @@ static noinline_function bool leak_gdemo_alloc(FAR void **blocks,
   return true;
 }
 
-static void leak_gdemo_scan(int scan)
-{
-  printf("KFENCE LEAK GDEMO scan%d\n", scan);
-  mm_kfence_leak_scan();
-}
-
 static int kfence_leak_gdemo(void)
 {
   FAR void **blocks;
-  int result = EXIT_FAILURE;
-  int i;
+  int total = 0;
+  bool ok = false;
 
   /* Keep the pointer array off the task stack and outside the scan. */
 
@@ -1430,60 +1558,45 @@ static int kfence_leak_gdemo(void)
 
   /* Approach the group limit from below, then exceed it by one. */
 
-  mm_kfence_leak_start(-1);
+  if (mm_kfence_leak_try_start(-1) < 0)
+    {
+      free(blocks);
+      return EXIT_FAILURE;
+    }
+
   if (!leak_gdemo_alloc(blocks, 0, 127, 64))
     {
       goto out;
     }
 
-  leak_gdemo_scan(1);
-  if (!leak_gdemo_alloc(blocks, 127, 128, 64))
+  if (!leak_scan(&total, 0) ||
+      !leak_gdemo_alloc(blocks, 127, 128, 64) ||
+      !leak_scan(&total, 0) ||
+      !leak_gdemo_alloc(blocks, 128, GDEMO_SITES, 64) ||
+      !leak_scan(&total, 0))
     {
       goto out;
     }
 
-  leak_gdemo_scan(2);
-  if (!leak_gdemo_alloc(blocks, 128, GDEMO_SITES, 64))
-    {
-      goto out;
-    }
-
-  leak_gdemo_scan(3);
-
-  /* Grow every group after the age threshold.  Without more allocations,
-   * the fifth scan should still show the next five pending warnings.
+  /* Only five warnings can be shown at once. The next pass without
+   * growth must preserve the other 123 pending warnings.
    */
 
   if (usleep(2200000) != 0 ||
-      !leak_gdemo_alloc(blocks + GDEMO_SITES, 0, GDEMO_SITES, 256))
+      !leak_gdemo_alloc(blocks + GDEMO_SITES, 0, GDEMO_SITES, 256) ||
+      !leak_scan(&total, 128) || !leak_scan(&total, 123) ||
+      !leak_gdemo_alloc(blocks + 2 * GDEMO_SITES, 0, GDEMO_SITES, 512))
     {
       goto out;
     }
 
-  leak_gdemo_scan(4);
-  leak_gdemo_scan(5);
-
-  /* Grow again.  Only the ten groups already shown should be suppressed. */
-
-  if (!leak_gdemo_alloc(blocks + 2 * GDEMO_SITES, 0, GDEMO_SITES, 512))
-    {
-      goto out;
-    }
-
-  leak_gdemo_scan(6);
-  result = EXIT_SUCCESS;
+  ok = leak_scan(&total, 128);
 
 out:
-  mm_kfence_leak_stop();
-  for (i = 0; i < GDEMO_BLOCKS; i++)
-    {
-      free(blocks[i]);
-    }
-
+  ok = mm_kfence_leak_stop() == 0 && ok;
+  leak_cleanup(blocks, GDEMO_BLOCKS);
   free(blocks);
-  printf("KFENCE LEAK GDEMO %s\n", result == EXIT_SUCCESS ? "DONE" :
-         "ABORT (check allocations, sampling and sleep)");
-  return result;
+  return leak_verdict("GDEMO", total, 379, ok);
 }
 
 /* Use distinct marker stores so that optimization cannot fold these
@@ -1522,7 +1635,7 @@ static noinline_function FAR void *leak_sdemo_warmup_alloc(void)
  * over both intervals.  The warmup group shrinks after the second scan.
  */
 
-static int kfence_leak_sdemo(void)
+static int kfence_leak_sdemo(bool contrast)
 {
   FAR void *stable[CACHE_SIZE] =
   {
@@ -1534,17 +1647,25 @@ static int kfence_leak_sdemo(void)
     NULL
   };
 
-  FAR void *warmup[SDEMO_WARMUP] =
+  FAR void *warmup[CDEMO_WARMUP] =
   {
     NULL
   };
 
-  int result = EXIT_FAILURE;
+  int first = contrast ? 10 : 4;
+  int second = contrast ? CDEMO_WARMUP : SDEMO_WARMUP;
+  int last = contrast ? 5 : SDEMO_WARMUP / 2;
+  int total = 0;
+  bool ok = false;
   int scan;
   int i;
 
-  mm_kfence_leak_start(-1);
-  for (i = 0; i < CACHE_SIZE; i++)
+  if (mm_kfence_leak_try_start(-1) < 0)
+    {
+      return EXIT_FAILURE;
+    }
+
+  for (i = 0; !contrast && i < CACHE_SIZE; i++)
     {
       stable[i] = leak_demo_cache_alloc();
       if (stable[i] == NULL || !mm_kfence_is_tracked(stable[i]))
@@ -1566,9 +1687,9 @@ static int kfence_leak_sdemo(void)
 
       if (scan < 3)
         {
-          int limit = scan == 1 ? 4 : SDEMO_WARMUP;
+          int limit = scan == 1 ? first : second;
 
-          for (i = scan == 1 ? 0 : 4; i < limit; i++)
+          for (i = scan == 1 ? 0 : first; i < limit; i++)
             {
               warmup[i] = leak_sdemo_warmup_alloc();
               if (warmup[i] == NULL || !mm_kfence_is_tracked(warmup[i]))
@@ -1579,43 +1700,434 @@ static int kfence_leak_sdemo(void)
         }
       else
         {
-          for (i = SDEMO_WARMUP / 2; i < SDEMO_WARMUP; i++)
+          for (i = last; i < second; i++)
             {
               free(warmup[i]);
               warmup[i] = NULL;
             }
         }
 
-      printf("KFENCE LEAK SDEMO scan%d\n", scan);
-      mm_kfence_leak_scan();
-      if (scan == 1 && usleep(2200000) != 0)
+      printf("KFENCE LEAK %s scan%d\n", contrast ? "CDEMO" : "SDEMO", scan);
+      if (!leak_scan(&total, scan == 3 ? 1 : 0) ||
+          (scan == 1 && usleep(2200000) != 0))
         {
           goto out;
         }
     }
 
-  result = EXIT_SUCCESS;
+  ok = true;
 
 out:
-  mm_kfence_leak_stop();
-  for (i = 0; i < CACHE_SIZE; i++)
+  ok = mm_kfence_leak_stop() == 0 && ok;
+  leak_cleanup(stable, CACHE_SIZE);
+  leak_cleanup(backlog, SDEMO_BACKLOG);
+  leak_cleanup(warmup, CDEMO_WARMUP);
+  return leak_verdict(contrast ? "CDEMO" : "SDEMO", total, 1, ok);
+}
+
+#ifndef CONFIG_DISABLE_PTHREAD
+/* Start the worker before observation so its stack is excluded. The
+ * caller owns all objects, including those left by an exited worker.
+ */
+
+static FAR void *leak_worker(FAR void *arg)
+{
+  FAR struct leak_worker_s *worker = arg;
+  int i;
+
+  for (; ; )
     {
-      free(stable[i]);
+      pthread_barrier_wait(&worker->barrier);
+      if (worker->first < 0)
+        {
+          return NULL;
+        }
+
+      for (i = worker->first; i < worker->first + GROW_SIZE / 2; i++)
+        {
+          worker->blocks[i] = worker->fixed ? leak_sdemo_backlog_alloc() :
+                              leak_demo_leak_alloc(i);
+        }
+
+      pthread_barrier_wait(&worker->barrier);
+    }
+}
+
+static bool leak_worker_grow(FAR struct leak_worker_s *worker, int first)
+{
+  int i;
+
+  worker->first = first;
+  pthread_barrier_wait(&worker->barrier);
+  pthread_barrier_wait(&worker->barrier);
+  for (i = first; i < first + GROW_SIZE / 2; i++)
+    {
+      if (worker->blocks[i] == NULL ||
+          !mm_kfence_is_tracked(worker->blocks[i]))
+        {
+          return false;
+        }
     }
 
-  for (i = 0; i < SDEMO_BACKLOG; i++)
+  return true;
+}
+
+static bool leak_worker_stop(FAR struct leak_worker_s *worker, pthread_t tid)
+{
+  worker->first = -1;
+  pthread_barrier_wait(&worker->barrier);
+  return pthread_join(tid, NULL) == 0;
+}
+
+/* Filter the same workload first by worker, then by caller. For the
+ * threshold test, the worker exits after growing a fixed-size group.
+ */
+
+static bool leak_task_epochs(bool boundary, FAR int *total)
+{
+  FAR void *cache[CACHE_SIZE] =
+  {
+    NULL
+  };
+
+  struct leak_worker_s worker;
+  pthread_t tid;
+  bool joined = false;
+  bool active = false;
+  bool ok = false;
+  int epoch;
+  int filter;
+  int i;
+
+  memset(&worker, 0, sizeof(worker));
+  worker.fixed = boundary;
+  if (pthread_barrier_init(&worker.barrier, NULL, 2) != 0)
     {
-      free(backlog[i]);
+      return false;
     }
 
-  for (i = 0; i < SDEMO_WARMUP; i++)
+  if (pthread_create(&tid, NULL, leak_worker, &worker) != 0)
     {
-      free(warmup[i]);
+      pthread_barrier_destroy(&worker.barrier);
+      return false;
     }
 
-  printf("KFENCE LEAK SDEMO %s\n", result == EXIT_SUCCESS ? "DONE" :
-         "ABORT (check allocations, sampling and sleep)");
-  return result;
+  for (epoch = 0; epoch < (boundary ? 1 : 2); epoch++)
+    {
+      filter = epoch == 0 ? (int)tid : (int)pthread_self();
+      if (mm_kfence_leak_try_start(boundary ? -1 : filter) < 0)
+        {
+          goto out;
+        }
+
+      active = true;
+      for (i = 0; i < CACHE_SIZE; i++)
+        {
+          cache[i] = leak_demo_cache_alloc();
+          if (cache[i] == NULL || !mm_kfence_is_tracked(cache[i]))
+            {
+              goto out;
+            }
+        }
+
+      if (!leak_worker_grow(&worker, 0) || !leak_scan(total, 0) ||
+          (!boundary && usleep(2200000) != 0) ||
+          !leak_worker_grow(&worker, GROW_SIZE / 2))
+        {
+          goto out;
+        }
+
+      if (boundary)
+        {
+          /* Count plus exit is exactly 60. Once the group ages, age
+           * plus exit is 50. Neither exceeds the default threshold.
+           */
+
+          joined = true;
+          if (!leak_worker_stop(&worker, tid) || !leak_scan(total, 0) ||
+              usleep(2200000) != 0 || !leak_scan(total, 0))
+            {
+              goto out;
+            }
+        }
+      else if (!leak_scan(total, epoch == 0 ? 1 : 0))
+        {
+          goto out;
+        }
+
+      active = false;
+      if (mm_kfence_leak_stop() < 0)
+        {
+          goto out;
+        }
+
+      leak_cleanup(cache, CACHE_SIZE);
+      leak_cleanup(worker.blocks, GROW_SIZE);
+    }
+
+  ok = true;
+
+out:
+  if (active)
+    {
+      mm_kfence_leak_stop();
+    }
+
+  if (!joined && !leak_worker_stop(&worker, tid))
+    {
+      ok = false;
+    }
+
+  pthread_barrier_destroy(&worker.barrier);
+  leak_cleanup(cache, CACHE_SIZE);
+  leak_cleanup(worker.blocks, GROW_SIZE);
+  return ok;
+}
+
+/* Keep the two sites distinct even when their initial sizes agree. */
+
+static noinline_function FAR void *leak_bdemo_flat(size_t size)
+{
+  FAR unsigned char *p = malloc(size);
+
+  if (p != NULL)
+    {
+      p[0] = 0x61;
+    }
+
+  return p;
+}
+
+static noinline_function FAR void *leak_bdemo_rising(size_t size)
+{
+  FAR unsigned char *p = malloc(size);
+
+  if (p != NULL)
+    {
+      p[0] = 0x62;
+    }
+
+  return p;
+}
+
+static bool leak_bdemo_means(FAR int *total)
+{
+  FAR void *blocks[8] =
+  {
+    NULL
+  };
+
+  bool ok = false;
+  int i;
+
+  if (mm_kfence_leak_try_start(-1) < 0)
+    {
+      return false;
+    }
+
+  /* Both groups start at 129 bytes for two objects. Only the second
+   * group's mean rises when their totals become 258 and 259 bytes.
+   */
+
+  for (i = 0; i < 4; i++)
+    {
+      blocks[i] = leak_bdemo_flat(64 + (i & 1));
+      blocks[4 + i] = leak_bdemo_rising(i == 0 ? 64 : 65);
+      if (blocks[i] == NULL || !mm_kfence_is_tracked(blocks[i]) ||
+          blocks[4 + i] == NULL || !mm_kfence_is_tracked(blocks[4 + i]))
+        {
+          goto out;
+        }
+
+      if (i == 1 && (!leak_scan(total, 0) || usleep(2200000) != 0))
+        {
+          goto out;
+        }
+    }
+
+  ok = leak_scan(total, 1);
+
+out:
+  ok = mm_kfence_leak_stop() == 0 && ok;
+  leak_cleanup(blocks, 8);
+  return ok;
+}
+
+static int kfence_leak_task_demo(bool boundary)
+{
+  int total = 0;
+  bool ok;
+
+  ok = (!boundary || leak_bdemo_means(&total)) &&
+       leak_task_epochs(boundary, &total);
+  return leak_verdict(boundary ? "BDEMO" : "PDEMO", total, 1, ok);
+}
+#endif
+
+/* Retain one site across the initial allocation and later backlog. */
+
+static noinline_function FAR void *leak_rdemo_alloc(size_t size)
+{
+  FAR unsigned char *p = malloc(size);
+
+  if (p != NULL)
+    {
+      p[0] = 0x52;
+    }
+
+  return p;
+}
+
+static int kfence_leak_rdemo(void)
+{
+  FAR unsigned char *blocks[21] =
+  {
+    NULL
+  };
+
+  FAR unsigned char *p;
+  volatile size_t large = SIZE_MAX / 2;
+  int total = 0;
+  bool ok = false;
+  int i;
+
+  if (mm_kfence_leak_try_start(-1) < 0)
+    {
+      return EXIT_FAILURE;
+    }
+
+  if (mm_kfence_leak_set_verbose(1) < 0)
+    {
+      goto out;
+    }
+
+  for (i = 0; i < 10; i++)
+    {
+      blocks[i] = leak_rdemo_alloc(64);
+      if (blocks[i] == NULL || !mm_kfence_is_tracked(blocks[i]))
+        {
+          goto out;
+        }
+    }
+
+  if (!leak_scan(&total, 0) || usleep(2200000) != 0)
+    {
+      goto out;
+    }
+
+  for (i = 0; i < 10; i++)
+    {
+      size_t size = i < 8 ? 256 : 32;
+
+      p = realloc(blocks[i], size);
+      if (p == NULL)
+        {
+          goto out;
+        }
+
+      blocks[i] = p;
+      if (!mm_kfence_is_tracked(p) || p[0] != 0x52 || malloc_size(p) != size)
+        {
+          goto out;
+        }
+    }
+
+  /* A failed resize must keep both the bytes and the old identity. */
+
+  p = realloc(blocks[0], large);
+  if (p != NULL)
+    {
+      blocks[0] = p;
+      goto out;
+    }
+
+  if (!mm_kfence_is_tracked(blocks[0]) || blocks[0][0] != 0x52 ||
+      malloc_size(blocks[0]) != 256)
+    {
+      goto out;
+    }
+
+  free(blocks[9]);
+  blocks[9] = NULL;
+  if (!leak_scan(&total, 0))
+    {
+      goto out;
+    }
+
+  for (i = 10; i < 21; i++)
+    {
+      blocks[i] = leak_rdemo_alloc(256);
+      if (blocks[i] == NULL || !mm_kfence_is_tracked(blocks[i]))
+        {
+          goto out;
+        }
+    }
+
+  ok = leak_scan(&total, 1);
+
+out:
+  ok = mm_kfence_leak_stop() == 0 && ok;
+  ok = mm_kfence_leak_set_verbose(0) >= 0 && ok;
+  for (i = 0; i < 21; i++)
+    {
+      free(blocks[i]);
+    }
+
+  return leak_verdict("RDEMO", total, 1, ok);
+}
+
+/* Run synchronously with a finite count. An existing manual observation
+ * must keep its baseline and filter.
+ */
+
+static int kfence_leak_auto(int argc, FAR char *argv[])
+{
+  int count = 3;
+  int interval = 500;
+  int pid = -1;
+  int total = 0;
+  int done;
+  int ret;
+  bool ok;
+
+  if (argc > 5 ||
+      (argc > 2 && !parse_number(argv[2], 1, 100, &count)) ||
+      (argc > 3 && !parse_number(argv[3], 0, 60000, &interval)) ||
+      (argc > 4 && !parse_number(argv[4], 0, INT_MAX, &pid)))
+    {
+      printf("Usage: kfence leak-auto [count] [interval_ms] [pid]\n");
+      return EXIT_FAILURE;
+    }
+
+  ret = mm_kfence_leak_try_start(pid);
+  if (ret < 0)
+    {
+      printf("KFENCE LEAK AUTO %s\n",
+             ret == -EBUSY ? "REFUSED epoch already active" :
+             "ABORT start failed");
+      return EXIT_FAILURE;
+    }
+
+  for (done = 0; done < count; done++)
+    {
+      if (done > 0 && interval > 0 && usleep(interval * 1000) != 0)
+        {
+          break;
+        }
+
+      ret = mm_kfence_leak_scan();
+      if (ret < 0)
+        {
+          break;
+        }
+
+      total += ret;
+    }
+
+  ok = mm_kfence_leak_stop() == 0 && done == count;
+  printf("KFENCE LEAK AUTO DONE scans=%d/%d warnings=%d verdict=%s\n",
+         done, count, total, ok ? "PASS" : "FAIL");
+  return ok ? EXIT_SUCCESS : EXIT_FAILURE;
 }
 
 static long long leak_bench_us(void)
@@ -1648,7 +2160,11 @@ static bool leak_bench_scans(FAR const char *name)
           return false;
         }
 
-      mm_kfence_leak_scan();
+      if (mm_kfence_leak_scan() < 0)
+        {
+          return false;
+        }
+
       end = leak_bench_us();
       if (end < start || end - start > UINT32_MAX)
         {
@@ -1695,8 +2211,14 @@ static int kfence_leak_bench(void)
     }
 
   printf("KFENCE LEAKBENCH start (times include console printing)\n");
-  mm_kfence_leak_start(-1);
-  if (!leak_bench_scans("scan_empty"))
+  if (mm_kfence_leak_try_start(-1) < 0)
+    {
+      free(blocks);
+      return EXIT_FAILURE;
+    }
+
+  if (mm_kfence_leak_set_verbose(1) < 0 ||
+      !leak_bench_scans("scan_empty"))
     {
       goto out;
     }
@@ -1717,12 +2239,9 @@ static int kfence_leak_bench(void)
   complete = leak_bench_scans("scan_128groups_768objects");
 
 out:
-  mm_kfence_leak_stop();
-  for (i = 0; i < BENCH_SITES * BENCH_PER_SITE; i++)
-    {
-      free(blocks[i]);
-    }
-
+  complete = mm_kfence_leak_stop() == 0 && complete;
+  complete = mm_kfence_leak_set_verbose(0) >= 0 && complete;
+  leak_cleanup(blocks, BENCH_SITES * BENCH_PER_SITE);
   free(blocks);
   if (!complete)
     {
@@ -1733,8 +2252,11 @@ out:
   for (i = 0; i < BENCH_PAIRS; i++)
     {
       start = leak_bench_us();
-      mm_kfence_leak_start(-1);
-      mm_kfence_leak_stop();
+      if (mm_kfence_leak_try_start(-1) < 0 || mm_kfence_leak_stop() < 0)
+        {
+          return EXIT_FAILURE;
+        }
+
       end = leak_bench_us();
       if (start < 0 || end < start || end - start > UINT32_MAX)
         {
@@ -1824,13 +2346,38 @@ int main(int argc, FAR char *argv[])
 
   if (argc == 2 && strcmp(argv[1], "leak-sdemo") == 0)
     {
-      return kfence_leak_sdemo();
+      return kfence_leak_sdemo(false);
+    }
+
+  if (argc == 2 && strcmp(argv[1], "leak-cdemo") == 0)
+    {
+      return kfence_leak_sdemo(true);
+    }
+
+  if (argc == 2 && strcmp(argv[1], "leak-rdemo") == 0)
+    {
+      return kfence_leak_rdemo();
+    }
+
+  if (argc >= 2 && strcmp(argv[1], "leak-auto") == 0)
+    {
+      return kfence_leak_auto(argc, argv);
     }
 
 #ifndef CONFIG_DISABLE_PTHREAD
   if (argc == 2 && strcmp(argv[1], "leak-edemo") == 0)
     {
       return kfence_leak_demo(true);
+    }
+
+  if (argc == 2 && strcmp(argv[1], "leak-pdemo") == 0)
+    {
+      return kfence_leak_task_demo(false);
+    }
+
+  if (argc == 2 && strcmp(argv[1], "leak-bdemo") == 0)
+    {
+      return kfence_leak_task_demo(true);
     }
 #endif
 
@@ -1840,20 +2387,27 @@ int main(int argc, FAR char *argv[])
           (argc == 3 ||
            (argc == 4 && parse_number(argv[3], 0, INT_MAX, &pid))))
         {
-          mm_kfence_leak_start(pid);
-          return EXIT_SUCCESS;
+          return mm_kfence_leak_start(pid) < 0 ? EXIT_FAILURE :
+                 EXIT_SUCCESS;
         }
 
       if (argc == 3 && strcmp(argv[2], "scan") == 0)
         {
-          mm_kfence_leak_scan();
-          return EXIT_SUCCESS;
+          return mm_kfence_leak_scan() < 0 ? EXIT_FAILURE : EXIT_SUCCESS;
         }
 
       if (argc == 3 && strcmp(argv[2], "stop") == 0)
         {
-          mm_kfence_leak_stop();
-          return EXIT_SUCCESS;
+          return mm_kfence_leak_stop() < 0 ? EXIT_FAILURE : EXIT_SUCCESS;
+        }
+
+      if (argc == 3 && (strcmp(argv[2], "summary") == 0 ||
+                        strcmp(argv[2], "verbose") == 0))
+        {
+          int verbose = strcmp(argv[2], "verbose") == 0;
+
+          return mm_kfence_leak_set_verbose(verbose) < 0 ?
+                 EXIT_FAILURE : EXIT_SUCCESS;
         }
     }
 #endif
@@ -1865,9 +2419,12 @@ int main(int argc, FAR char *argv[])
 #endif
 #ifdef CONFIG_MM_KFENCE_LEAK
   printf("       kfence leak start [pid] | leak scan | leak stop\n");
+  printf("       kfence leak summary | leak verbose\n");
+  printf("       kfence leak-auto [count] [interval_ms] [pid]\n");
   printf("       kfence leak-demo | leak-gdemo | leak-sdemo | leak-bench\n");
+  printf("       kfence leak-cdemo | leak-rdemo\n");
 #ifndef CONFIG_DISABLE_PTHREAD
-  printf("       kfence leak-edemo\n");
+  printf("       kfence leak-edemo | leak-pdemo | leak-bdemo\n");
 #endif
 #endif
   return EXIT_FAILURE;
