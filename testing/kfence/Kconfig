@@ -34,9 +34,12 @@ config TESTING_KFENCE
 		Run them without other heap users and with sampling set to one.
 		The oom command checks allocation retry after draining the
 		quarantine. It needs the default budget and a large test heap.
+		The evict command checks tail guards at quarantine eviction.
 		Enable MM_KFENCE_LEAK for manual scans and growth demos.
 		The leak-gdemo command exercises the group and warning limits
 		with 387 live blocks from 129 allocation sites.
+		The leak-sdemo command compares a stable cache, sustained
+		growth and a temporary increase over three scans.
 		The leak-bench command measures scan times with console output.
 		With pthreads, conc runs six concurrent workers and leak-edemo
 		checks the task exit signal.
