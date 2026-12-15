@@ -67,6 +67,7 @@ static int logcat_on_write(adb_service_t *service, apacket *p)
 static void logcat_on_kick(struct adb_service_s *service)
 {
   logcat_service_t *svc = container_of(service, logcat_service_t, service);
+
   if (!svc->wait_ack)
     {
       uv_poll_start(&svc->poll, UV_READABLE, logcat_on_data_available);
@@ -77,6 +78,7 @@ static int logcat_on_ack(adb_service_t *service, apacket *p)
 {
   UNUSED(p);
   logcat_service_t *svc = container_of(service, logcat_service_t, service);
+
   svc->wait_ack = 0;
   logcat_on_kick(service);
   return 0;
@@ -85,6 +87,7 @@ static int logcat_on_ack(adb_service_t *service, apacket *p)
 static void close_cb(uv_handle_t *handle)
 {
   logcat_service_t *service = container_of(handle, logcat_service_t, poll);
+
   free(service);
 }
 
@@ -194,10 +197,10 @@ adb_service_t * logcat_service(adb_client_t *client, const char *params)
 
   /* TODO parse params string to extract logcat parameters */
 
-  fd = open(CONFIG_SYSLOG_DEVPATH, O_RDONLY | O_CLOEXEC);
+  fd = open(CONFIG_RAMLOG_DEVPATH, O_RDONLY | O_CLOEXEC);
   if (fd < 0)
     {
-      adb_err("failed to open %s (%d)\n", CONFIG_SYSLOG_DEVPATH, errno);
+      adb_err("failed to open %s (%d)\n", CONFIG_RAMLOG_DEVPATH, errno);
       free(service);
       return NULL;
     }
@@ -205,13 +208,14 @@ adb_service_t * logcat_service(adb_client_t *client, const char *params)
   ret = ioctl(fd, PIPEIOC_POLLINTHRD, 1);
   if (ret < 0)
     {
-      adb_err("failed to control %s (%d)\n", CONFIG_SYSLOG_DEVPATH, errno);
+      adb_err("failed to control %s (%d)\n", CONFIG_RAMLOG_DEVPATH, errno);
       close(fd);
       free(service);
       return NULL;
     }
 
   uv_handle_t *handle = adb_uv_get_client_handle(client);
+
   ret = uv_poll_init(handle->loop, &service->poll, fd);
   assert(ret == 0);
 
