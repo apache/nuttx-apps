@@ -87,6 +87,7 @@ static void create_timedwaiter(FAR pthread_t *thread,
                                FAR struct timedwait_arg_s *arg)
 {
   int status = pthread_create(thread, NULL, timedwait_thread, arg);
+
   ASSERT(status == 0);
 }
 
@@ -107,6 +108,7 @@ static void *thread_func(FAR void *parameter)
       if (status < 0)
         {
           int errcode = errno;
+
           fprintf(stderr, "pthread: "
                   "ERROR clock_gettime() failed: %d\n", errcode);
           ASSERT(false);
