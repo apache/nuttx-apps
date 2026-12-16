@@ -277,7 +277,7 @@ static void foc_control_voltage_run_f32(FAR foc_handler_f32_t *h,
   DEBUGASSERT(h->control);
   foc = h->control;
 
-  /* Get maximum possible voltage DQ vetor magnitude */
+  /* Get maximum possible voltage DQ vector magnitude */
 
   foc_vdq_mag_max_get(&foc->data, &mag_max);
 
@@ -340,7 +340,7 @@ static void foc_control_current_run_f32(FAR foc_handler_f32_t *h,
 
   foc_current_control(&foc->data, dq_ref, vdq_comp, &v_dq_ref);
 
-  /* Get maximum possible voltage DQ vetor magnitude */
+  /* Get maximum possible voltage DQ vector magnitude */
 
   foc_vdq_mag_max_get(&foc->data, &mag_max);
 
