@@ -159,13 +159,13 @@ extern struct foc_angle_ops_f32_s g_foc_angle_ol_f32;
 #endif
 
 #ifdef CONFIG_INDUSTRY_FOC_ANGLE_ONFO
-/* NFO oberver angle operations (float) */
+/* NFO observer angle operations (float) */
 
 extern struct foc_angle_ops_f32_s g_foc_angle_onfo_f32;
 #endif
 
 #ifdef CONFIG_INDUSTRY_FOC_ANGLE_OSMO
-/* SMO oberver angle operations (float) */
+/* SMO observer angle operations (float) */
 
 extern struct foc_angle_ops_f32_s g_foc_angle_osmo_f32;
 #endif
