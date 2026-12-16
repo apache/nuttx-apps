@@ -48,6 +48,7 @@
 
 #define INJECT_MAX       1000
 #define INJECT_BATCH     16
+#define INJECT_UAF_SIZE  48
 #define INJECT_FLUSH_MAX 200000
 #define CHURN_MAX  40
 #define CACHE_SIZE 8
@@ -61,6 +62,8 @@
 #define PRESSURE_SIZE    48
 #define PRESSURE_CHURN   20000
 #define PRESSURE_RECENT  64
+#define LATENCY_SAMPLES  10000
+#define LATENCY_WARMUP   2000
 
 #ifndef CONFIG_DISABLE_PTHREAD
 #  define CONC_TASKS   6
@@ -292,7 +295,7 @@ static bool inject_batch(enum fault_e fault, int count, unsigned int base,
 {
   static const size_t sizes[NFAULTS] =
   {
-    32, 48, 24
+    32, INJECT_UAF_SIZE, 24
   };
 
   static const int types[NFAULTS] =
@@ -410,6 +413,13 @@ static int kfence_inject(int count)
   int done;
   int i;
   bool ok;
+
+  if (CONFIG_MM_KFENCE_QUARANTINE_BUDGET_BYTES < INJECT_UAF_SIZE)
+    {
+      printf("KFENCE INJECT requires a quarantine budget of at least "
+             "%d bytes\n", INJECT_UAF_SIZE);
+      return EXIT_FAILURE;
+    }
 
   for (fault = 0; fault < NFAULTS; fault++)
     {
@@ -848,6 +858,18 @@ static int kfence_legal(void)
   return suite.passed == suite.total ? EXIT_SUCCESS : EXIT_FAILURE;
 }
 
+/* The first released block must still have a fingerprint when the
+ * allocation retry forces the quarantine to drain.
+ */
+
+static bool oom_config(void)
+{
+  return CONFIG_MM_KFENCE_SAMPLE_N == 1 &&
+         CONFIG_MM_KFENCE_QUARANTINE_MAX == OOM_BLOCKS &&
+         CONFIG_MM_KFENCE_FP_SLOTS >= OOM_BLOCKS &&
+         CONFIG_MM_KFENCE_QUARANTINE_BUDGET_BYTES >= OOM_BLOCKS * OOM_SIZE;
+}
+
 /* Run on a quiet test image.  Check both the retained payload and the
  * largest available chunk before starting the positive control.
  */
@@ -867,9 +889,10 @@ static int kfence_oom(void)
   bool pass;
   int i;
 
-  if (CONFIG_MM_KFENCE_SAMPLE_N != 1)
+  if (!oom_config())
     {
-      printf("KFENCE OOM SUMMARY verdict=SKIP (full tracking required)\n");
+      printf("KFENCE OOM SUMMARY verdict=SKIP "
+             "(requires full tracking and default quarantine limits)\n");
       return EXIT_FAILURE;
     }
 
@@ -1107,9 +1130,11 @@ static int kfence_report(void)
   bool ok;
 
   if (CONFIG_MM_KFENCE_SAMPLE_N != 1 ||
+      CONFIG_MM_KFENCE_QUARANTINE_MAX < 2 ||
       CONFIG_MM_KFENCE_QUARANTINE_BUDGET_BYTES < 2 * REPORT_SIZE)
     {
-      printf("KFENCE REPORT SUMMARY verdict=SKIP (tracking or budget)\n");
+      printf("KFENCE REPORT SUMMARY verdict=SKIP "
+             "(tracking or quarantine capacity)\n");
       return EXIT_FAILURE;
     }
 
@@ -1165,7 +1190,7 @@ static bool pressure_check(FAR const volatile unsigned char *p,
   return true;
 }
 
-/* Exceed the 1024 tracking slots. Recycle addresses after checking all
+/* Exceed the tracking capacity. Recycle addresses after checking all
  * live blocks. Remember address values only across calls to free().
  */
 
@@ -1240,7 +1265,8 @@ static int kfence_pressure(void)
   printf("KFENCE PRESSURE hold=%d held=%d tracked_held=%d "
          "dropped_delta=%u alloc_fails=%d content_errors=%d\n",
          PRESSURE_HOLD, held, tracked, final - dropped, fails, errors);
-  ok = final != dropped && tracked > 0 && tracked <= 1024;
+  ok = final != dropped && tracked > 0 &&
+       tracked <= CONFIG_MM_KFENCE_MAX_TRACK;
   for (i = 0; i < PRESSURE_HOLD; i++)
     {
       free(blocks[i]);
@@ -1289,6 +1315,155 @@ static int kfence_pressure(void)
          after[UAF] - before[UAF], after[DOUBLE_FREE] - before[DOUBLE_FREE],
          ok ? "PASS" : "FAIL");
   return ok ? EXIT_SUCCESS : EXIT_FAILURE;
+}
+
+static long long latency_ns(void)
+{
+  struct timespec ts;
+
+  if (clock_gettime(CLOCK_MONOTONIC, &ts) < 0)
+    {
+      return -1;
+    }
+
+  return (long long)ts.tv_sec * 1000000000 + ts.tv_nsec;
+}
+
+static int latency_compare(FAR const void *a, FAR const void *b)
+{
+  unsigned long x = *(FAR const unsigned long *)a;
+  unsigned long y = *(FAR const unsigned long *)b;
+
+  return (x > y) - (x < y);
+}
+
+static void latency_report(FAR const char *name, FAR unsigned long *samples)
+{
+  unsigned long long sum = 0;
+  int i;
+
+  qsort(samples, LATENCY_SAMPLES, sizeof(*samples), latency_compare);
+  for (i = 0; i < LATENCY_SAMPLES; i++)
+    {
+      sum += samples[i];
+    }
+
+  printf("KFENCE LATENCY %s n=%d mean_ns=%lu p50_ns=%lu "
+         "p99_ns=%lu max_ns=%lu\n", name, LATENCY_SAMPLES,
+         (unsigned long)(sum / LATENCY_SAMPLES),
+         samples[LATENCY_SAMPLES / 2],
+         samples[LATENCY_SAMPLES * 99 / 100], samples[LATENCY_SAMPLES - 1]);
+}
+
+/* Hold the entire batch until the free pass.  This can exhaust tracking
+ * slots even with full sampling.  Snapshot global counters outside the
+ * timed loops and report raw times without subtracting clock overhead.
+ */
+
+static int kfence_latency(void)
+{
+  FAR unsigned long *samples;
+  FAR void **blocks;
+  FAR void *p;
+  unsigned int tracked;
+  unsigned int dropped;
+  unsigned int final;
+  unsigned int lost;
+  long long start;
+  long long end;
+  int fails = 0;
+  int result = EXIT_FAILURE;
+  int i;
+
+  samples = malloc(LATENCY_SAMPLES * sizeof(*samples));
+  blocks = calloc(LATENCY_SAMPLES, sizeof(*blocks));
+  if (samples == NULL || blocks == NULL)
+    {
+      printf("KFENCE LATENCY ABORT buffer alloc failed\n");
+      goto out;
+    }
+
+  for (i = 0; i < LATENCY_WARMUP; i++)
+    {
+      p = malloc(64);
+      if (p == NULL)
+        {
+          printf("KFENCE LATENCY ABORT warmup alloc failed\n");
+          goto out;
+        }
+
+      *(FAR volatile unsigned char *)p = (unsigned char)i;
+      free(p);
+    }
+
+  for (i = 0; i < LATENCY_SAMPLES; i++)
+    {
+      start = latency_ns();
+      end = latency_ns();
+      if (start < 0 || end < start || end - start > UINT32_MAX)
+        {
+          goto clock_error;
+        }
+
+      samples[i] = end - start;
+    }
+
+  latency_report("clock_pair", samples);
+  mm_kfence_counters(&tracked, NULL, NULL, NULL);
+  mm_kfence_table_stats(&dropped, NULL, NULL);
+  for (i = 0; i < LATENCY_SAMPLES; i++)
+    {
+      start = latency_ns();
+      blocks[i] = malloc(64);
+      end = latency_ns();
+      if (start < 0 || end < start || end - start > UINT32_MAX)
+        {
+          goto clock_error;
+        }
+
+      samples[i] = end - start;
+      if (blocks[i] == NULL)
+        {
+          fails++;
+        }
+    }
+
+  mm_kfence_counters(&final, NULL, NULL, NULL);
+  mm_kfence_table_stats(&lost, NULL, NULL);
+  latency_report("malloc64", samples);
+  for (i = 0; i < LATENCY_SAMPLES; i++)
+    {
+      start = latency_ns();
+      free(blocks[i]);
+      end = latency_ns();
+      blocks[i] = NULL;
+      if (start < 0 || end < start || end - start > UINT32_MAX)
+        {
+          goto clock_error;
+        }
+
+      samples[i] = end - start;
+    }
+
+  latency_report("free64", samples);
+  printf("KFENCE LATENCY coverage tracked_delta=%u dropped_delta=%u\n",
+         final - tracked, lost - dropped);
+  printf("KFENCE LATENCY SUMMARY samples=%d alloc_fails=%d verdict=%s\n",
+         LATENCY_SAMPLES, fails, fails == 0 ? "PASS" : "FAIL");
+  result = fails == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
+  goto out;
+
+clock_error:
+  printf("KFENCE LATENCY ABORT invalid clock interval\n");
+  for (i = 0; i < LATENCY_SAMPLES; i++)
+    {
+      free(blocks[i]);
+    }
+
+out:
+  free(blocks);
+  free(samples);
+  return result;
 }
 
 #ifndef CONFIG_DISABLE_PTHREAD
@@ -2763,24 +2938,12 @@ out:
  * must keep its baseline and filter.
  */
 
-static int kfence_leak_auto(int argc, FAR char *argv[])
+static int kfence_leak_auto(int count, int interval, int pid)
 {
-  int count = 3;
-  int interval = 500;
-  int pid = -1;
   int total = 0;
   int done;
   int ret;
   bool ok;
-
-  if (argc > 5 ||
-      (argc > 2 && !parse_number(argv[2], 1, 100, &count)) ||
-      (argc > 3 && !parse_number(argv[3], 0, 60000, &interval)) ||
-      (argc > 4 && !parse_number(argv[4], 0, INT_MAX, &pid)))
-    {
-      printf("Usage: kfence leak-auto [count] [interval_ms] [pid]\n");
-      return EXIT_FAILURE;
-    }
 
   ret = mm_kfence_leak_try_start(pid);
   if (ret < 0)
@@ -3063,6 +3226,116 @@ out:
   return EXIT_SUCCESS;
 }
 
+#ifndef CONFIG_DISABLE_PTHREAD
+static void all_item(FAR struct suite_s *suite, FAR const char *name, int rc)
+{
+  suite->total++;
+  if (rc == EXIT_SUCCESS)
+    {
+      suite->passed++;
+    }
+
+  printf("KFENCE ALL item=%s rc=%d verdict=%s\n", name, rc,
+         rc == EXIT_SUCCESS ? "PASS" : "FAIL");
+}
+
+/* Keep each command's own verdict.  Continue after a failure so that
+ * the summary includes every test in the requested mode.
+ */
+
+static int kfence_all(bool quick)
+{
+  struct suite_s suite =
+  {
+    0
+  };
+
+  FAR const char *mode = quick ? "quick" : "full";
+  int verbose;
+  int rc;
+  bool ok;
+
+  if (!oom_config() || CONFIG_MM_KFENCE_MAX_TRACK != 1024)
+    {
+      printf("KFENCE ALL requires full tracking, 1024 slots "
+             "and default quarantine limits\n");
+      return EXIT_FAILURE;
+    }
+
+  if (mm_kfence_leak_is_active() != 0)
+    {
+      printf("KFENCE ALL REFUSED check for an active scan session\n");
+      return EXIT_FAILURE;
+    }
+
+  verbose = mm_kfence_leak_set_verbose(0);
+  if (verbose < 0)
+    {
+      return EXIT_FAILURE;
+    }
+
+  printf("KFENCE ALL BEGIN mode=%s\n", mode);
+  all_item(&suite, "legal", kfence_legal());
+  if (!quick)
+    {
+      all_item(&suite, "cases", kfence_cases());
+    }
+
+  all_item(&suite, "inject10", kfence_inject(10));
+  if (!quick)
+    {
+      all_item(&suite, "phase", kfence_phase(10, 10000));
+      all_item(&suite, "phase100", kfence_phase(100, 10000));
+    }
+
+  all_item(&suite, "leak-demo", kfence_leak_demo(false));
+  if (!quick)
+    {
+      all_item(&suite, "leak-edemo", kfence_leak_demo(true));
+      all_item(&suite, "leak-gdemo", kfence_leak_gdemo());
+      all_item(&suite, "leak-fdemo", kfence_leak_fdemo());
+      all_item(&suite, "leak-sdemo", kfence_leak_sdemo(false));
+      all_item(&suite, "leak-pdemo", kfence_leak_task_demo(false));
+      all_item(&suite, "leak-cdemo", kfence_leak_sdemo(true));
+      all_item(&suite, "leak-bdemo", kfence_leak_task_demo(true));
+      all_item(&suite, "leak-rdemo", kfence_leak_rdemo());
+    }
+
+  all_item(&suite, "leak-calib", kfence_leak_calib());
+  if (!quick)
+    {
+      all_item(&suite, "leak-auto", kfence_leak_auto(3, 100, -1));
+      all_item(&suite, "pressure", kfence_pressure());
+      all_item(&suite, "conc", kfence_conc(CONC_TASKS));
+      all_item(&suite, "conc12", kfence_conc(12));
+      rc = kfence_leak_bench();
+      printf("KFENCE ALL item=leak-bench verdict=INFO "
+             "(not counted) rc=%d\n", rc);
+      all_item(&suite, "leak-offbench", kfence_leak_offbench());
+      all_item(&suite, "latency", kfence_latency());
+    }
+
+  all_item(&suite, "oom", kfence_oom());
+  if (!quick)
+    {
+      all_item(&suite, "evict", kfence_evict());
+    }
+
+  all_item(&suite, "report", kfence_report());
+  mm_kfence_stats();
+  ok = suite.passed == suite.total;
+  if (mm_kfence_leak_set_verbose(verbose) < 0)
+    {
+      printf("KFENCE ALL failed to restore scan logging\n");
+      ok = false;
+    }
+
+  printf("KFENCE ALL SUMMARY mode=%s pass=%d/%d verdict=%s\n",
+         mode, suite.passed, suite.total, ok ? "PASS" : "FAIL");
+  printf("KFENCE ALL note: run ostest separately in NSH\n");
+  return ok ? EXIT_SUCCESS : EXIT_FAILURE;
+}
+#endif
 #endif
 
 /****************************************************************************
@@ -3078,6 +3351,7 @@ int main(int argc, FAR char *argv[])
   int tasks = CONC_TASKS;
 #endif
 #ifdef CONFIG_MM_KFENCE_LEAK
+  int interval = 500;
   int pid = -1;
 #endif
 
@@ -3119,6 +3393,11 @@ int main(int argc, FAR char *argv[])
   if (argc == 2 && strcmp(argv[1], "pressure") == 0)
     {
       return kfence_pressure();
+    }
+
+  if (argc == 2 && strcmp(argv[1], "latency") == 0)
+    {
+      return kfence_latency();
     }
 
   if (argc == 2 && strcmp(argv[1], "evict") == 0)
@@ -3183,10 +3462,26 @@ int main(int argc, FAR char *argv[])
 
   if (argc >= 2 && strcmp(argv[1], "leak-auto") == 0)
     {
-      return kfence_leak_auto(argc, argv);
+      count = 3;
+      if (argc > 5 ||
+          (argc > 2 && !parse_number(argv[2], 1, 100, &count)) ||
+          (argc > 3 && !parse_number(argv[3], 0, 60000, &interval)) ||
+          (argc > 4 && !parse_number(argv[4], 0, INT_MAX, &pid)))
+        {
+          printf("Usage: kfence leak-auto [count] [interval_ms] [pid]\n");
+          return EXIT_FAILURE;
+        }
+
+      return kfence_leak_auto(count, interval, pid);
     }
 
 #ifndef CONFIG_DISABLE_PTHREAD
+  if ((argc == 2 || (argc == 3 && strcmp(argv[2], "quick") == 0)) &&
+      strcmp(argv[1], "all") == 0)
+    {
+      return kfence_all(argc == 3);
+    }
+
   if (argc == 2 && strcmp(argv[1], "leak-calib") == 0)
     {
       return kfence_leak_calib();
@@ -3241,7 +3536,7 @@ int main(int argc, FAR char *argv[])
 
   printf("Usage: kfence stats | legal | cases | oom | evict | "
          "inject [1..%d]\n", INJECT_MAX);
-  printf("       kfence report | pressure | phase [n] [blocks]\n");
+  printf("       kfence report | pressure | latency | phase [n] [blocks]\n");
 #ifndef CONFIG_DISABLE_PTHREAD
   printf("       kfence conc [tasks 3..%d]\n", CONC_MAX);
 #endif
@@ -3254,7 +3549,7 @@ int main(int argc, FAR char *argv[])
   printf("       kfence leak-offbench\n");
 #ifndef CONFIG_DISABLE_PTHREAD
   printf("       kfence leak-edemo | leak-pdemo | leak-bdemo\n");
-  printf("       kfence leak-calib\n");
+  printf("       kfence leak-calib | all [quick]\n");
 #endif
 #endif
   return EXIT_FAILURE;

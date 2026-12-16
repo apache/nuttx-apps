@@ -40,6 +40,9 @@ config TESTING_KFENCE
 		Use report to compare exact and regional offsets. Pressure
 		fills the tracking table and checks address reuse. Phase
 		compares rotating and fixed sampling offsets.
+		Latency measures clock, malloc and free times. It holds
+		10000 blocks of 64 bytes at once, so expect tracking drops
+		and allow extra heap space for pointers and timing samples.
 		Enable MM_KFENCE_LEAK for manual scans and growth demos.
 		The leak-gdemo command exercises the group and warning limits
 		with 387 live blocks from 129 allocation sites.
@@ -54,6 +57,10 @@ config TESTING_KFENCE
 		The commands leak-edemo, leak-pdemo and leak-bdemo check task
 		exit, PID filtering and scoring boundaries. Use leak-calib to
 		check default scores and first crossings across five workloads.
+		With growth scans and pthreads enabled, run kfence all for
+		the full test sequence or kfence all quick for six checks.
+		Use full tracking, the default table and quarantine limits,
+		and default scoring. Run ostest separately.
 
 if TESTING_KFENCE
 
