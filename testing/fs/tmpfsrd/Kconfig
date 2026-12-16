@@ -1,0 +1,57 @@
+############################################################################
+# apps/testing/fs/tmpfsrd/Kconfig
+#
+# SPDX-License-Identifier: Apache-2.0
+#
+# Licensed to the Apache Software Foundation (ASF) under one or more
+# contributor license agreements.  See the NOTICE file distributed with
+# this work for additional information regarding copyright ownership.  The
+# ASF licenses this file to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance with the
+# License.  You may obtain a copy of the License at
+#
+#   http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS, WITHOUT
+# WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.  See the
+# License for the specific language governing permissions and limitations
+# under the License.
+#
+############################################################################
+#
+# For a description of the syntax of this configuration file,
+# see the file kconfig-language.txt in the NuttX tools repository.
+#
+
+config TESTING_FS_TMPFSRD
+	tristate "tmpfs readdir test"
+	default n
+	depends on FS_TMPFS
+	---help---
+		Check readdir() of a directory while names are removed, renamed and made
+		after opendir(). A name must come back once, a name that was never in the
+		directory must not come back, and telldir(), seekdir() and rewinddir()
+		must work.
+
+		The test makes its files in a new tmpfs, or in the directory that is given
+		as the argument.
+
+if TESTING_FS_TMPFSRD
+
+config TESTING_FS_TMPFSRD_PROGNAME
+	string "Program name"
+	default "tmpfsrd"
+	---help---
+		This is the name of the program that will be used when the NSH ELF
+		program is installed.
+
+config TESTING_FS_TMPFSRD_PRIORITY
+	int "tmpfs readdir test task priority"
+	default 100
+
+config TESTING_FS_TMPFSRD_STACKSIZE
+	int "tmpfs readdir test stack size"
+	default DEFAULT_TASK_STACKSIZE
+
+endif
