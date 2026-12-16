@@ -29,7 +29,7 @@ if(CONFIG_TESTING_OSTEST)
   endif()
 
   if(CONFIG_ENABLE_ALL_SIGNALS)
-    list(APPEND SRCS sighand.c signest.c)
+    list(APPEND SRCS sighand.c siginfo.c signest.c)
   endif()
 
   if(NOT CONFIG_DISABLE_ALL_SIGNALS)

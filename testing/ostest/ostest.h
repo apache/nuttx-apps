@@ -245,6 +245,10 @@ bool sigset_isequal(FAR const sigset_t *left, FAR const sigset_t *right);
 
 void sighand_test(void);
 
+/* siginfo.c ****************************************************************/
+
+void siginfo_test(void);
+
 /* signest.c ****************************************************************/
 
 void signest_test(void);

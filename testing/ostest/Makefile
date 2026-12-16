@@ -38,7 +38,7 @@ CSRCS += poll_close.c
 endif
 
 ifeq ($(CONFIG_ENABLE_ALL_SIGNALS),y)
-CSRCS += sighand.c signest.c
+CSRCS += sighand.c siginfo.c signest.c
 endif
 
 ifneq ($(CONFIG_DISABLE_ALL_SIGNALS),y)
