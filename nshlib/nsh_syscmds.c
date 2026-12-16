@@ -642,7 +642,7 @@ static int cmd_rpmsg_once(FAR struct nsh_vtbl_s *vtbl,
       return ERROR;
     }
 
-  fd = open(path, O_CLOEXEC);
+  fd = open(path, O_WRONLY | O_CLOEXEC);
   if (fd < 0)
     {
       nsh_output(vtbl, g_fmtarginvalid, path);
@@ -769,7 +769,7 @@ static int cmd_rptun_once(FAR struct nsh_vtbl_s *vtbl,
       return ERROR;
     }
 
-  fd = open(path, O_CLOEXEC);
+  fd = open(path, O_WRONLY | O_CLOEXEC);
   if (fd < 0)
     {
       nsh_output(vtbl, g_fmtarginvalid, path);
@@ -1245,7 +1245,7 @@ static int cmd_virtio_common(FAR struct nsh_vtbl_s *vtbl, int argc,
       return ERROR;
     }
 
-  fd = open(devpath, O_CLOEXEC);
+  fd = open(devpath, O_WRONLY | O_CLOEXEC);
   if (fd < 0)
     {
       nsh_error(vtbl, g_fmtcmdfailed, argv[0], "open", NSH_ERRNO);
