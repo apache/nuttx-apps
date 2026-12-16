@@ -28,10 +28,12 @@
 
 #include <assert.h>
 #include <errno.h>
+#include <limits.h>
 #include <pthread.h>
 #include <signal.h>
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 
 #include "ostest.h"
@@ -42,6 +44,7 @@
 
 #define SIGINFO_SIGNAL  SIGUSR1
 #define SIGINFO_VALUE   42
+#define OVERRUN_SIGNAL  SIGRTMIN
 
 /****************************************************************************
  * Private Data
@@ -86,6 +89,92 @@ static void siginfo_check(FAR const char *what, int code)
   g_siginfo_count = 0;
   memset(&g_siginfo, 0xff, sizeof(siginfo_t));
 }
+
+#ifndef CONFIG_DISABLE_POSIX_TIMERS
+static timer_t overrun_start(int period_ms)
+{
+  struct itimerspec its;
+  struct sigevent sev;
+  timer_t timerid;
+  int ret;
+
+  memset(&sev, 0, sizeof(sev));
+  sev.sigev_notify = SIGEV_SIGNAL;
+  sev.sigev_signo  = OVERRUN_SIGNAL;
+
+  ret = timer_create(CLOCK_MONOTONIC, &sev, &timerid);
+  ASSERT(ret == OK);
+
+  its.it_value.tv_sec  = 0;
+  its.it_value.tv_nsec = period_ms * 1000000;
+  its.it_interval      = its.it_value;
+
+  ret = timer_settime(timerid, 0, &its, NULL);
+  ASSERT(ret == OK);
+  return timerid;
+}
+
+static void overrun_accept(FAR siginfo_t *info)
+{
+  struct timespec ts;
+  sigset_t set;
+  int ret;
+
+  ts.tv_sec  = 1;
+  ts.tv_nsec = 0;
+  sigemptyset(&set);
+  sigaddset(&set, OVERRUN_SIGNAL);
+
+  ret = sigtimedwait(&set, info, &ts);
+  ASSERT(ret == OVERRUN_SIGNAL);
+}
+
+static void overrun_stop(timer_t timerid)
+{
+  struct timespec ts;
+  sigset_t set;
+
+  timer_delete(timerid);
+
+  /* Take a signal of the timer that still waits */
+
+  ts.tv_sec  = 0;
+  ts.tv_nsec = 0;
+  sigemptyset(&set);
+  sigaddset(&set, OVERRUN_SIGNAL);
+
+  while (sigtimedwait(&set, NULL, &ts) == OVERRUN_SIGNAL)
+    {
+    }
+}
+
+static void delaytimer_test(void)
+{
+  siginfo_t info;
+  timer_t timerid;
+  int count;
+
+  /* A 5 ms periodic timer whose signal waits 500 ms has about 99
+   * overruns.  DELAYTIMER_MAX must not stop the count at
+   * _POSIX_DELAYTIMER_MAX (32).
+   */
+
+  timerid = overrun_start(5);
+  usleep(500 * 1000);
+  overrun_accept(&info);
+  count = timer_getoverrun(timerid);
+  overrun_stop(timerid);
+
+  if (count <= _POSIX_DELAYTIMER_MAX)
+    {
+      printf("siginfo_test: ERROR timer_getoverrun()=%d (expected more "
+             "than %d)\n", count, _POSIX_DELAYTIMER_MAX);
+      ASSERT(false);
+    }
+
+  printf("siginfo_test: timer_getoverrun()=%d\n", count);
+}
+#endif
 
 /****************************************************************************
  * Public Functions
@@ -147,6 +236,17 @@ void siginfo_test(void)
   ret = sigqueue(getpid(), SIGINFO_SIGNAL, value);
   ASSERT(ret == OK);
   siginfo_check("sigqueue()", SI_QUEUE);
+
+#ifndef CONFIG_DISABLE_POSIX_TIMERS
+  /* The overrun count of a timer whose signal waits */
+
+  sigemptyset(&set);
+  sigaddset(&set, OVERRUN_SIGNAL);
+  ret = sigprocmask(SIG_BLOCK, &set, NULL);
+  ASSERT(ret == OK);
+
+  delaytimer_test();
+#endif
 
   sigprocmask(SIG_SETMASK, &oset, NULL);
   sigaction(SIGINFO_SIGNAL, &oact, NULL);
