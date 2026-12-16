@@ -32,6 +32,7 @@
 #include <errno.h>
 #include <stdlib.h>
 #include <fcntl.h>
+#include <math.h>
 #include <unistd.h>
 
 #include <nuttx/sensors/hall3ph.h>
@@ -61,8 +62,6 @@ struct foc_hall_f32_s
   float                     sensor_dir;
   float                     angle;
 #ifdef CONFIG_INDUSTRY_FOC_ANGLE_HALL_EST
-  int8_t                    sector_last;
-  int8_t                    sector_diff;
   int8_t                    sector_diff_last;
   float                     per_acc;
   float                     vel_est;
@@ -410,6 +409,12 @@ static int foc_angle_hl_zero_f32(FAR foc_angle_f32_t *h)
 
   hl->angle  = 0.0f;
   hl->sector = 0;
+#ifdef CONFIG_INDUSTRY_FOC_ANGLE_HALL_EST
+  hl->sector_diff_last = 0;
+  hl->per_acc          = 0.0f;
+  hl->vel_est          = 0.0f;
+  hl->angle_diff       = 0.0f;
+#endif
 
 errout:
   return ret;
@@ -465,6 +470,10 @@ static int foc_angle_hl_run_f32(FAR foc_angle_f32_t *h,
   FAR struct foc_hall_f32_s *hl     = NULL;
   int                        ret    = OK;
   int8_t                     sector = -1;
+#ifdef CONFIG_INDUSTRY_FOC_ANGLE_HALL_EST
+  int8_t                     diff   = 0;
+  float                      base   = 0.0f;
+#endif
 
   DEBUGASSERT(h);
 
@@ -491,86 +500,110 @@ static int foc_angle_hl_run_f32(FAR foc_angle_f32_t *h,
     }
 
 #ifdef CONFIG_INDUSTRY_FOC_ANGLE_HALL_EST
-  /* Store previous state */
+  /* Sector change since the last call, wrapped to -3..3 so that the
+   * 5 -> 0 boundary is a step like any other.
+   */
 
-  hl->sector_last = hl->sector;
-#endif
+  diff = sector - hl->sector;
+  if (diff > HALL_MAX / 2)
+    {
+      diff -= HALL_MAX;
+    }
+  else if (diff < -HALL_MAX / 2)
+    {
+      diff += HALL_MAX;
+    }
 
+  if (diff != 0)
+    {
+      /* An edge: the velocity is one sector over the time spent in the
+       * previous one, if the rotor kept its direction and did not skip a
+       * sector. A reversal, a skipped sector or the first edge after the
+       * handler was zeroed give no estimate.
+       *
+       * A stop is not such a case: the time keeps accumulating and the
+       * last direction is kept, so the first edge after a stop, in the
+       * same direction, gives the average speed over the whole stop. That
+       * estimate is low, and it is discarded only if below cfg.vel_min.
+       */
+
+      if ((diff == 1 || diff == -1) && diff == hl->sector_diff_last &&
+          hl->per_acc > 0.0f)
+        {
+          hl->vel_est = diff * HALL_ANGLE_STEP / hl->per_acc;
+
+          /* Below the configured speed the sector angle is better: the
+           * rotor speed changes too much within one sector there.
+           */
+
+          if (fabsf(hl->vel_est) < hl->cfg.vel_min)
+            {
+              hl->vel_est = 0.0f;
+            }
+        }
+      else
+        {
+          hl->vel_est = 0.0f;
+        }
+
+      hl->sector_diff_last = diff;
+      hl->per_acc          = 0.0f;
+      hl->angle_diff       = 0.0f;
+    }
+  else
+    {
+      hl->per_acc += hl->cfg.per;
+
+      if (fabsf(hl->vel_est) * hl->per_acc > 2.0f * HALL_ANGLE_STEP)
+        {
+          /* No edge for two sectors' worth of time at the last speed: the
+           * rotor slowed down or stopped, fall back to the sector angle.
+           */
+
+          hl->vel_est    = 0.0f;
+          hl->angle_diff = 0.0f;
+        }
+      else
+        {
+          /* The rotor cannot be past the next edge */
+
+          hl->angle_diff += hl->vel_est * hl->cfg.per;
+          if (hl->angle_diff > HALL_ANGLE_STEP)
+            {
+              hl->angle_diff = HALL_ANGLE_STEP;
+            }
+          else if (hl->angle_diff < -HALL_ANGLE_STEP)
+            {
+              hl->angle_diff = -HALL_ANGLE_STEP;
+            }
+        }
+    }
+
+  hl->sector = sector;
+
+  /* g_sector_angle is the angle the rotor had when the handler was zeroed
+   * there, taken as the middle of the sector. While the velocity is known
+   * the angle is interpolated from the edge the rotor entered through:
+   * the lower edge moving forward, the upper edge moving backward.
+   */
+
+  base = g_sector_angle[hl->sector];
+  if (hl->vel_est > 0.0f)
+    {
+      base -= HALL_ANGLE_STEP / 2.0f;
+    }
+  else if (hl->vel_est < 0.0f)
+    {
+      base += HALL_ANGLE_STEP / 2.0f;
+    }
+
+  hl->angle = hl->sensor_dir * (base + hl->angle_diff);
+
+#else
   /* Store current sector */
 
   hl->sector = sector;
 
-#ifdef CONFIG_INDUSTRY_FOC_ANGLE_HALL_EST
-  /* Sector diff */
-
-  hl->sector_diff = hl->sector - hl->sector_last;
-
-  /* Handle next sector or estimate angle between sectors */
-
-  if (hl->sector_diff != 0)
-    {
-      /* Only if per_acc is valid */
-
-      if (hl->per_acc > 0.0f)
-        {
-          /* Do not update vel_est on boundaries */
-
-          if (hl->sector * hl->sector_last != 0)
-            {
-              /* Only if velocity direction not changed */
-
-              if (hl->sector_diff * hl->sector_diff_last > 0)
-                {
-                  /* Next sector - estimate velocity */
-
-                  hl->vel_est = (hl->sector_diff * HALL_ANGLE_STEP /
-                                 hl->per_acc);
-                }
-              else
-                {
-                  /* Velocity dir changed */
-
-                  hl->vel_est = 0.0f;
-                }
-            }
-
-          /* Reser accumulators */
-
-          hl->per_acc    = 0.0f;
-          hl->angle_diff = 0.0f;
-        }
-
-      /* Store last sector diff */
-
-      hl->sector_diff_last = hl->sector_diff;
-    }
-  else
-    {
-      /* Accumulate period for velocity estimation */
-
-      hl->per_acc += hl->cfg.per;
-
-      /* Accumulate angle diff */
-
-      hl->angle_diff += hl->vel_est * hl->cfg.per;
-
-      /* Saturate angle diff */
-
-      if (hl->angle_diff > HALL_ANGLE_STEP)
-        {
-          hl->angle_diff = HALL_ANGLE_STEP;
-        }
-      else if (hl->angle_diff < -HALL_ANGLE_STEP)
-        {
-          hl->angle_diff = -HALL_ANGLE_STEP;
-        }
-    }
-
-  /* Get corrected electrical angle */
-
-  hl->angle = hl->sensor_dir * g_sector_angle[hl->sector] + hl->angle_diff;
-
-#else
   /* Get electrical angle */
 
   hl->angle = hl->sensor_dir * g_sector_angle[hl->sector];

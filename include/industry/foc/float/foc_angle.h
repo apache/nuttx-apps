@@ -150,6 +150,11 @@ struct foc_hall_cfg_f32_s
 {
   FAR char *devpath;
   float     per;
+#ifdef CONFIG_INDUSTRY_FOC_ANGLE_HALL_EST
+  float     vel_min;    /* Interpolate the angle only above this
+                         * electrical speed (rad/s); 0 at any speed
+                         */
+#endif
 };
 #endif
 
