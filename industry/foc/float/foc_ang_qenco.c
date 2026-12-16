@@ -196,9 +196,11 @@ static int foc_angle_qe_cfg_f32(FAR foc_angle_f32_t *h, FAR void *cfg)
       goto errout;
     }
 
-  /* Configure the maximum encoder position */
+  /* Configure the maximum encoder position: posmax is the number of
+   * positions per revolution, the largest position is one less.
+   */
 
-  ret = ioctl(qe->fd, QEIOC_SETPOSMAX, (unsigned long)(qe->cfg.posmax));
+  ret = ioctl(qe->fd, QEIOC_SETPOSMAX, (unsigned long)(qe->cfg.posmax - 1));
   if (ret < 0)
     {
       FOCLIBERR("ERROR: QEIOC_SETPOSMAX failed, errno=%d\n", errno);
