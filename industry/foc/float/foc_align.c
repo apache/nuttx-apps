@@ -899,26 +899,26 @@ int foc_routine_align_run_f32(FAR foc_routine_f32_t *r,
         }
 #endif
 
-    case FOC_ALIGN_RUN_OFFSET:
-      {
-        /* Align zero procedure */
+      case FOC_ALIGN_RUN_OFFSET:
+        {
+          /* Align zero procedure */
 
-        ret = foc_align_offset_run_f32(a, in, out);
-        if (ret < 0)
-          {
-            goto errout;
-          }
+          ret = foc_align_offset_run_f32(a, in, out);
+          if (ret < 0)
+            {
+              goto errout;
+            }
 
-        if (ret == FOC_ROUTINE_RUN_DONE)
-          {
-            FOCLIBLOG("ALIGN OFFSET done!\n");
+          if (ret == FOC_ROUTINE_RUN_DONE)
+            {
+              FOCLIBLOG("ALIGN OFFSET done!\n");
 
-            a->stage += 1;
-            ret = FOC_ROUTINE_RUN_NOTDONE;
-          }
+              a->stage += 1;
+              ret = FOC_ROUTINE_RUN_NOTDONE;
+            }
 
-        break;
-      }
+          break;
+        }
 
 #ifdef CONFIG_INDUSTRY_FOC_ALIGN_DIR
       case FOC_ALIGN_RUN_DIR:
