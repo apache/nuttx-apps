@@ -174,6 +174,40 @@ static void delaytimer_test(void)
 
   printf("siginfo_test: timer_getoverrun()=%d\n", count);
 }
+
+static void overrun_test(void)
+{
+  siginfo_t info;
+  timer_t timerid;
+  int first;
+  int late;
+
+  /* A 20 ms periodic timer whose signal waits 400 ms has about 19
+   * overruns.  si_overrun gives the count when the signal is accepted,
+   * and timer_getoverrun() gives the same count, also 200 ms later while
+   * the next signal of the timer waits.
+   */
+
+  timerid = overrun_start(20);
+  usleep(400 * 1000);
+  overrun_accept(&info);
+  first = timer_getoverrun(timerid);
+  usleep(200 * 1000);
+  late = timer_getoverrun(timerid);
+  overrun_stop(timerid);
+
+  if (info.si_code != SI_TIMER || info.si_overrun < 10 ||
+      info.si_overrun != first || late != first)
+    {
+      printf("siginfo_test: ERROR si_code=%d si_overrun=%d, "
+             "timer_getoverrun()=%d, 200 ms later %d (expected %d, "
+             "10 or more, the same three times)\n",
+             info.si_code, info.si_overrun, first, late, SI_TIMER);
+      ASSERT(false);
+    }
+
+  printf("siginfo_test: si_overrun=%d\n", info.si_overrun);
+}
 #endif
 
 /****************************************************************************
@@ -246,6 +280,7 @@ void siginfo_test(void)
   ASSERT(ret == OK);
 
   delaytimer_test();
+  overrun_test();
 #endif
 
   sigprocmask(SIG_SETMASK, &oset, NULL);
