@@ -78,6 +78,8 @@ int main(int argc, FAR char *argv[])
       TEST_UDP(test_udp_epollet_send),
       TEST_UDP(test_udp_name_short4),
       TEST_UDP(test_udp_name_short6),
+      TEST_UDP(test_udp_name_source4),
+      TEST_UDP(test_udp_name_source6),
       TEST_UDP(test_udp_procfs_columns),
     };
 
