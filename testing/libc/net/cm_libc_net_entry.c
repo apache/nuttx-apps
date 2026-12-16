@@ -43,6 +43,7 @@
 #include "cm_lib_inetpton.h"
 #include "cm_lib_inetnetwork.h"
 #include "cm_lib_base64.h"
+#include "cm_lib_getaddrinfo.h"
 
 /****************************************************************************
  * Public Functions
@@ -146,6 +147,12 @@ int main(int argc, FAR char *argv[])
       cmocka_unit_test(test_b64_pton_with_padding),
       cmocka_unit_test(test_b64_pton_invalid_char),
       cmocka_unit_test(test_b64_pton_roundtrip),
+
+      /* lib_getaddrinfo */
+
+#if defined(CONFIG_NETDB_GETADDRINFO_SORT) && defined(CONFIG_NET_LOOPBACK)
+      cmocka_unit_test(test_getaddrinfo_localhost_order),
+#endif
     };
 
   return cmocka_run_group_tests(libc_net_tests, NULL, NULL);
