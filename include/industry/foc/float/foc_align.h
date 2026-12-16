@@ -67,6 +67,10 @@ struct foc_routine_align_cfg_f32_s
   struct foc_routine_align_cb_f32_s cb;           /* Align routine callbacks */
   float                             volt;         /* Align voltage */
   int                               offset_steps; /* Offset alignment steps */
+#ifdef CONFIG_INDUSTRY_FOC_ALIGN_DIR
+  int                               dir_move_steps; /* Direction sweep: steps per 60 deg move (0 = 1047) */
+  int                               dir_hold_steps; /* Direction sweep: steps per hold (0 = 10) */
+#endif
 };
 
 /* Align routine final data */
