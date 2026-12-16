@@ -123,7 +123,7 @@ static int foc_motor_align(FAR struct foc_motor_f32_s *motor, FAR bool *done)
           goto errout;
         }
 
-      PRINTFV("Aling results:\n");
+      PRINTFV("Align results:\n");
 #ifdef CONFIG_INDUSTRY_FOC_ALIGN_DIR
       PRINTFV("  dir    = %.2f\n", final.dir);
 #endif
@@ -781,10 +781,10 @@ static int foc_motor_run_init(FAR struct foc_motor_f32_s *motor)
 static void foc_motor_openloop_trans(FAR struct foc_motor_f32_s *motor)
 {
 #ifdef CONFIG_EXAMPLES_FOC_VELCTRL_PI
-  /* Set the intergral part of the velocity PI controller equal to the
+  /* Set the integral part of the velocity PI controller equal to the
    * open-loop Q current value.
    *
-   * REVISIT: this may casue a velocity overshoot when going from open-loop
+   * REVISIT: this may cause a velocity overshoot when going from open-loop
    *          to closed-loop. We can either use part of the open-loop Q
    *          current here or gradually reduce the Q current during
    *          transition.
@@ -1248,7 +1248,7 @@ static int foc_motor_vel_get(FAR struct foc_motor_f32_s *motor)
 #if defined(CONFIG_EXAMPLES_FOC_HAVE_OPENLOOP) && \
     !defined(CONFIG_EXAMPLES_FOC_VELOBS) ||       \
     !defined(CONFIG_EXAMPLES_FOC_HAVE_RUN)
-  /* No velocity feedback - assume that electical velocity is
+  /* No velocity feedback - assume that electrical velocity is
    * velocity set
    */
 
