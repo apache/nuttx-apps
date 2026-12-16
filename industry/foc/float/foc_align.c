@@ -793,7 +793,7 @@ int foc_routine_align_cfg_f32(FAR foc_routine_f32_t *r, FAR void *cfg)
   DEBUGASSERT(r);
   DEBUGASSERT(cfg);
 
-  /* Get aling data */
+  /* Get align data */
 
   DEBUGASSERT(r->data);
   a = r->data;
@@ -850,7 +850,7 @@ int foc_routine_align_run_f32(FAR foc_routine_f32_t *r,
   DEBUGASSERT(in);
   DEBUGASSERT(out);
 
-  /* Get aling data */
+  /* Get align data */
 
   DEBUGASSERT(r->data);
   a = r->data;
@@ -1002,7 +1002,7 @@ int foc_routine_align_final_f32(FAR foc_routine_f32_t *r, FAR void *data)
   DEBUGASSERT(r);
   DEBUGASSERT(data);
 
-  /* Get aling data */
+  /* Get align data */
 
   DEBUGASSERT(r->data);
   a = r->data;
