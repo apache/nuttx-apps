@@ -10,6 +10,7 @@
 - Application Configuration File
 - Example Built-In Application
 - Building NuttX with Board-Specific Pieces Outside the Source Tree
+- Fork CI
 
 ## General
 
@@ -235,6 +236,22 @@ A: Here are three:
       Use of the name `apps/external` is suggested because that name is included
       in the `.gitignore` file and will save you some nuisance when working with
       GIT.
+
+## Fork CI
+
+A pull request can run the build matrix in the contributor's fork and mirror
+the result to the upstream pull request as the informational
+`Apps build (fork)` check. It uses the contributor's Actions allowance and
+never receives upstream secrets.
+
+- Enable Actions in your fork, sync `master`, and push your branch.
+- The fork workflow builds a bounded set of categories by default.
+  Dispatch `Fork Build` with `boards` or `full` to widen it.
+- The check is informational: it is never required and never replaces
+  upstream CI or the merge queue.
+
+See [Fork CI](https://nuttx.apache.org/docs/latest/testing/nuttx-ci.html#fork-ci)
+in the NuttX CI documentation for details.
 
 # Export restrictions
 
