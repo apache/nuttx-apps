@@ -75,6 +75,9 @@ int main(int argc, FAR char *argv[])
       cmocka_unit_test_setup_teardown(test_igmpraw_close,
                                       test_igmpraw_setup,
                                       test_igmpraw_teardown),
+      cmocka_unit_test_setup_teardown(test_igmpraw_poll,
+                                      test_igmpraw_setup,
+                                      test_igmpraw_teardown),
     };
 
   return cmocka_run_group_tests(igmpraw_tests, NULL, NULL);

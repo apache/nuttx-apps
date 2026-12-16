@@ -117,6 +117,11 @@ endif
 
 endif
 
+ifeq ($(CONFIG_TESTING_NET_ICMP),y)
+MAINSRC  += icmp/test_icmp.c
+PROGNAME += cmocka_net_icmp
+endif
+
 ifeq ($(CONFIG_TESTING_NET_RADIO),y)
 MAINSRC  += radio/test_radio.c
 PROGNAME += cmocka_net_radio
@@ -161,6 +166,7 @@ MAINSRC  += igmpraw/test_igmpraw.c
 PROGNAME += cmocka_net_igmpraw
 CSRCS    += igmpraw/test_igmpraw_common.c igmpraw/test_igmpraw_recv.c
 CSRCS    += igmpraw/test_igmpraw_multi.c igmpraw/test_igmpraw_close.c
+CSRCS    += igmpraw/test_igmpraw_poll.c
 endif
 
 # One stack size per program: cmocka_net_local_dgram has its own
