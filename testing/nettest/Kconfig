@@ -121,6 +121,17 @@ config TESTING_NET_MCAST
 	depends on NET_IGMP || NET_MLD
 	default y
 
+config TESTING_NET_ICMP
+	bool "Enable cmocka net ICMP socket test"
+	depends on NET_ICMP_SOCKET || NET_ICMPv6_SOCKET
+	depends on NET_LOOPBACK && !DISABLE_PTHREAD
+	default y
+	---help---
+		Test raw ICMP and ICMPv6 sockets over the loopback device: poll()
+		on a socket that has never sent wakes up when a packet arrives,
+		and a failed send keeps the packets that are already queued
+		(cmocka_net_icmp).
+
 config TESTING_NET_RADIO
 	bool "Enable cmocka net radio socket test"
 	depends on NET_BLUETOOTH || NET_IEEE802154
