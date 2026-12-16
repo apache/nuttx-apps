@@ -53,6 +53,78 @@ static int g_some_signals[NSIGNALS] =
   SIGUSR1
 };
 
+#ifdef CONFIG_ENABLE_ALL_SIGNALS
+static volatile int g_killstop_blocked;
+
+/****************************************************************************
+ * Private Functions
+ ****************************************************************************/
+
+static void killstop_handler(int signo)
+{
+  sigset_t set;
+
+  /* Record if SIGKILL or SIGSTOP is blocked while the handler runs */
+
+  if (sigprocmask(SIG_SETMASK, NULL, &set) == OK)
+    {
+      g_killstop_blocked = sigismember(&set, SIGKILL) ||
+                           sigismember(&set, SIGSTOP);
+    }
+}
+
+static void killstop_test(void)
+{
+  struct sigaction act;
+  struct sigaction oact;
+  struct sigaction query;
+  sigset_t oset;
+  sigset_t set;
+  int ret;
+
+  /* A handler installed with a full sa_mask must not block SIGKILL and
+   * SIGSTOP, and a query of the action must not show them.
+   */
+
+  act.sa_handler = killstop_handler;
+  act.sa_flags   = 0;
+  sigfillset(&act.sa_mask);
+
+  ret = sigaction(SIGUSR1, &act, &oact);
+  ASSERT(ret == OK);
+
+  ret = sigaction(SIGUSR1, NULL, &query);
+  ASSERT(ret == OK);
+
+  if (sigismember(&query.sa_mask, SIGKILL) ||
+      sigismember(&query.sa_mask, SIGSTOP))
+    {
+      printf("sigprocmask_test: ERROR the sa_mask of the action has "
+             "SIGKILL or SIGSTOP\n");
+      ASSERT(false);
+    }
+
+  sigemptyset(&set);
+  sigaddset(&set, SIGUSR1);
+  ret = sigprocmask(SIG_UNBLOCK, &set, &oset);
+  ASSERT(ret == OK);
+
+  g_killstop_blocked = -1;
+  ret = raise(SIGUSR1);
+  ASSERT(ret == OK);
+
+  sigprocmask(SIG_SETMASK, &oset, NULL);
+  sigaction(SIGUSR1, &oact, NULL);
+
+  if (g_killstop_blocked != 0)
+    {
+      printf("sigprocmask_test: ERROR in a handler with a full sa_mask "
+             "SIGKILL or SIGSTOP is blocked (%d)\n", g_killstop_blocked);
+      ASSERT(false);
+    }
+}
+#endif
+
 /****************************************************************************
  * Public Functions
  ****************************************************************************/
@@ -276,6 +348,10 @@ void sigprocmask_test(void)
       ASSERT(false);
       goto errout;
     }
+
+#ifdef CONFIG_ENABLE_ALL_SIGNALS
+  killstop_test();
+#endif
 
   printf("sigprocmask_test: SUCCESS\n");
   FFLUSH();
