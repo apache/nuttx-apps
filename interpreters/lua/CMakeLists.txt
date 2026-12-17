@@ -63,13 +63,24 @@ if(CONFIG_INTERPRETERS_LUA)
   endif()
 
   if(CONFIG_SYSTEM_READLINE)
-    set(LUA_SYSTEM_READLINE_DEF
-        [=[
+    # Lua 5.5 dropped the lua_State argument and returns the line, or NULL.
+    if(CONFIG_INTERPRETERS_LUA_VERSION VERSION_GREATER_EQUAL 5.5)
+      set(LUA_SYSTEM_READLINE_DEF
+          [=[
+   #define lua_initreadline(L) ((void)L)
+   #define lua_readline(b,p) (fputs(p,stdout),fflush(stdout),readline_stream(b,LUA_MAXINPUT,stdin,stdout)>0?(b):NULL)
+   #define lua_saveline(line) ((void)(line))
+   #define lua_freeline(line) ((void)(line))
+   ]=])
+    else()
+      set(LUA_SYSTEM_READLINE_DEF
+          [=[
    #define lua_initreadline(L) ((void)L)
    #define lua_readline(L,b,p) ((void)L,fputs(p,stdout),fflush(stdout),readline_stream(b,LUA_MAXINPUT,stdin,stdout))
    #define lua_saveline(L,line) {(void)L;(void)line;}
    #define lua_freeline(L,line) {(void)L;(void)b;}
    ]=])
+    endif()
 
     file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/def_lua_readline.h
          "${LUA_SYSTEM_READLINE_DEF}")

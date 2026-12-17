@@ -44,6 +44,15 @@ config INTERPRETERS_LUA_VERSION
 		Lua release version to fetch and build.
 		Versions 5.2.0 and up are supported.
 
+config INTERPRETERS_LUA_GCPAUSE
+	int "Lua garbage-collector pause (Lua 5.5)"
+	default 200
+	---help---
+		Heap growth, in percent of the bytes alive after a collection, at
+		which the next collection cycle starts. Lua 5.5 raised its built-in
+		value to 250; 200 keeps the collection timing of Lua 5.4.
+		Applied by luaL_openlibs on Lua 5.5 and later.
+
 config INTERPRETERS_LUA_CORELIBS
 	bool "Load core Lua modules"
 	default y
