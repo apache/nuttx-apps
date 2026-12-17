@@ -220,6 +220,12 @@ static sem_t g_notify_sem;
 bool g_use_dhcpc;
 #endif
 
+#if defined(CONFIG_NETUTILS_DHCPC) && defined(CONFIG_FSUTILS_IPCFG)
+/* Static IPv4 address to use when DHCP fails (IPv4PROTO_FALLBACK) */
+
+static in_addr_t g_fallback_ipaddr;
+#endif
+
 #if defined(NETINIT_HAVE_NETDEV) && defined(CONFIG_NET_IPv6) && \
    !defined(CONFIG_NET_ICMPv6_AUTOCONF) && !defined(CONFIG_NET_6LOWPAN) && \
    !defined(CONFIG_NET_IEEE802154)
@@ -409,6 +415,15 @@ static inline void netinit_set_ipv4addrs(void)
         {
           g_use_dhcpc = true;
           addr.s_addr = 0;
+
+#ifdef CONFIG_FSUTILS_IPCFG
+          /* Remember the static address, to be used if DHCP fails */
+
+          if (IPCFG_HAVE_STATIC(ipv4cfg.proto))
+            {
+              g_fallback_ipaddr = ipv4cfg.ipaddr;
+            }
+#endif
         }
       else
 #endif
@@ -658,7 +673,23 @@ static void netinit_net_bringup(void)
     {
       if (netlib_obtain_ipv4addr(NET_DEVNAME) < 0)
         {
-          return;
+#ifdef CONFIG_FSUTILS_IPCFG
+          /* DHCP failed.  Use the static address from the IP configuration
+           * file, if there is one (IPv4PROTO_FALLBACK).
+           */
+
+          if (g_fallback_ipaddr != 0)
+            {
+              struct in_addr addr;
+
+              addr.s_addr = g_fallback_ipaddr;
+              netlib_set_ipv4addr(NET_DEVNAME, &addr);
+            }
+          else
+#endif
+            {
+              return;
+            }
         }
     }
 #endif
