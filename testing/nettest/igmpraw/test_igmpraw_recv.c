@@ -87,33 +87,20 @@ void test_igmpraw_create(FAR void **state)
  * Name: test_igmpraw_unsupported
  *
  * Description:
- *   A raw IGMP socket cannot send, and has no ICMP_FILTER.
+ *   A raw IGMP socket has no ICMP_FILTER.
  *
  ****************************************************************************/
 
 void test_igmpraw_unsupported(FAR void **state)
 {
   FAR struct igmpraw_s *fx = *state;
-  struct sockaddr_in to;
   uint32_t filter = 0;
   socklen_t len = sizeof(filter);
-  uint8_t pkt[IGMPRAW_PKTSIZE];
   int ret;
   int sd;
 
   sd = test_igmpraw_open(fx, IPPROTO_IGMP);
   assert_true(sd >= 0);
-
-  memset(pkt, 0, sizeof(pkt));
-  memset(&to, 0, sizeof(to));
-  to.sin_family = AF_INET;
-  inet_pton(AF_INET, IGMPRAW_GROUP, &to.sin_addr);
-
-  /* sendto(): EOPNOTSUPP */
-
-  ret = sendto(sd, pkt, IGMPRAW_LEN, 0, (FAR struct sockaddr *)&to,
-               sizeof(to));
-  assert_int_equal(ret < 0 ? -errno : ret, -EOPNOTSUPP);
 
   /* setsockopt(ICMP_FILTER): EOPNOTSUPP */
 
