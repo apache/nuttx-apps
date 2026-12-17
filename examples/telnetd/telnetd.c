@@ -142,7 +142,7 @@ static void telnetd_quit(int argc, char **argv)
 static void telnetd_reset(int argc, char **argv)
 {
   printf("Reset!\n");
-  boardctl(BOARDIOC_RESET, 0);
+  boardctl(BOARDIOC_RESET, BOARDIOC_SOFTRESETCAUSE_USER_REBOOT);
   exit(0);
 }
 #endif
@@ -169,7 +169,7 @@ static void telnetd_parse(FAR char *line, int len)
           if (strncmp(entry->commandstr, cmd,
                       strlen(entry->commandstr)) == 0)
             {
-             break;
+              break;
             }
         }
 
