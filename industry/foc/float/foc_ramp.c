@@ -46,7 +46,7 @@
  *   per  - ramp period
  *   thr  - ramp threshold
  *   acc  - ramp acceleration
- *   dec  - ramp decceleration
+ *   dec  - ramp deceleration
  *
  ****************************************************************************/
 
