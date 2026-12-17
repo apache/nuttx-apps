@@ -287,6 +287,15 @@ int test_igmpraw_teardown(FAR void **state)
         }
     }
 
+  /* Leaving the group waits until the stack can send the leave message:
+   * discard what a case left in the TUN device first.
+   */
+
+  if (fx->tun >= 0)
+    {
+      test_igmpraw_drain(fx);
+    }
+
   if (fx->join >= 0)
     {
       close(fx->join);
