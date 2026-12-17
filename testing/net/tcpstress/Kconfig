@@ -1,0 +1,55 @@
+############################################################################
+# apps/testing/net/tcpstress/Kconfig
+#
+# SPDX-License-Identifier: Apache-2.0
+#
+# Licensed to the Apache Software Foundation (ASF) under one or more
+# contributor license agreements.  See the NOTICE file distributed with
+# this work for additional information regarding copyright ownership.  The
+# ASF licenses this file to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance with the
+# License.  You may obtain a copy of the License at
+#
+#   http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS, WITHOUT
+# WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.  See the
+# License for the specific language governing permissions and limitations
+# under the License.
+#
+############################################################################
+#
+# For a description of the syntax of this configuration file,
+# see the file kconfig-language.txt in the NuttX tools repository.
+#
+
+config TESTING_TCPSTRESS
+	tristate "TCP connection stress test"
+	default n
+	depends on NET_TCP && NET_IPv4 && NET_LOOPBACK && NET_SOCKOPTS
+	depends on !DISABLE_PTHREAD
+	---help---
+		Stress the list of active TCP connections from several threads:
+		clients connect to a listener on 127.0.0.1 and close, while one
+		more thread makes connects that fail (by default to port 9 of
+		10.0.2.2, which the user network of QEMU refuses with a reset).
+		The test fails on a connect or accept that does not complete,
+		and when the network does not work after the run.  Use it on an
+		SMP configuration with a second network device.  Each client
+		uses two connections at a time (its end and the end of the
+		server).  With a fixed pool, set NET_TCP_PREALLOC_CONNS to 16 or
+		more for 4 clients: else a SYN can find no free connection, and
+		the connect can time out.
+
+if TESTING_TCPSTRESS
+
+config TESTING_TCPSTRESS_PRIORITY
+	int "Task priority"
+	default 100
+
+config TESTING_TCPSTRESS_STACKSIZE
+	int "Stack size"
+	default 4096
+
+endif
