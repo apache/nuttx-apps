@@ -51,7 +51,11 @@ static int kfence_help(void)
   printf("KFENCE HELP   help   this list\n");
   printf("KFENCE HELP   version kit + build info\n");
   printf("KFENCE HELP   bench  throughput phases A and B\n");
+#ifdef CONFIG_MM_KFENCE
+  printf("KFENCE HELP   perf [median|paired|breakdown]\n");
+#else
   printf("KFENCE HELP   perf [median] unsaturated tier table\n");
+#endif
   count += 4;
 #ifdef CONFIG_MM_KFENCE
   printf("KFENCE HELP   diag   heap summary + detector counters\n");
@@ -108,7 +112,8 @@ static int kfence_help(void)
   printf("KFENCE HELP   leak-pdemo   pid-filtered epoch\n");
   printf("KFENCE HELP   leak-bdemo   score/age boundaries\n");
   printf("KFENCE HELP   leak-calib   legal 50 < 60 < warn 70\n");
-  count += 5;
+  printf("KFENCE HELP   leak-eval [baseline]   scores and ablations\n");
+  count += 6;
 #endif
 #endif
 
@@ -118,7 +123,7 @@ static int kfence_help(void)
 
 static int kfence_version(void)
 {
-  printf("KFENCE VERSION kit=hash36 arch=%s", CONFIG_ARCH);
+  printf("KFENCE VERSION kit=hash61 arch=%s", CONFIG_ARCH);
 #ifdef CONFIG_FRAME_POINTER
   printf(" frame_pointer=y");
 #else
@@ -135,7 +140,7 @@ static int kfence_version(void)
   printf("KFENCE VERSION compiler=%s\n", __VERSION__);
 #endif
 #if defined(CONFIG_MM_KFENCE_LEAK) && !defined(CONFIG_DISABLE_PTHREAD)
-  printf("KFENCE VERSION kfence_all_items=36 quick_items=6\n");
+  printf("KFENCE VERSION commands=43 kfence_all_items=36 quick_items=6\n");
 #endif
   printf("KFENCE VERSION DONE verdict=INFO\n");
   return EXIT_SUCCESS;
@@ -205,6 +210,11 @@ static FAR const char *perf_tier(FAR struct perf_snap_s *s,
       return "off";
     }
 
+  if (s->sample_n < 0)
+    {
+      return "bypass";
+    }
+
   if (s->sample_n <= 1)
     {
       return "full";
@@ -217,7 +227,7 @@ static FAR const char *perf_tier(FAR struct perf_snap_s *s,
 static int perf_ratio_ok(FAR struct perf_snap_s *s,
                          unsigned int tracked_delta, int ops)
 {
-  if (!s->enabled)
+  if (!s->enabled || s->sample_n < 0)
     {
       return tracked_delta == 0;
     }
@@ -227,7 +237,7 @@ static int perf_ratio_ok(FAR struct perf_snap_s *s,
       return tracked_delta >= (unsigned int)(ops * 99 / 100);
     }
 
-  return tracked_delta >= (unsigned int)(ops / (2 * s->sample_n)) &&
+  return tracked_delta >= (unsigned int)(ops / 2 / s->sample_n) &&
          tracked_delta <= (unsigned int)(2 * ops / s->sample_n + 10);
 }
 
@@ -241,8 +251,8 @@ struct perf_round_s
   long long free_p99_ns;
 };
 
-static int perf_phase(char phase, FAR struct perf_snap_s *base,
-                      FAR long long *ops_out)
+static int perf_phase_iters(char phase, FAR struct perf_snap_s *base,
+                            int iters, FAR long long *ops_out)
 {
   struct perf_snap_s before;
   struct perf_snap_s after;
@@ -273,7 +283,7 @@ static int perf_phase(char phase, FAR struct perf_snap_s *base,
 
   perf_snap(&before);
   t0 = latency_ns();
-  for (i = 0; i < KFENCE_PERF_ITERS; i++)
+  for (i = 0; i < iters; i++)
     {
       size_t n = g_bench_sizes[i % KFENCE_BENCH_NSIZES];
 
@@ -324,9 +334,9 @@ static int perf_phase(char phase, FAR struct perf_snap_s *base,
   dropped_delta = after.dropped - before.dropped;
   sampled_delta = after.sampled_out - before.sampled_out;
   ops_per_sec = elapsed_us > 0 ?
-    (long long)KFENCE_PERF_ITERS * 1000000 / elapsed_us : 0;
+    (long long)iters * 1000000 / elapsed_us : 0;
   ok = fails == 0 && dropped_delta == 0 &&
-       perf_ratio_ok(base, tracked_delta, KFENCE_PERF_ITERS);
+       perf_ratio_ok(base, tracked_delta, iters);
   printf("KFENCE PERF tier=%s sample_n=%d phase=%c live=%d "
          "iters=%d elapsed_us=%lld ops_per_sec=%lld "
          "tracked_delta=%u dropped_delta=%u "
@@ -335,10 +345,10 @@ static int perf_phase(char phase, FAR struct perf_snap_s *base,
          perf_tier(base, tierbuf, sizeof(tierbuf)),
          base->sample_n, phase,
          phase == 'A' ? 1 : KFENCE_PERF_LIVE,
-         KFENCE_PERF_ITERS, elapsed_us, ops_per_sec,
+         iters, elapsed_us, ops_per_sec,
          tracked_delta, dropped_delta, sampled_delta,
          (unsigned int)((unsigned long long)tracked_delta *
-                        1000 / KFENCE_PERF_ITERS),
+                        1000 / (unsigned int)iters),
          fails, ok ? "PASS" : "FAIL");
   if (ops_out != NULL)
     {
@@ -346,6 +356,12 @@ static int perf_phase(char phase, FAR struct perf_snap_s *base,
     }
 
   return ok;
+}
+
+static int perf_phase(char phase, FAR struct perf_snap_s *base,
+                      FAR long long *ops_out)
+{
+  return perf_phase_iters(phase, base, KFENCE_PERF_ITERS, ops_out);
 }
 
 static int perf_latency(FAR struct perf_snap_s *base,
@@ -606,6 +622,360 @@ static int kfence_perf_median(void)
 }
 
 #ifdef CONFIG_MM_KFENCE
+#define KFENCE_PERF_PAIRS       10
+#define KFENCE_PERF_PAIR_ITERS  50000
+#define KFENCE_PERF_WARMUP      5000
+#define KFENCE_PERF_PROBE_ITERS 200000
+#define KFENCE_PERF_BT_ITERS    50000
+
+static void perf_warmup(void)
+{
+  int i;
+
+  for (i = 0; i < KFENCE_PERF_WARMUP; i++)
+    {
+      FAR volatile char *p = malloc(64);
+
+      if (p != NULL)
+        {
+          *p = 1;
+          free((FAR void *)p);
+        }
+    }
+}
+
+static void perf_sort10(FAR long long *v, int n)
+{
+  int i;
+  int j;
+
+  for (i = 0; i < n; i++)
+    {
+      for (j = i + 1; j < n; j++)
+        {
+          if (v[j] < v[i])
+            {
+              long long t = v[i];
+
+              v[i] = v[j];
+              v[j] = t;
+            }
+        }
+    }
+}
+
+/* The ten differences use the mean of the middle values. For each
+ * five-block drift window use the middle value of that window.
+ */
+
+static long long perf_sorted_median(FAR long long *sorted, int n)
+{
+  if (n % 2 != 0)
+    {
+      return sorted[n / 2];
+    }
+
+  return (sorted[n / 2 - 1] + sorted[n / 2]) / 2;
+}
+
+static int perf_paired_block(int sample_n, FAR long long *a_ops,
+                             FAR long long *b_ops)
+{
+  struct perf_snap_s base;
+  int ok = 1;
+
+  *a_ops = 0;
+  *b_ops = 0;
+  mm_kfence_perf_set_sample_override(sample_n);
+  perf_snap(&base);
+  perf_warmup();
+  ok = perf_phase_iters('A', &base, KFENCE_PERF_PAIR_ITERS,
+                        a_ops) && ok;
+  ok = perf_phase_iters('B', &base, KFENCE_PERF_PAIR_ITERS,
+                        b_ops) && ok;
+  return ok;
+}
+
+/* Reverse order on each pair. A bypass block still executes the hooks. */
+
+static int kfence_perf_paired(void)
+{
+  struct perf_snap_s base;
+  long long off_a[KFENCE_PERF_PAIRS];
+  long long off_b[KFENCE_PERF_PAIRS];
+  long long sam_a[KFENCE_PERF_PAIRS];
+  long long sam_b[KFENCE_PERF_PAIRS];
+  long long ovh_a[KFENCE_PERF_PAIRS];
+  long long ovh_b[KFENCE_PERF_PAIRS];
+  long long sorted[KFENCE_PERF_PAIRS];
+  long long drift_a;
+  long long drift_b;
+  int i;
+  int ok = 1;
+
+  perf_snap(&base);
+  if (!base.enabled)
+    {
+      printf("KFENCE PERF PAIRED ABORT detector disabled "
+             "(paired needs an enabled build) verdict=FAIL\n");
+      return 1;
+    }
+
+  printf("KFENCE PERF PAIRED BEGIN pairs=%d iters=%d "
+         "warmup=%d tiers=bypass,sample1000 order=AB/BA "
+         "note=bypass-relative-not-compile-off\n",
+         KFENCE_PERF_PAIRS, KFENCE_PERF_PAIR_ITERS,
+         KFENCE_PERF_WARMUP);
+
+  for (i = 0; i < KFENCE_PERF_PAIRS; i++)
+    {
+      if (i % 2 == 0)
+        {
+          ok = perf_paired_block(-1, &off_a[i], &off_b[i]) && ok;
+          ok = perf_paired_block(1000, &sam_a[i],
+                                 &sam_b[i]) && ok;
+        }
+      else
+        {
+          ok = perf_paired_block(1000, &sam_a[i],
+                                 &sam_b[i]) && ok;
+          ok = perf_paired_block(-1, &off_a[i], &off_b[i]) && ok;
+        }
+
+      ovh_a[i] = off_a[i] > 0 ?
+        (off_a[i] - sam_a[i]) * 1000 / off_a[i] : 0;
+      ovh_b[i] = off_b[i] > 0 ?
+        (off_b[i] - sam_b[i]) * 1000 / off_b[i] : 0;
+      printf("KFENCE PERF PAIR pair=%d/%d order=%s "
+             "bypassA_ops=%lld sampleA_ops=%lld "
+             "overheadA_permille=%lld bypassB_ops=%lld "
+             "sampleB_ops=%lld overheadB_permille=%lld\n",
+             i + 1, KFENCE_PERF_PAIRS,
+             i % 2 == 0 ? "AB" : "BA",
+             off_a[i], sam_a[i], ovh_a[i],
+             off_b[i], sam_b[i], ovh_b[i]);
+    }
+
+  mm_kfence_perf_set_sample_override(0);
+  perf_snap(&base);
+
+  memcpy(sorted, off_a, sizeof(sorted));
+  perf_sort10(sorted, KFENCE_PERF_PAIRS / 2);
+  drift_a = perf_sorted_median(sorted, KFENCE_PERF_PAIRS / 2);
+  memcpy(sorted, &off_a[KFENCE_PERF_PAIRS / 2],
+         sizeof(sorted) / 2);
+  perf_sort10(sorted, KFENCE_PERF_PAIRS / 2);
+  drift_a = drift_a > 0 ?
+    (perf_sorted_median(sorted, KFENCE_PERF_PAIRS / 2) -
+     drift_a) * 1000 / drift_a : 0;
+  memcpy(sorted, off_b, sizeof(sorted));
+  perf_sort10(sorted, KFENCE_PERF_PAIRS / 2);
+  drift_b = perf_sorted_median(sorted, KFENCE_PERF_PAIRS / 2);
+  memcpy(sorted, &off_b[KFENCE_PERF_PAIRS / 2],
+         sizeof(sorted) / 2);
+  perf_sort10(sorted, KFENCE_PERF_PAIRS / 2);
+  drift_b = drift_b > 0 ?
+    (perf_sorted_median(sorted, KFENCE_PERF_PAIRS / 2) -
+     drift_b) * 1000 / drift_b : 0;
+
+  memcpy(sorted, ovh_a, sizeof(sorted));
+  perf_sort10(sorted, KFENCE_PERF_PAIRS);
+  printf("KFENCE PERF PAIRED phase=A pairs=%d "
+         "overhead_permille_median=%lld q1=%lld q3=%lld "
+         "min=%lld max=%lld bypass_drift_permille=%lld\n",
+         KFENCE_PERF_PAIRS,
+         perf_sorted_median(sorted, KFENCE_PERF_PAIRS),
+         sorted[2], sorted[7], sorted[0],
+         sorted[KFENCE_PERF_PAIRS - 1], drift_a);
+  memcpy(sorted, ovh_b, sizeof(sorted));
+  perf_sort10(sorted, KFENCE_PERF_PAIRS);
+  printf("KFENCE PERF PAIRED phase=B pairs=%d "
+         "overhead_permille_median=%lld q1=%lld q3=%lld "
+         "min=%lld max=%lld bypass_drift_permille=%lld\n",
+         KFENCE_PERF_PAIRS,
+         perf_sorted_median(sorted, KFENCE_PERF_PAIRS),
+         sorted[2], sorted[7], sorted[0],
+         sorted[KFENCE_PERF_PAIRS - 1], drift_b);
+  printf("KFENCE PERF PAIRED SUMMARY restored_sample_n=%d "
+         "verdict=%s\n",
+         base.sample_n, ok ? "PASS" : "FAIL");
+  return ok ? 0 : 1;
+}
+
+static long long perf_churn_ns_per_op(int sample_n, FAR int *ok_io)
+{
+  struct perf_snap_s base;
+  long long ops = 0;
+
+  mm_kfence_perf_set_sample_override(sample_n);
+  perf_snap(&base);
+  perf_warmup();
+  *ok_io = perf_phase_iters('A', &base,
+                            KFENCE_PERF_PAIR_ITERS,
+                            &ops) && *ok_io;
+  return ops > 0 ? 1000000000LL / ops : 0;
+}
+
+/* Times are observations. Only the probe counts determine the verdict. */
+
+static int kfence_perf_breakdown(void)
+{
+  struct perf_snap_s base;
+  long long t0;
+  long long decide_ns;
+  long long offset_ns;
+  long long bypass_ns;
+  long long probe_ns;
+  long long counter_ns;
+  long long bt_ns = -1;
+  long long churn_bypass[3];
+  long long churn_full[3];
+  long long churn_sam[3];
+  unsigned int checksum = 0;
+  int hits = 0;
+  int absent = 0;
+  int counter_sum = 0;
+  int frames = 0;
+  int i;
+  int ok = 1;
+
+  perf_snap(&base);
+  if (!base.enabled)
+    {
+      printf("KFENCE PERF BREAKDOWN ABORT detector disabled "
+             "verdict=FAIL\n");
+      return 1;
+    }
+
+  printf("KFENCE PERF BREAKDOWN BEGIN probe_iters=%d "
+         "bt_iters=%d churn_iters=%d\n",
+         KFENCE_PERF_PROBE_ITERS, KFENCE_PERF_BT_ITERS,
+         KFENCE_PERF_PAIR_ITERS);
+
+  mm_kfence_perf_set_sample_override(1000);
+  t0 = latency_ns();
+  for (i = 0; i < KFENCE_PERF_PROBE_ITERS; i++)
+    {
+      hits += mm_kfence_perf_decide_once();
+    }
+
+  decide_ns = (latency_ns() - t0) / KFENCE_PERF_PROBE_ITERS;
+  ok = hits >= KFENCE_PERF_PROBE_ITERS / 2000 &&
+       hits <= KFENCE_PERF_PROBE_ITERS / 500 + 10 && ok;
+
+  t0 = latency_ns();
+  for (i = 0; i < KFENCE_PERF_PROBE_ITERS; i++)
+    {
+      checksum += mm_kfence_sample_offset(
+                    (unsigned int)(i / 1000), 1000);
+    }
+
+  offset_ns = (latency_ns() - t0) / KFENCE_PERF_PROBE_ITERS;
+
+  mm_kfence_perf_set_sample_override(-1);
+  t0 = latency_ns();
+  for (i = 0; i < KFENCE_PERF_PROBE_ITERS; i++)
+    {
+      hits += mm_kfence_perf_decide_once();
+    }
+
+  bypass_ns = (latency_ns() - t0) / KFENCE_PERF_PROBE_ITERS;
+
+  {
+    FAR char *blocks[64];
+    int nb = 0;
+
+    for (i = 0; i < 64; i++)
+      {
+        blocks[i] = malloc(64);
+        if (blocks[i] != NULL)
+          {
+            nb++;
+          }
+      }
+
+    ok = nb == 64 && ok;
+    t0 = latency_ns();
+    for (i = 0; i < KFENCE_PERF_PROBE_ITERS; i++)
+      {
+        absent += mm_kfence_perf_probe_absent_once(
+                    blocks[i & 63]);
+      }
+
+    probe_ns = (latency_ns() - t0) / KFENCE_PERF_PROBE_ITERS;
+    ok = absent == KFENCE_PERF_PROBE_ITERS && ok;
+
+    t0 = latency_ns();
+    for (i = 0; i < KFENCE_PERF_PROBE_ITERS; i++)
+      {
+        counter_sum += mm_kfence_perf_counter_once();
+      }
+
+    counter_ns = (latency_ns() - t0) / KFENCE_PERF_PROBE_ITERS;
+    ok = counter_sum == KFENCE_PERF_PROBE_ITERS && ok;
+
+    for (i = 0; i < 64; i++)
+      {
+        free(blocks[i]);
+      }
+  }
+
+  if (mm_kfence_perf_capture_bt_once() >= 0)
+    {
+      t0 = latency_ns();
+      for (i = 0; i < KFENCE_PERF_BT_ITERS; i++)
+        {
+          frames += mm_kfence_perf_capture_bt_once();
+        }
+
+      bt_ns = (latency_ns() - t0) / KFENCE_PERF_BT_ITERS;
+      ok = frames > 0 && ok;
+    }
+
+  for (i = 0; i < 3; i++)
+    {
+      churn_bypass[i] = perf_churn_ns_per_op(-1, &ok);
+      churn_full[i] = perf_churn_ns_per_op(1, &ok);
+      churn_sam[i] = perf_churn_ns_per_op(1000, &ok);
+    }
+
+  mm_kfence_perf_set_sample_override(0);
+  perf_snap(&base);
+  printf("KFENCE PERF BREAKDOWN decide1000_ns=%lld "
+         "decide_hits=%d offset_ns=%lld bypass_decide_ns=%lld "
+         "capture_bt_ns=%lld capture_frames_avg=%d "
+         "checksum=%u\n",
+         decide_ns, hits, offset_ns, bypass_ns, bt_ns,
+         bt_ns >= 0 ? frames / KFENCE_PERF_BT_ITERS : -1,
+         checksum);
+  printf("KFENCE PERF BREAKDOWN fastpath "
+         "probe_absent_ns=%lld probe_absent_hits=%d "
+         "atomic_counter_ns=%lld counter_checksum=%d "
+         "note=untracked_pair_pays_decide+counter+2xprobe\n",
+         probe_ns, absent, counter_ns, counter_sum);
+  printf("KFENCE PERF BREAKDOWN churn_ns_per_op "
+         "bypass=%lld full=%lld sample1000=%lld "
+         "registration_ns_per_tracked=%lld "
+         "amortized1000_ns=%lld\n",
+         perf_median3(churn_bypass[0], churn_bypass[1],
+                      churn_bypass[2]),
+         perf_median3(churn_full[0], churn_full[1],
+                      churn_full[2]),
+         perf_median3(churn_sam[0], churn_sam[1],
+                      churn_sam[2]),
+         perf_median3(churn_full[0], churn_full[1],
+                      churn_full[2]) -
+         perf_median3(churn_bypass[0], churn_bypass[1],
+                      churn_bypass[2]),
+         perf_median3(churn_sam[0], churn_sam[1],
+                      churn_sam[2]) -
+         perf_median3(churn_bypass[0], churn_bypass[1],
+                      churn_bypass[2]));
+  printf("KFENCE PERF BREAKDOWN SUMMARY restored_sample_n=%d "
+         "verdict=%s\n",
+         base.sample_n, ok ? "PASS" : "FAIL");
+  return ok ? 0 : 1;
+}
 
 /****************************************************************************
  * Pre-processor Definitions
@@ -5678,6 +6048,594 @@ static int kfence_leak_holdout(void)
 }
 
 #ifndef CONFIG_DISABLE_PTHREAD
+#define KFENCE_EVAL_GROUPS   11
+#define KFENCE_EVAL_SCANS    4
+#define KFENCE_EVAL_VARIANTS 6
+#define KFENCE_EVAL_MAXN     40
+#define KFENCE_ROW(...)      {__VA_ARGS__}
+
+/* One noinline allocator per group so each group is its own
+ * (pid, call-site) group; only varsize-leak uses the size
+ * argument, the rest allocate their fixed block size.
+ */
+
+#define KFENCE_EVAL_ALLOC(name, sz)                                       \
+  static noinline_function FAR void *name(size_t s)                       \
+  {                                                                       \
+    FAR unsigned char *p = malloc(sz);                                    \
+    (void)s;                                                              \
+    if (p != NULL)                                                        \
+      {                                                                   \
+        p[0] = 0x40;                                                      \
+      }                                                                   \
+    return p;                                                             \
+  }
+
+KFENCE_EVAL_ALLOC(eval_alloc_cache, 64)
+KFENCE_EVAL_ALLOC(eval_alloc_warmup, 80)
+KFENCE_EVAL_ALLOC(eval_alloc_pool, 96)
+KFENCE_EVAL_ALLOC(eval_alloc_handoff, 112)
+KFENCE_EVAL_ALLOC(eval_alloc_burst, 128)
+KFENCE_EVAL_ALLOC(eval_alloc_fixed, 144)
+KFENCE_EVAL_ALLOC(eval_alloc_slow, 176)
+KFENCE_EVAL_ALLOC(eval_alloc_exit, 192)
+KFENCE_EVAL_ALLOC(eval_alloc_multi_a, 208)
+KFENCE_EVAL_ALLOC(eval_alloc_multi_b, 224)
+
+static noinline_function FAR void *eval_alloc_varsize(size_t s)
+{
+  FAR unsigned char *p = malloc(s);
+
+  if (p != NULL)
+    {
+      p[0] = 0x40;
+      p[1] = 0x40;
+    }
+
+  return p;
+}
+
+typedef CODE FAR void *(*eval_alloc_fn)(size_t);
+
+static const eval_alloc_fn g_eval_alloc[KFENCE_EVAL_GROUPS] =
+{
+  eval_alloc_cache, eval_alloc_warmup, eval_alloc_pool,
+  eval_alloc_handoff, eval_alloc_burst, eval_alloc_fixed,
+  eval_alloc_varsize, eval_alloc_slow, eval_alloc_exit,
+  eval_alloc_multi_a, eval_alloc_multi_b
+};
+
+static FAR const char *const g_eval_name[KFENCE_EVAL_GROUPS] =
+{
+  "periodic-cache", "phase-warmup", "object-pool",
+  "task-handoff", "burst-release", "fixed-leak",
+  "varsize-leak", "slow-leak", "exit-leftover",
+  "multisite-a", "multisite-b"
+};
+
+static const int g_eval_class[KFENCE_EVAL_GROUPS] =
+{
+  0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1
+};
+
+static const unsigned int g_eval_size[KFENCE_EVAL_GROUPS] =
+{
+  64, 80, 96, 112, 128, 144, 160, 176, 192, 208, 224
+};
+
+static const unsigned int
+  g_eval_target[KFENCE_EVAL_GROUPS][KFENCE_EVAL_SCANS] =
+{
+  KFENCE_ROW(12, 12, 12, 12),
+  KFENCE_ROW(8, 16, 16, 16),
+  KFENCE_ROW(20, 20, 15, 20),
+  KFENCE_ROW(10, 10, 10, 10),
+  KFENCE_ROW(6, 18,  6,  6),
+  KFENCE_ROW(10, 20, 30, 40),
+  KFENCE_ROW(10, 20, 30, 40),
+  KFENCE_ROW(20, 21, 22, 23),
+  KFENCE_ROW(6, 12, 12, 12),
+  KFENCE_ROW(8, 16, 24, 32),
+  KFENCE_ROW(8, 16, 24, 32)
+};
+
+/* varsize-leak bytes per scan (mean size grows); every other
+ * group's bytes are target * fixed size.  All (count, bytes)
+ * signatures are unique per scan, as in calib/holdout.
+ */
+
+static const unsigned long long g_eval_varsize_bytes[KFENCE_EVAL_SCANS] =
+{
+  1600, 4800, 8000, 11200
+};
+
+static const int g_eval_base_scores[KFENCE_EVAL_GROUPS]
+                                  [KFENCE_EVAL_SCANS] =
+{
+  KFENCE_ROW(0, 20, 20, 20),
+  KFENCE_ROW(0, 50, 20, 20),
+  KFENCE_ROW(0, 20, 20, 50),
+  KFENCE_ROW(30, 50, 50, 50),
+  KFENCE_ROW(0, 50, 20, 20),
+  KFENCE_ROW(0, 50, 70, 70),
+  KFENCE_ROW(0, 70, 90, 90),
+  KFENCE_ROW(0, 50, 70, 70),
+  KFENCE_ROW(0, 80, 50, 50),
+  KFENCE_ROW(0, 50, 70, 70),
+  KFENCE_ROW(0, 50, 70, 70)
+};
+
+/* Pre-registered first-over scan per variant (0 = never):
+ * full, -T, -N, -B, -E, -S.
+ */
+
+static const int g_eval_expect_first[KFENCE_EVAL_VARIANTS]
+                                    [KFENCE_EVAL_GROUPS] =
+{
+  KFENCE_ROW(0, 0, 0, 0, 0, 3, 2, 3, 2, 3, 3),
+  KFENCE_ROW(0, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0),
+  KFENCE_ROW(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0),
+  KFENCE_ROW(0, 0, 0, 0, 0, 3, 3, 3, 2, 3, 3),
+  KFENCE_ROW(0, 0, 0, 0, 0, 3, 2, 3, 0, 3, 3),
+  KFENCE_ROW(0, 0, 0, 0, 0, 0, 2, 0, 2, 0, 0)
+};
+
+static FAR const char *const g_eval_variant[KFENCE_EVAL_VARIANTS] =
+{
+  "full", "minus-T", "minus-N", "minus-B", "minus-E", "minus-S"
+};
+
+static const int g_eval_weights[KFENCE_EVAL_VARIANTS][5] =
+{
+  KFENCE_ROW(20, 30, 20, 30, 20),
+  KFENCE_ROW(0, 30, 20, 30, 20),
+  KFENCE_ROW(20,  0, 20, 30, 20),
+  KFENCE_ROW(20, 30,  0, 30, 20),
+  KFENCE_ROW(20, 30, 20,  0, 20),
+  KFENCE_ROW(20, 30, 20, 30,  0)
+};
+
+static FAR void *g_eval_ptr[KFENCE_EVAL_GROUPS][KFENCE_EVAL_MAXN];
+static unsigned int g_eval_count[KFENCE_EVAL_GROUPS];
+static volatile int g_eval_phase[2];
+
+static int eval_fill(int group, unsigned int first,
+                     unsigned int last, size_t size)
+{
+  unsigned int i;
+  int ok = 1;
+
+  for (i = first; i < last; i++)
+    {
+      g_eval_ptr[group][i] = g_eval_alloc[group](size);
+      ok = ok && g_eval_ptr[group][i] != NULL;
+    }
+
+  return ok;
+}
+
+static int eval_adjust(int group, unsigned int target)
+{
+  int ok = 1;
+
+  if (g_eval_count[group] < target)
+    {
+      size_t size = g_eval_size[group];
+
+      if (group == 6 && g_eval_count[group] >= 10)
+        {
+          size = 320;
+        }
+
+      ok = eval_fill(group, g_eval_count[group], target, size);
+    }
+  else
+    {
+      unsigned int i;
+
+      for (i = target; i < g_eval_count[group]; i++)
+        {
+          free(g_eval_ptr[group][i]);
+          g_eval_ptr[group][i] = NULL;
+        }
+    }
+
+  g_eval_count[group] = target;
+  return ok;
+}
+
+static void eval_free_all(void)
+{
+  int group;
+  unsigned int i;
+
+  for (group = 0; group < KFENCE_EVAL_GROUPS; group++)
+    {
+      for (i = 0; i < KFENCE_EVAL_MAXN; i++)
+        {
+          free(g_eval_ptr[group][i]);
+          g_eval_ptr[group][i] = NULL;
+        }
+
+      g_eval_count[group] = 0;
+    }
+}
+
+static int eval_wait(FAR volatile int *phase, int target)
+{
+  int waited_ms = 0;
+
+  while (*phase < target && waited_ms < 5000)
+    {
+      usleep(10000);
+      waited_ms += 10;
+    }
+
+  return *phase >= target;
+}
+
+static int eval_handoff_child(int argc, FAR char *argv[])
+{
+  (void)argc;
+  (void)argv;
+  while (g_eval_phase[0] < 1)
+    {
+      usleep(10000);
+    }
+
+  eval_fill(3, 0, 10, 112);
+  g_eval_count[3] = 10;
+  g_eval_phase[0] = 2;
+  return 0;
+}
+
+static int eval_exit_child(int argc, FAR char *argv[])
+{
+  (void)argc;
+  (void)argv;
+  while (g_eval_phase[1] < 1)
+    {
+      usleep(10000);
+    }
+
+  eval_fill(8, 0, 6, 192);
+  g_eval_count[8] = 6;
+  g_eval_phase[1] = 2;
+
+  while (g_eval_phase[1] < 3)
+    {
+      usleep(10000);
+    }
+
+  eval_fill(8, 6, 12, 192);
+  g_eval_count[8] = 12;
+  g_eval_phase[1] = 4;
+  return 0;
+}
+
+static void eval_permille(FAR char *buf, size_t len,
+                          int num, int den)
+{
+  if (den == 0)
+    {
+      snprintf(buf, len, "na");
+    }
+  else
+    {
+      int v = (num * 1000 + den / 2) / den;
+
+      snprintf(buf, len, "%d.%03d", v / 1000, v % 1000);
+    }
+}
+
+/* Run one variant epoch; record scores/first-over, print the
+ * per-group rows and the metrics line, return 1 when the
+ * measured first-over scans match the pre-registered table
+ * (and, for the full variant, every score matches too).
+ */
+
+/* The two child tasks allocate after observation starts. One passes
+ * ownership to the parent and the other exits with a growing backlog.
+ */
+
+static int eval_run_variant(int variant)
+{
+  int scores[KFENCE_EVAL_GROUPS][KFENCE_EVAL_SCANS];
+  int first_over[KFENCE_EVAL_GROUPS];
+  int tp = 0;
+  int fp = 0;
+  int fn = 0;
+  int tn = 0;
+  int delay_sum = 0;
+  int ok = 1;
+  int group;
+  int scan;
+  int hand;
+  int child;
+
+  eval_free_all();
+  g_eval_phase[0] = 0;
+  g_eval_phase[1] = 0;
+  for (group = 0; group < KFENCE_EVAL_GROUPS; group++)
+    {
+      first_over[group] = 0;
+      for (scan = 0; scan < KFENCE_EVAL_SCANS; scan++)
+        {
+          scores[group][scan] = -999;
+        }
+    }
+
+  hand = task_create("kfence-eval-hand", 100, 4096,
+                     eval_handoff_child, NULL);
+  if (hand < 0)
+    {
+      return 0;
+    }
+
+  child = task_create("kfence-eval-exit", 100, 4096,
+                      eval_exit_child, NULL);
+  if (child < 0 || mm_kfence_leak_try_start(-1) < 0)
+    {
+      task_delete(hand);
+      if (child >= 0)
+        {
+          task_delete(child);
+        }
+
+      return 0;
+    }
+
+  for (group = 0; group < KFENCE_EVAL_GROUPS; group++)
+    {
+      if (group != 3 && group != 8)
+        {
+          ok = eval_adjust(group, g_eval_target[group][0]) && ok;
+        }
+    }
+
+  g_eval_phase[0] = 1;
+  g_eval_phase[1] = 1;
+  ok = eval_wait(&g_eval_phase[0], 2) && ok;
+  ok = eval_wait(&g_eval_phase[1], 2) && ok;
+  usleep(300000);
+
+  for (scan = 0; scan < KFENCE_EVAL_SCANS; scan++)
+    {
+      if (scan == 1)
+        {
+          usleep(2200000);
+        }
+
+      if (scan > 0)
+        {
+          unsigned int i;
+
+          for (i = 6; i < 12; i++)
+            {
+              free(g_eval_ptr[0][i]);
+              g_eval_ptr[0][i] = NULL;
+            }
+
+          ok = eval_fill(0, 6, 12, 64) && ok;
+          for (group = 0; group < KFENCE_EVAL_GROUPS; group++)
+            {
+              if (group != 3 && group != 8)
+                {
+                  ok = eval_adjust(group,
+                                   g_eval_target[group][scan]) && ok;
+                }
+            }
+
+          if (scan == 1)
+            {
+              g_eval_phase[1] = 3;
+              ok = eval_wait(&g_eval_phase[1], 4) && ok;
+              usleep(300000);
+            }
+        }
+
+      ok = mm_kfence_leak_scan() >= 0 && ok;
+      for (group = 0; group < KFENCE_EVAL_GROUPS; group++)
+        {
+          unsigned int count = g_eval_target[group][scan];
+          unsigned long long bytes =
+            group == 6 ? g_eval_varsize_bytes[scan] :
+            (unsigned long long)count * g_eval_size[group];
+          unsigned int first_seq = 0;
+
+          ok = holdout_group(count, bytes,
+                             &scores[group][scan],
+                             &first_seq) && ok;
+          if (first_over[group] == 0 &&
+              scores[group][scan] > 60)
+            {
+              first_over[group] = scan + 1;
+            }
+        }
+    }
+
+  ok = mm_kfence_leak_stop() == 0 && ok;
+  eval_free_all();
+
+  printf("KFENCE LEAK EVAL variant=%s weights=%d/%d/%d/%d/%d "
+         "groups=%d legal=5 leak=6 scans=%d\n",
+         g_eval_variant[variant],
+         g_eval_weights[variant][0], g_eval_weights[variant][1],
+         g_eval_weights[variant][2], g_eval_weights[variant][3],
+         g_eval_weights[variant][4],
+         KFENCE_EVAL_GROUPS, KFENCE_EVAL_SCANS);
+  for (group = 0; group < KFENCE_EVAL_GROUPS; group++)
+    {
+      FAR const char *outcome;
+      int warned = first_over[group] > 0;
+
+      if (g_eval_class[group])
+        {
+          outcome = warned ? "TP" : "FN";
+          if (warned)
+            {
+              tp++;
+              delay_sum += first_over[group];
+            }
+          else
+            {
+              fn++;
+            }
+        }
+      else
+        {
+          outcome = warned ? "FP" : "TN";
+          if (warned)
+            {
+              fp++;
+            }
+          else
+            {
+              tn++;
+            }
+        }
+
+      ok = ok &&
+           first_over[group] ==
+             g_eval_expect_first[variant][group];
+      if (variant == 0)
+        {
+          for (scan = 0; scan < KFENCE_EVAL_SCANS; scan++)
+            {
+              ok = ok && scores[group][scan] ==
+                     g_eval_base_scores[group][scan];
+            }
+        }
+
+      printf("KFENCE LEAK EVAL %s %s class=%s "
+             "scores=%d/%d/%d/%d first_over_scan=%d "
+             "outcome=%s\n",
+             g_eval_variant[variant], g_eval_name[group],
+             g_eval_class[group] ? "leak" : "legal",
+             scores[group][0], scores[group][1],
+             scores[group][2], scores[group][3],
+             first_over[group], outcome);
+    }
+
+  {
+    char prec[16];
+    char rec[16];
+    char f1[16];
+    char delay[16];
+
+    eval_permille(prec, sizeof(prec), tp, tp + fp);
+    eval_permille(rec, sizeof(rec), tp, tp + fn);
+    eval_permille(f1, sizeof(f1), 2 * tp, 2 * tp + fp + fn);
+    if (tp > 0)
+      {
+        int v = (delay_sum * 100 + tp / 2) / tp;
+
+        snprintf(delay, sizeof(delay), "%d.%02d",
+                 v / 100, v % 100);
+      }
+    else
+      {
+        snprintf(delay, sizeof(delay), "na");
+      }
+
+    printf("KFENCE LEAK EVAL %s TP=%d FP=%d FN=%d TN=%d "
+           "precision=%s recall=%s f1=%s "
+           "mean_first_over_scan=%s\n",
+           g_eval_variant[variant], tp, fp, fn, tn,
+           prec, rec, f1, delay);
+  }
+
+  return ok;
+}
+
+/* Restore the configured weights after the baseline and five ablations. */
+
+static int kfence_leak_eval(int argc, FAR char *argv[])
+{
+  static const int defaults[5] =
+  {
+    20, 30, 20, 30, 20
+  };
+
+  int w[5];
+  int variants = KFENCE_EVAL_VARIANTS;
+  int ok = 1;
+  int variant;
+  int i;
+
+  if (argc > 2)
+    {
+      if (strcmp(argv[2], "baseline") == 0)
+        {
+          variants = 1;
+        }
+      else
+        {
+          printf("usage: kfence leak-eval [baseline]\n");
+          return 1;
+        }
+    }
+
+  if (mm_kfence_leak_is_active() ||
+      mm_kfence_leak_get_weights(w) != 1 ||
+      memcmp(w, defaults, sizeof(w)) != 0 ||
+      CONFIG_MM_KFENCE_LEAK_THRESHOLD != 60 ||
+      CONFIG_MM_KFENCE_LEAK_AGE_MS != 2000 ||
+      CONFIG_MM_KFENCE_SAMPLE_N != 1)
+    {
+      printf("KFENCE LEAK EVAL requires defaults and no active scan\n");
+      return EXIT_FAILURE;
+    }
+
+  {
+    int rej_neg = mm_kfence_leak_set_weights(-1, 30, 20,
+                                              30, 20) == -EINVAL;
+    int rej_big = mm_kfence_leak_set_weights(20, 30, 20,
+                                              30, 101) == -EINVAL;
+    int unchanged = mm_kfence_leak_get_weights(w) == 1;
+
+    for (i = 0; i < 5; i++)
+      {
+        unchanged = unchanged && w[i] == defaults[i];
+      }
+
+    printf("KFENCE LEAK EVAL weight_guard reject_negative=%d "
+           "reject_over100=%d unchanged=%d\n",
+           rej_neg, rej_big, unchanged);
+    ok = ok && rej_neg && rej_big && unchanged;
+  }
+
+  for (variant = 0; variant < variants; variant++)
+    {
+      ok = mm_kfence_leak_set_weights(
+             g_eval_weights[variant][0],
+             g_eval_weights[variant][1],
+             g_eval_weights[variant][2],
+             g_eval_weights[variant][3],
+             g_eval_weights[variant][4]) == 1 && ok;
+      if (!ok || !eval_run_variant(variant))
+        {
+          ok = 0;
+          break;
+        }
+    }
+
+  ok = mm_kfence_leak_set_weights(defaults[0], defaults[1],
+                                  defaults[2], defaults[3],
+                                  defaults[4]) == 1 && ok;
+  ok = mm_kfence_leak_get_weights(w) == 1 && ok;
+  for (i = 0; i < 5; i++)
+    {
+      ok = ok && w[i] == defaults[i];
+    }
+
+  printf("KFENCE LEAK EVAL DONE variants=%d "
+         "weights_restored=%d/%d/%d/%d/%d verdict=%s\n",
+         variants, w[0], w[1], w[2], w[3], w[4],
+         ok ? "PASS" : "FAIL");
+  return ok ? 0 : 1;
+}
+
 static long long kfence_all_elapsed_ms(FAR struct timespec *t0,
                                        FAR struct timespec *t1)
 {
@@ -6116,6 +7074,18 @@ int main(int argc, FAR char *argv[])
     }
 
 #ifdef CONFIG_MM_KFENCE
+  if (argc == 3 && strcmp(argv[1], "perf") == 0 &&
+      strcmp(argv[2], "paired") == 0)
+    {
+      return kfence_perf_paired();
+    }
+
+  if (argc == 3 && strcmp(argv[1], "perf") == 0 &&
+      strcmp(argv[2], "breakdown") == 0)
+    {
+      return kfence_perf_breakdown();
+    }
+
   if (argc >= 2 && argc <= 4 && strcmp(argv[1], "fuzz") == 0)
     {
       return kfence_fuzz(argc, argv);
@@ -6300,6 +7270,11 @@ int main(int argc, FAR char *argv[])
     }
 
 #ifndef CONFIG_DISABLE_PTHREAD
+  if ((argc == 2 || argc == 3) && strcmp(argv[1], "leak-eval") == 0)
+    {
+      return kfence_leak_eval(argc, argv);
+    }
+
   if (argc >= 2 && strcmp(argv[1], "all") == 0)
     {
       return kfence_all(argc, argv);
