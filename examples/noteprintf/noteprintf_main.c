@@ -27,6 +27,7 @@
 #include <nuttx/config.h>
 
 #include <stdio.h>
+#include <syslog.h>
 #include <unistd.h>
 
 #include "nuttx/sched_note.h"
