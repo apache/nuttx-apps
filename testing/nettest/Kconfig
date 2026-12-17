@@ -195,7 +195,10 @@ config TESTING_NET_IGMPRAW
 		the raw sockets return: the whole packet with its IP header, the
 		source address, which packets are delivered, a copy for each
 		socket, truncation, receivers that block, the unsupported
-		operations, and open() and close() while packets arrive.  No
-		host network setup is needed.
+		operations, and open() and close() while packets arrive.  The
+		send cases read what a raw socket sends from the TUN device:
+		the IPv4 header, the TTL options, the choice of the device
+		(with a second TUN device if TUN_NINTERFACES > 1) and the
+		errors.  No host network setup is needed.
 
 endif

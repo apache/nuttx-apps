@@ -167,6 +167,7 @@ PROGNAME += cmocka_net_igmpraw
 CSRCS    += igmpraw/test_igmpraw_common.c igmpraw/test_igmpraw_recv.c
 CSRCS    += igmpraw/test_igmpraw_multi.c igmpraw/test_igmpraw_close.c
 CSRCS    += igmpraw/test_igmpraw_poll.c
+CSRCS    += igmpraw/test_igmpraw_send.c
 endif
 
 # One stack size per program: cmocka_net_local_dgram has its own

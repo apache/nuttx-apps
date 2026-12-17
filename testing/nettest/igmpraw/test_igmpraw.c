@@ -78,6 +78,18 @@ int main(int argc, FAR char *argv[])
       cmocka_unit_test_setup_teardown(test_igmpraw_poll,
                                       test_igmpraw_setup,
                                       test_igmpraw_teardown),
+      cmocka_unit_test_setup_teardown(test_igmpraw_send_query,
+                                      test_igmpraw_setup,
+                                      test_igmpraw_teardown),
+      cmocka_unit_test_setup_teardown(test_igmpraw_send_ttl,
+                                      test_igmpraw_setup,
+                                      test_igmpraw_teardown),
+      cmocka_unit_test_setup_teardown(test_igmpraw_send_device,
+                                      test_igmpraw_setup,
+                                      test_igmpraw_teardown),
+      cmocka_unit_test_setup_teardown(test_igmpraw_send_errors,
+                                      test_igmpraw_setup,
+                                      test_igmpraw_teardown),
     };
 
   return cmocka_run_group_tests(igmpraw_tests, NULL, NULL);

@@ -113,7 +113,7 @@ static void igmpraw_ip(FAR uint8_t *pkt, int hdrlen, int len, uint8_t ttl,
 
 /* Set the flags of the interface: up. Returns 0 or an errno value. */
 
-static int igmpraw_ifup(FAR struct igmpraw_s *fx)
+static int igmpraw_ifup(FAR const char *ifname)
 {
   struct ifreq ifr;
   int err = 0;
@@ -126,7 +126,7 @@ static int igmpraw_ifup(FAR struct igmpraw_s *fx)
     }
 
   memset(&ifr, 0, sizeof(ifr));
-  strlcpy(ifr.ifr_name, fx->ifname, sizeof(ifr.ifr_name));
+  strlcpy(ifr.ifr_name, ifname, sizeof(ifr.ifr_name));
   if (ioctl(sd, SIOCGIFFLAGS, (unsigned long)&ifr) < 0)
     {
       err = errno;
@@ -144,31 +144,32 @@ static int igmpraw_ifup(FAR struct igmpraw_s *fx)
   return err;
 }
 
-/* Open the TUN device, set up its interface 10.0.0.1/24 and bring it up.
- * Returns 0 or an errno value.
+/* Open a TUN device, give its interface the address addr/24 and bring it
+ * up.  Returns 0 or an errno value.
  */
 
-static int igmpraw_tun_open(FAR struct igmpraw_s *fx)
+static int igmpraw_tun_create(FAR int *tun, FAR char *ifname,
+                              FAR const char *addr)
 {
   FAR struct sockaddr_in *sin;
   struct ifreq ifr;
   int err;
   int sd;
 
-  fx->tun = open("/dev/tun", O_RDWR | O_NONBLOCK | O_CLOEXEC);
-  if (fx->tun < 0)
+  *tun = open("/dev/tun", O_RDWR | O_NONBLOCK | O_CLOEXEC);
+  if (*tun < 0)
     {
       return errno;
     }
 
   memset(&ifr, 0, sizeof(ifr));
   ifr.ifr_flags = IFF_TUN;
-  if (ioctl(fx->tun, TUNSETIFF, (unsigned long)&ifr) < 0)
+  if (ioctl(*tun, TUNSETIFF, (unsigned long)&ifr) < 0)
     {
       return errno;
     }
 
-  strlcpy(fx->ifname, ifr.ifr_name, sizeof(fx->ifname));
+  strlcpy(ifname, ifr.ifr_name, IFNAMSIZ);
 
   sd = socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0);
   if (sd < 0)
@@ -177,10 +178,10 @@ static int igmpraw_tun_open(FAR struct igmpraw_s *fx)
     }
 
   memset(&ifr, 0, sizeof(ifr));
-  strlcpy(ifr.ifr_name, fx->ifname, sizeof(ifr.ifr_name));
+  strlcpy(ifr.ifr_name, ifname, sizeof(ifr.ifr_name));
   sin             = (FAR struct sockaddr_in *)&ifr.ifr_addr;
   sin->sin_family = AF_INET;
-  inet_pton(AF_INET, IGMPRAW_IFADDR, &sin->sin_addr);
+  inet_pton(AF_INET, addr, &sin->sin_addr);
   err = ioctl(sd, SIOCSIFADDR, (unsigned long)&ifr) < 0 ? errno : 0;
   if (err == 0)
     {
@@ -191,7 +192,7 @@ static int igmpraw_tun_open(FAR struct igmpraw_s *fx)
     }
 
   close(sd);
-  return err != 0 ? err : igmpraw_ifup(fx);
+  return err != 0 ? err : igmpraw_ifup(ifname);
 }
 
 /* Join the group on the interface, with a socket that stays open */
@@ -238,6 +239,7 @@ int test_igmpraw_setup(FAR void **state)
     }
 
   fx->tun  = -1;
+  fx->tun2 = -1;
   fx->join = -1;
   for (i = 0; i < IGMPRAW_NRAW; i++)
     {
@@ -250,7 +252,7 @@ int test_igmpraw_setup(FAR void **state)
    * setup.  Undo the setup instead.
    */
 
-  ret = igmpraw_tun_open(fx);
+  ret = igmpraw_tun_create(&fx->tun, fx->ifname, IGMPRAW_IFADDR);
   if (ret == 0)
     {
       ret = igmpraw_join(fx);
@@ -306,9 +308,23 @@ int test_igmpraw_teardown(FAR void **state)
       close(fx->tun);
     }
 
+  if (fx->tun2 >= 0)
+    {
+      close(fx->tun2);
+    }
+
   free(fx);
   *state = NULL;
   return 0;
+}
+
+/****************************************************************************
+ * Name: test_igmpraw_tun2
+ ****************************************************************************/
+
+int test_igmpraw_tun2(FAR struct igmpraw_s *fx)
+{
+  return igmpraw_tun_create(&fx->tun2, fx->ifname2, IGMPRAW_IFADDR2);
 }
 
 /****************************************************************************

@@ -43,6 +43,7 @@
 #define IGMPRAW_PKTSIZE     256
 
 #define IGMPRAW_IFADDR      "10.0.0.1"
+#define IGMPRAW_IFADDR2     "10.0.1.1"    /* Second TUN, send cases */
 #define IGMPRAW_SRCADDR     "10.0.0.99"
 #define IGMPRAW_GROUP       "239.1.2.3"   /* Joined on the TUN device */
 #define IGMPRAW_OTHER       "239.9.9.9"   /* Not joined */
@@ -85,9 +86,11 @@
 struct igmpraw_s
 {
   int  tun;                    /* The TUN device: its interface goes with it */
+  int  tun2;                   /* A second TUN device, or -1 */
   int  join;                   /* UDP socket that holds the membership */
   int  raw[IGMPRAW_NRAW];      /* The raw sockets of the case */
   char ifname[IFNAMSIZ];       /* Name of the interface */
+  char ifname2[IFNAMSIZ];      /* Name of the second interface */
 };
 
 /****************************************************************************
@@ -111,6 +114,17 @@ int test_igmpraw_teardown(FAR void **state);
  ****************************************************************************/
 
 int test_igmpraw_open(FAR struct igmpraw_s *fx, int proto);
+
+/****************************************************************************
+ * Name: test_igmpraw_tun2
+ *
+ * Description:
+ *   Open a second TUN device with the address 10.0.1.1/24, that the
+ *   teardown closes.  Returns 0 or an errno value.
+ *
+ ****************************************************************************/
+
+int test_igmpraw_tun2(FAR struct igmpraw_s *fx);
 
 /****************************************************************************
  * Name: test_igmpraw_recv / test_igmpraw_count
@@ -221,6 +235,13 @@ void test_igmpraw_unsupported(FAR void **state);
 /* poll() */
 
 void test_igmpraw_poll(FAR void **state);
+
+/* sendto() */
+
+void test_igmpraw_send_query(FAR void **state);
+void test_igmpraw_send_ttl(FAR void **state);
+void test_igmpraw_send_device(FAR void **state);
+void test_igmpraw_send_errors(FAR void **state);
 
 /* Receive and address, filtering and truncation */
 
