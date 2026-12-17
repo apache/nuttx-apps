@@ -292,7 +292,7 @@ int main(int argc, FAR char *argv[])
 
   /* Restart system to apply update */
 
-  boardctl(BOARDIOC_RESET, 0);
+  boardctl(BOARDIOC_RESET, BOARDIOC_SOFTRESETCAUSE_USER_REBOOT);
 
   return OK;
 }

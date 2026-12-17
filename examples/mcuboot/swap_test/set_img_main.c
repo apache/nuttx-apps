@@ -53,7 +53,7 @@ int main(int argc, FAR char *argv[])
 
   usleep(1000);
 
-  boardctl(BOARDIOC_RESET, 0);
+  boardctl(BOARDIOC_RESET, BOARDIOC_SOFTRESETCAUSE_USER_REBOOT);
 
   return 0;
 }
