@@ -27,10 +27,12 @@
 config TESTING_KFENCE
 	bool "KFENCE heap tests"
 	default n
-	depends on MM_KFENCE && BUILD_FLAT
+	depends on BUILD_FLAT
 	---help---
-		Build the kfence command for an isolated debug system. The
-		regression tests include intentional faults on tracked blocks.
+		Build the kfence command for an isolated debug system. With
+		MM_KFENCE disabled, only help, version and the perf baseline
+		are available. With MM_KFENCE enabled, the regression tests
+		include intentional faults on tracked blocks.
 		Run them without other heap users. Use full tracking for all
 		demos with the default scores. The inject command also works
 		with sampling and checks reports for each tracked target.
@@ -60,7 +62,10 @@ config TESTING_KFENCE
 		With growth scans and pthreads enabled, run kfence all for
 		the full test sequence or kfence all quick for six checks.
 		Use full tracking, the default table and quarantine limits,
-		and default scoring. Run ostest separately.
+		and default scoring. Run ostest separately. Add repeat to
+		run three rounds and json to emit machine-readable results.
+		Use help for the commands available in this configuration.
+		Run a single instance at a time on a quiet test system.
 
 if TESTING_KFENCE
 
