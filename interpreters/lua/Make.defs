@@ -30,4 +30,10 @@ CFLAGS += ${INCDIR_PREFIX}\
 CXXFLAGS += ${INCDIR_PREFIX}\
 	$(APPDIR)/interpreters/lua/lua
 
+# Every user of lua.h must agree on the number types (luaL_checkversion).
+ifeq ($(CONFIG_INTERPRETERS_LUA_32BIT),y)
+CFLAGS += -DLUA_32BITS
+CXXFLAGS += -DLUA_32BITS
+endif
+
 endif
