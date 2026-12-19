@@ -50,6 +50,7 @@ int main(int argc, FAR char *argv[])
     {
       TEST_UDP(test_udp_v6only_default),
       TEST_UDP(test_udp_v6only_mapped),
+      TEST_UDP(test_udp_v6only_mapped_long),
       TEST_UDP(test_udp_v6only_set0),
       TEST_UDP(test_udp_v6only_set1),
       TEST_UDP(test_udp_v6only_both),
