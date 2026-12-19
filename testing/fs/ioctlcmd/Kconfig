@@ -1,0 +1,55 @@
+############################################################################
+# apps/testing/fs/ioctlcmd/Kconfig
+#
+# SPDX-License-Identifier: Apache-2.0
+#
+# Licensed to the Apache Software Foundation (ASF) under one or more
+# contributor license agreements.  See the NOTICE file distributed with
+# this work for additional information regarding copyright ownership.  The
+# ASF licenses this file to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance with the
+# License.  You may obtain a copy of the License at
+#
+#   http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS, WITHOUT
+# WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.  See the
+# License for the specific language governing permissions and limitations
+# under the License.
+#
+############################################################################
+#
+# For a description of the syntax of this configuration file,
+# see the file kconfig-language.txt in the NuttX tools repository.
+#
+
+config TESTING_IOCTLCMD
+	tristate "ioctl command encoding test"
+	default n
+	---help---
+		Check the ioctl commands of _IOR(), _IOW() and _IOWR() and of
+		_IOC_CMD(): _IOC_DIR(), _IOC_SIZE(), _IOC_NR() and the type give
+		back the values of each command, the commands differ from each
+		other and from the 16-bit commands of the system, and the
+		16-bit commands keep their values.  With pipes, it also checks
+		that a pipe refuses a command whose low 16 bits are FIONREAD.
+
+if TESTING_IOCTLCMD
+
+config TESTING_IOCTLCMD_PROGNAME
+	string "Program name"
+	default "ioctlcmd"
+	---help---
+		This is the name of the program that will be used when the NSH ELF
+		program is installed.
+
+config TESTING_IOCTLCMD_PRIORITY
+	int "ioctl command test task priority"
+	default 100
+
+config TESTING_IOCTLCMD_STACKSIZE
+	int "ioctl command test stack size"
+	default DEFAULT_TASK_STACKSIZE
+
+endif
