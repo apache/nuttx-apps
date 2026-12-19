@@ -99,6 +99,7 @@ static int header_callback(FAR const char *line, bool truncated,
   if (ctx->image_size == -1)
     {
       char *pos = strstr(line, "Content-Length:");
+
       if (pos != NULL)
         {
           long i;
@@ -288,7 +289,7 @@ int main(int argc, FAR char *argv[])
 
   usleep(1000);
 
-  boardctl(BOARDIOC_RESET, 0);
+  boardctl(BOARDIOC_RESET, BOARDIOC_SOFTRESETCAUSE_USER_REBOOT);
 
   return OK;
 }
