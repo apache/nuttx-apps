@@ -37,7 +37,8 @@
  *   opendir   opendir(F) fails with ENOTDIR
  *
  * In a writable directory, the test makes the directory D and the regular
- * file D/a.  It also checks that D/a still opens for read and for append.
+ * file D/a.  It also checks that D/a still opens for read and for append,
+ * and that a trailing slash requires a directory.
  */
 
 /****************************************************************************
@@ -224,6 +225,177 @@ static void diropen_notdir(FAR struct diropen_s *t, FAR const char *path)
     }
 }
 
+/* A trailing slash on a directory must still allow directory access. */
+
+static void diropen_slashdir(FAR struct diropen_s *t, FAR const char *path)
+{
+  char slash[PATH_MAX + 1];
+  char saved[PATH_MAX];
+  FAR DIR *dirp;
+  bool ok;
+
+  snprintf(slash, sizeof(slash), "%s/", path);
+  diropen_dir(t, slash, "a");
+
+  errno = 0;
+  dirp = opendir(slash);
+  diropen_check(t, slash, "opendir", dirp != NULL, errno);
+  if (dirp != NULL)
+    {
+      closedir(dirp);
+    }
+
+  errno = 0;
+  ok = getcwd(saved, sizeof(saved)) != NULL && chdir(slash) == 0;
+  diropen_check(t, slash, "chdir", ok, errno);
+  if (ok && chdir(saved) < 0)
+    {
+      diropen_check(t, saved, "restore-cwd", false, errno);
+    }
+}
+
+/* Create the test file or restore it after an unexpected change. */
+
+static bool diropen_writefile(FAR const char *file)
+{
+  bool ok;
+  int fd;
+
+  fd = open(file, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0666);
+  if (fd < 0)
+    {
+      return false;
+    }
+
+  ok = write(fd, DIROPEN_DATA, DIROPEN_DATALEN) == DIROPEN_DATALEN;
+  close(fd);
+  return ok;
+}
+
+static bool diropen_intact(FAR struct diropen_s *t, FAR const char *file,
+                           FAR const char *name)
+{
+  bool ok;
+  int fd;
+
+  errno = 0;
+  fd = open(file, O_RDONLY | O_CLOEXEC);
+  ok = fd >= 0 && diropen_reads(fd);
+  diropen_check(t, file, name, ok, errno);
+  if (fd >= 0)
+    {
+      close(fd);
+    }
+
+  /* Keep a broken operation from invalidating the next case. */
+
+  if (!ok && !diropen_writefile(file))
+    {
+      diropen_check(t, file, "restore", false, errno);
+      return false;
+    }
+
+  return true;
+}
+
+static void diropen_missing(FAR struct diropen_s *t, FAR const char *path,
+                            FAR const char *name)
+{
+  struct stat buf;
+  int ret;
+
+  errno = 0;
+  ret = stat(path, &buf);
+  diropen_check(t, path, name, ret < 0 && errno == ENOENT, errno);
+  if (ret == 0)
+    {
+      unlink(path);
+    }
+}
+
+/* A trailing slash must not be stripped from a non-directory path. */
+
+static void diropen_slashfile(FAR struct diropen_s *t, FAR const char *path,
+                              FAR const char *file)
+{
+  char slash[PATH_MAX + 5];
+  char dst[PATH_MAX + 4];
+  int ret;
+  int fd;
+
+  snprintf(slash, sizeof(slash), "%s/", file);
+  errno = 0;
+  fd = open(slash, O_RDONLY | O_CLOEXEC);
+  diropen_check(t, slash, "readonly", fd < 0 && errno == ENOTDIR, errno);
+  if (fd >= 0)
+    {
+      close(fd);
+    }
+
+  if (!diropen_intact(t, file, "read"))
+    {
+      return;
+    }
+
+  errno = 0;
+  fd = open(slash, O_RDWR | O_CLOEXEC);
+  diropen_check(t, slash, "readwrite", fd < 0 && errno == ENOTDIR, errno);
+  if (fd >= 0)
+    {
+      close(fd);
+    }
+
+  if (!diropen_intact(t, file, "after-readwrite"))
+    {
+      return;
+    }
+
+  errno = 0;
+  ret = truncate(slash, 0);
+  diropen_check(t, slash, "truncate", ret < 0 && errno == ENOTDIR, errno);
+  if (!diropen_intact(t, file, "after-truncate"))
+    {
+      return;
+    }
+
+  errno = 0;
+  ret = unlink(slash);
+  diropen_check(t, slash, "unlink", ret < 0 && errno == ENOTDIR, errno);
+  if (!diropen_intact(t, file, "after-unlink"))
+    {
+      return;
+    }
+
+  snprintf(dst, sizeof(dst), "%s/dst", path);
+  errno = 0;
+  ret = rename(slash, dst);
+  diropen_check(t, slash, "rename-src", ret < 0 && errno == ENOTDIR, errno);
+  diropen_missing(t, dst, "after-rename-src");
+  if (!diropen_intact(t, file, "after-rename-src"))
+    {
+      return;
+    }
+
+  snprintf(slash, sizeof(slash), "%s/", dst);
+  errno = 0;
+  ret = rename(file, slash);
+  diropen_check(t, slash, "rename-dst", ret < 0 && errno == ENOTDIR, errno);
+  diropen_missing(t, dst, "after-rename-dst");
+  diropen_intact(t, file, "after-rename-dst");
+
+  snprintf(dst, sizeof(dst), "%s/new", path);
+  snprintf(slash, sizeof(slash), "%s/", dst);
+  errno = 0;
+  fd = open(slash, O_CREAT | O_RDWR | O_CLOEXEC, 0666);
+  diropen_check(t, slash, "create", fd < 0, errno);
+  if (fd >= 0)
+    {
+      close(fd);
+    }
+
+  diropen_missing(t, dst, "after-create");
+}
+
 /* The cases in a new directory in the writable directory base */
 
 static void diropen_fs(FAR struct diropen_s *t, FAR const char *base)
@@ -231,43 +403,24 @@ static void diropen_fs(FAR struct diropen_s *t, FAR const char *base)
   char path[PATH_MAX];
   char file[PATH_MAX + 4];
   bool ok;
-  int fd = -1;
+  int fd;
 
   snprintf(path, sizeof(path), "%s/diropen.%d", base, getpid());
   snprintf(file, sizeof(file), "%s/a", path);
 
   errno = 0;
-  if (mkdir(path, 0777) == 0)
-    {
-      fd = open(file, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0666);
-    }
-
-  if (fd < 0 || write(fd, DIROPEN_DATA, DIROPEN_DATALEN) != DIROPEN_DATALEN)
+  if (mkdir(path, 0777) < 0 || !diropen_writefile(file))
     {
       diropen_check(t, base, "prepare", false, errno);
-      if (fd >= 0)
-        {
-          close(fd);
-        }
-
       unlink(file);
       rmdir(path);
       return;
     }
 
-  close(fd);
-
   diropen_dir(t, path, "a");
   diropen_notdir(t, file);
-
-  errno = 0;
-  fd = open(file, O_RDONLY | O_CLOEXEC);
-  ok = fd >= 0 && diropen_reads(fd);
-  diropen_check(t, file, "read", ok, errno);
-  if (fd >= 0)
-    {
-      close(fd);
-    }
+  diropen_slashdir(t, path);
+  diropen_slashfile(t, path, file);
 
   errno = 0;
   fd = open(file, O_WRONLY | O_APPEND | O_CLOEXEC);
