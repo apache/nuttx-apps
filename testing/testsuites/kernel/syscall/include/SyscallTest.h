@@ -248,6 +248,11 @@ void test_nuttx_syscall_getppid01(FAR void **state);
 
 void test_nuttx_syscall_gethostname01(FAR void **state);
 
+/* cases/uname_test.c
+ * ******************************************/
+
+void test_nuttx_syscall_uname01(FAR void **state);
+
 /* cases/getTimeofday_test.c
  * *****************************************/
 
