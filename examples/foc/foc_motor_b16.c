@@ -305,10 +305,12 @@ static int foc_motor_configure(FAR struct foc_motor_b16_s *motor)
   DEBUGASSERT(motor);
 
 #ifdef CONFIG_EXAMPLES_FOC_HAVE_VEL
-  /* Initialize velocity ramp */
+  /* Initialize velocity ramp. It runs once every VEL_CONTROL_PRESCALER
+   * controller cycles, so its period is that of the velocity loop.
+   */
 
   ret = foc_ramp_init_b16(&motor->ramp,
-                          motor->per,
+                          motor->per * VEL_CONTROL_PRESCALER,
                           ftob16(RAMP_CFG_THR),
                           ftob16((motor->envp->cfg->acc / 1.0f)),
                           ftob16((motor->envp->cfg->dec / 1.0f)));
