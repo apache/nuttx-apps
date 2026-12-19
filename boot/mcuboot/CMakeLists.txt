@@ -78,6 +78,9 @@ if(CONFIG_BOOT_MCUBOOT)
       ${CONFIG_DEFAULT_TASK_STACKSIZE}
       PRIORITY
       SCHED_PRIORITY_DEFAULT)
+
+    target_compile_options(apps_mcuboot_loader
+                           PRIVATE -Wno-unused-but-set-variable)
   endif()
 
   if(CONFIG_MCUBOOT_WATCHDOG)
