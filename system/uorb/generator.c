@@ -28,6 +28,7 @@
 #include <nuttx/streams.h>
 
 #include <ctype.h>
+#include <stdlib.h>
 #include <uORB/uORB.h>
 
 /****************************************************************************
