@@ -27,6 +27,7 @@
 #include <nuttx/config.h>
 
 #include <assert.h>
+#include <stdbool.h>
 #include <errno.h>
 #include <stdlib.h>
 
@@ -52,6 +53,7 @@ struct foc_pll_f32_s
   struct motor_sobserver_pll_f32_s data;
   struct motor_sobserver_f32_s     o;
   float                            sensor_dir;
+  bool                             locked;     /* Phase seeded from the angle */
 };
 
 /****************************************************************************
@@ -178,6 +180,8 @@ static int foc_velocity_pll_cfg_f32(FAR foc_velocity_f32_t *h, FAR void *cfg)
 
   motor_sobserver_init(&pll->o, &pll->data, pll->cfg.per);
 
+  pll->locked = false;
+
   /* Initialize with CW direction */
 
   pll->sensor_dir = DIR_CW;
@@ -215,6 +219,12 @@ static int foc_velocity_pll_zero_f32(FAR foc_velocity_f32_t *h)
                            pll->cfg.ki);
 
   pll->o.speed = 0.0f;
+
+  /* Take the phase from the next angle: starting from 0 the observer saw a
+   * phase step of up to a whole turn and reported it as a speed transient
+   */
+
+  pll->locked = false;
 
   return ret;
 }
@@ -276,6 +286,12 @@ static int foc_velocity_pll_run_f32(FAR foc_velocity_f32_t *h,
   pll = h->data;
 
   /* Run observer */
+
+  if (!pll->locked)
+    {
+      pll->data.pll_phase = in->angle;
+      pll->locked         = true;
+    }
 
   motor_sobserver_pll(&pll->o, in->angle);
 
