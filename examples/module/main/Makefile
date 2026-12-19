@@ -97,7 +97,7 @@ $(PASS1_SYMTAB): $(SYMTABSRC)
 endif
 
 postinstall:: $(ROMFSOBJ) $(SYMTABOBJ) $(FSIMG_OBJ) $(PASS1_SYMTAB)
-	$(call ARLOCK, $(call CONVERT_PATH,$(BIN)), $^)
+	$(call ARPOSTINSTALL, $^)
 
 distclean::
 	$(Q) $(call DELFILE, $(SYMTABSRC) $(SYMTABOBJ) $(ROMFSSRC) $(ROMFSIMG) $(ROMFSOBJ) $(MODLUE_NAME))

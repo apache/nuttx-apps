@@ -27,6 +27,11 @@
 .depend
 .kconfig
 *.lock
+/.arlist/
+*.a.list
+*.a.manifests.tmp.*
+*.a.objs.tmp.*
+*.a.tmp.*
 /bin
 /bin_debug
 /boot_romfsimg.h
