@@ -181,11 +181,15 @@ void test_udp_epollet_send(FAR void **state);
  * Description:
  *   getsockname() and getpeername() into a buffer that is shorter than the
  *   address: the address is truncated, and *addrlen gives its length.
+ *   getsockname() of a connected socket that is not bound: the source
+ *   address of its datagrams.
  *
  ****************************************************************************/
 
 void test_udp_name_short4(FAR void **state);
 void test_udp_name_short6(FAR void **state);
+void test_udp_name_source4(FAR void **state);
+void test_udp_name_source6(FAR void **state);
 
 /****************************************************************************
  * Name: test_udp_procfs_columns

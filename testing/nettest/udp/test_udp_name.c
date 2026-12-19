@@ -132,6 +132,61 @@ static void test_udp_name_short(FAR void **state, int domain, int port)
   test_udp_name_check(sd, getpeername, addrlen);
 }
 
+/* A UDP socket of 'domain' that is not bound, connected to the loopback
+ * address and 'port': getsockname() gives the loopback address, the
+ * source of the datagrams to the peer, and a port.
+ */
+
+static void test_udp_name_source(FAR void **state, int domain, int port)
+{
+  struct sockaddr_in6 name6;
+  struct sockaddr_in6 to6;
+  struct sockaddr_in name4;
+  struct sockaddr_in to4;
+  socklen_t len;
+  int sd;
+  int ret;
+
+  sd = test_udp_socket(state, domain, SOCK_DGRAM, -1, false);
+  if (domain == AF_INET)
+    {
+      memset(&to4, 0, sizeof(to4));
+      to4.sin_family      = AF_INET;
+      to4.sin_port        = htons(port);
+      to4.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+      ret = connect(sd, (FAR struct sockaddr *)&to4, sizeof(to4));
+      assert_return_code(ret, errno);
+
+      memset(&name4, 0, sizeof(name4));
+      len = sizeof(name4);
+      ret = getsockname(sd, (FAR struct sockaddr *)&name4, &len);
+      assert_return_code(ret, errno);
+      assert_int_equal(len, sizeof(name4));
+      assert_int_equal(name4.sin_family, AF_INET);
+      assert_int_equal(name4.sin_addr.s_addr, htonl(INADDR_LOOPBACK));
+      assert_int_not_equal(name4.sin_port, 0);
+    }
+  else
+    {
+      memset(&to6, 0, sizeof(to6));
+      to6.sin6_family = AF_INET6;
+      to6.sin6_port   = htons(port);
+      to6.sin6_addr   = in6addr_loopback;
+      ret = connect(sd, (FAR struct sockaddr *)&to6, sizeof(to6));
+      assert_return_code(ret, errno);
+
+      memset(&name6, 0, sizeof(name6));
+      len = sizeof(name6);
+      ret = getsockname(sd, (FAR struct sockaddr *)&name6, &len);
+      assert_return_code(ret, errno);
+      assert_int_equal(len, sizeof(name6));
+      assert_int_equal(name6.sin6_family, AF_INET6);
+      assert_memory_equal(&name6.sin6_addr, &in6addr_loopback,
+                          sizeof(in6addr_loopback));
+      assert_int_not_equal(name6.sin6_port, 0);
+    }
+}
+
 /****************************************************************************
  * Public Functions
  ****************************************************************************/
@@ -161,4 +216,31 @@ void test_udp_name_short4(FAR void **state)
 void test_udp_name_short6(FAR void **state)
 {
   test_udp_name_short(state, AF_INET6, TEST_UDP_PORT + 42);
+}
+
+/****************************************************************************
+ * Name: test_udp_name_source4
+ *
+ * Description:
+ *   getsockname() of an AF_INET socket that is not bound and is connected
+ *   to 127.0.0.1: the source address 127.0.0.1, as on Linux.
+ *
+ ****************************************************************************/
+
+void test_udp_name_source4(FAR void **state)
+{
+  test_udp_name_source(state, AF_INET, TEST_UDP_PORT + 44);
+}
+
+/****************************************************************************
+ * Name: test_udp_name_source6
+ *
+ * Description:
+ *   As test_udp_name_source4(), for an AF_INET6 socket and ::1.
+ *
+ ****************************************************************************/
+
+void test_udp_name_source6(FAR void **state)
+{
+  test_udp_name_source(state, AF_INET6, TEST_UDP_PORT + 46);
 }
