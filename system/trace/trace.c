@@ -49,17 +49,16 @@
  ****************************************************************************/
 
 /****************************************************************************
- * Name: notectl_enable
+ * Name: note_enable
  ****************************************************************************/
 
-static bool notectl_enable(FAR const char *name, int enable, int notectlfd)
+static bool note_enable(int notefd, int enable)
 {
-  struct note_filter_named_mode_s mode;
+  struct note_filter_mode_s mode;
 
-  strlcpy(mode.name, name, NAME_MAX);
-  ioctl(notectlfd, NOTE_GETFILTER, (unsigned long)&mode);
+  ioctl(notefd, NOTE_GETFILTER, (unsigned long)&mode);
 
-  if (NOTE_FILTER_TYPEMASK_ISSET(NOTE_ALL, &mode.mode) != enable)
+  if (NOTE_FILTER_TYPEMASK_ISSET(NOTE_ALL, &mode) != enable)
     {
       /* No change */
 
@@ -68,14 +67,14 @@ static bool notectl_enable(FAR const char *name, int enable, int notectlfd)
 
   if (enable)
     {
-      NOTE_FILTER_TYPEMASK_CLR(NOTE_ALL, &mode.mode);
+      NOTE_FILTER_TYPEMASK_CLR(NOTE_ALL, &mode);
     }
   else
     {
-      NOTE_FILTER_TYPEMASK_SET(NOTE_ALL, &mode.mode);
+      NOTE_FILTER_TYPEMASK_SET(NOTE_ALL, &mode);
     }
 
-  ioctl(notectlfd, NOTE_SETFILTER, (unsigned long)&mode);
+  ioctl(notefd, NOTE_SETFILTER, (unsigned long)&mode);
   return true;
 }
 
@@ -83,8 +82,7 @@ static bool notectl_enable(FAR const char *name, int enable, int notectlfd)
  * Name: trace_cmd_start
  ****************************************************************************/
 
-static int trace_cmd_start(FAR const char *name, int index, int argc,
-                           FAR char **argv, int notectlfd)
+static int trace_cmd_start(int notefd, int index, int argc, FAR char **argv)
 {
   FAR char *endptr;
   int duration = 0;
@@ -118,19 +116,19 @@ static int trace_cmd_start(FAR const char *name, int index, int argc,
 
   if (!cont)
     {
-      trace_dump_clear();
+      trace_dump_clear(notefd);
     }
 
   /* Start tracing */
 
-  notectl_enable(name, true, notectlfd);
+  note_enable(notefd, true);
 
   if (duration > 0)
     {
       /* If <duration> is given, stop tracing after specified seconds. */
 
       sleep(duration);
-      notectl_enable(name, false, notectlfd);
+      note_enable(notefd, false);
     }
 
   return index;
@@ -141,8 +139,8 @@ static int trace_cmd_start(FAR const char *name, int index, int argc,
  ****************************************************************************/
 
 #ifdef CONFIG_DRIVERS_NOTERAM
-static int trace_cmd_dump(FAR const char *name, int index, int argc,
-                          FAR char **argv, int notectlfd)
+static int trace_cmd_dump(int notefd, int index, int argc,
+                          FAR char **argv)
 {
   FAR FILE *out = stdout;
   bool changed = false;
@@ -196,7 +194,7 @@ static int trace_cmd_dump(FAR const char *name, int index, int argc,
 
   if (!cont)
     {
-      changed = notectl_enable(name, false, notectlfd);
+      changed = note_enable(notefd, false);
     }
 
   /* Dump the trace header */
@@ -208,11 +206,11 @@ static int trace_cmd_dump(FAR const char *name, int index, int argc,
 
   /* Dump the trace data */
 
-  ret = trace_dump(name, out, binary);
+  ret = trace_dump(notefd, out, binary);
 
   if (changed)
     {
-      notectl_enable(name, true, notectlfd);
+      note_enable(notefd, true);
     }
 
   /* If needed, close the file stream for dump. */
@@ -238,8 +236,7 @@ static int trace_cmd_dump(FAR const char *name, int index, int argc,
  ****************************************************************************/
 
 #ifdef CONFIG_SYSTEM_SYSTEM
-static int trace_cmd_cmd(FAR const char *name, int index, int argc,
-                         FAR char **argv, int notectlfd)
+static int trace_cmd_cmd(int notefd, int index, int argc, FAR char **argv)
 {
   char command[LINE_MAX];
   bool changed;
@@ -277,18 +274,18 @@ static int trace_cmd_cmd(FAR const char *name, int index, int argc,
 
   if (!cont)
     {
-      trace_dump_clear();
+      trace_dump_clear(notefd);
     }
 
   /* Execute the command with tracing */
 
-  changed = notectl_enable(name, true, notectlfd);
+  changed = note_enable(notefd, true);
 
   system(command);
 
   if (changed)
     {
-      notectl_enable(name, false, notectlfd);
+      note_enable(notefd, false);
     }
 
   return index;
@@ -299,18 +296,18 @@ static int trace_cmd_cmd(FAR const char *name, int index, int argc,
  * Name: trace_cmd_mode
  ****************************************************************************/
 
-static int trace_cmd_mode(FAR const char *name, int index, int argc,
-                          FAR char **argv, int notectlfd)
+static int trace_cmd_mode(int notefd, FAR const char *name, int index,
+                          int argc, FAR char **argv)
 {
-  struct note_filter_named_mode_s mode;
+  struct note_filter_mode_s mode;
   bool owmode;
   bool enable;
   bool modified = false;
 #ifdef CONFIG_SCHED_INSTRUMENTATION_SYSCALL
-  struct note_filter_named_syscall_s filter_syscall;
+  struct note_filter_syscall_s filter_syscall;
 #endif
 #ifdef CONFIG_SCHED_INSTRUMENTATION_IRQHANDLER
-  struct note_filter_named_irq_s filter_irq;
+  struct note_filter_irq_s filter_irq;
 #endif
 
 #if defined(CONFIG_SCHED_INSTRUMENTATION_SYSCALL) ||\
@@ -323,9 +320,8 @@ static int trace_cmd_mode(FAR const char *name, int index, int argc,
 
   /* Get current trace mode */
 
-  strlcpy(mode.name, name, NAME_MAX);
-  ioctl(notectlfd, NOTE_GETFILTER, (unsigned long)&mode);
-  owmode = trace_dump_get_overwrite();
+  ioctl(notefd, NOTE_GETFILTER, (unsigned long)&mode);
+  owmode = trace_dump_get_overwrite(notefd);
 
   /* Parse the mode setting parameters */
 
@@ -350,11 +346,11 @@ static int trace_cmd_mode(FAR const char *name, int index, int argc,
           case 'w':   /* Switch trace */
             if (enable)
               {
-                mode.mode.type_mask &= ~NOTE_FILTER_MODE_FLAG_SWITCH;
+                mode.type_mask &= ~NOTE_FILTER_MODE_FLAG_SWITCH;
               }
             else
               {
-                mode.mode.type_mask |= NOTE_FILTER_MODE_FLAG_SWITCH;
+                mode.type_mask |= NOTE_FILTER_MODE_FLAG_SWITCH;
               }
             break;
 #endif
@@ -363,11 +359,11 @@ static int trace_cmd_mode(FAR const char *name, int index, int argc,
           case 's':   /* Syscall trace */
             if (enable)
               {
-                mode.mode.type_mask &= ~NOTE_FILTER_MODE_FLAG_SYSCALL;
+                mode.type_mask &= ~NOTE_FILTER_MODE_FLAG_SYSCALL;
               }
             else
               {
-                mode.mode.type_mask |= NOTE_FILTER_MODE_FLAG_SYSCALL;
+                mode.type_mask |= NOTE_FILTER_MODE_FLAG_SYSCALL;
               }
             break;
 #endif
@@ -376,11 +372,11 @@ static int trace_cmd_mode(FAR const char *name, int index, int argc,
           case 'i':   /* IRQ trace */
             if (enable)
               {
-                mode.mode.type_mask &= ~NOTE_FILTER_MODE_FLAG_IRQ;
+                mode.type_mask &= ~NOTE_FILTER_MODE_FLAG_IRQ;
               }
             else
               {
-                mode.mode.type_mask |= NOTE_FILTER_MODE_FLAG_IRQ;
+                mode.type_mask |= NOTE_FILTER_MODE_FLAG_IRQ;
               }
             break;
 #endif
@@ -389,11 +385,11 @@ static int trace_cmd_mode(FAR const char *name, int index, int argc,
           case 'd':   /* Dump trace */
             if (enable)
               {
-                mode.mode.type_mask &= ~NOTE_FILTER_MODE_FLAG_DUMP;
+                mode.type_mask &= ~NOTE_FILTER_MODE_FLAG_DUMP;
               }
             else
               {
-                mode.mode.type_mask |= NOTE_FILTER_MODE_FLAG_DUMP;
+                mode.type_mask |= NOTE_FILTER_MODE_FLAG_DUMP;
               }
             break;
 #endif
@@ -412,19 +408,19 @@ static int trace_cmd_mode(FAR const char *name, int index, int argc,
     {
       /* Update trace mode */
 
-      ioctl(notectlfd, NOTE_SETFILTER, (unsigned long)&mode);
-      trace_dump_set_overwrite(owmode);
+      ioctl(notefd, NOTE_SETFILTER, (unsigned long)&mode);
+      trace_dump_set_overwrite(notefd, owmode);
 
       return index;
     }
 
   /* If no parameter, display current trace mode setting. */
 
-  printf("Task trace mode(%s):\n", mode.name);
+  printf("Task trace mode(/dev/note/%s):\n", name);
   printf(" Trace                   : %s\n",
-         NOTE_FILTER_TYPEMASK_ISSET(NOTE_ALL, &mode.mode) ?
+         NOTE_FILTER_TYPEMASK_ISSET(NOTE_ALL, &mode) ?
          "disabled" : "enabled");
-  printf(" Trace filter mode       : %016" PRIx64 "\n", mode.mode.type_mask);
+  printf(" Trace filter mode       : %016" PRIx64 "\n", mode.type_mask);
 
 #ifdef CONFIG_DRIVERS_NOTERAM
   printf(" Overwrite               : %s\n",
@@ -432,58 +428,54 @@ static int trace_cmd_mode(FAR const char *name, int index, int argc,
 #endif
 
 #ifdef CONFIG_SMP
-  printf(" CPU trace mask          : %08" PRIx32 "\n", mode.mode.cpuset);
+  printf(" CPU trace mask          : %08" PRIx32 "\n", mode.cpuset);
 #endif
 
 #ifdef CONFIG_SCHED_INSTRUMENTATION_SWITCH
   printf(" Switch trace            : %s\n",
-         (mode.mode.type_mask & NOTE_FILTER_MODE_FLAG_SWITCH) ?
+         (mode.type_mask & NOTE_FILTER_MODE_FLAG_SWITCH) ?
          "off  (-w)" : "on (+w)");
 #endif
 
 #ifdef CONFIG_SCHED_INSTRUMENTATION_DUMP
   printf(" Dump trace              : %s\n",
-         (mode.mode.type_mask & NOTE_FILTER_MODE_FLAG_DUMP) ?
+         (mode.type_mask & NOTE_FILTER_MODE_FLAG_DUMP) ?
          "off  (-d)" : "on (+d)");
 #endif
 
 #ifdef CONFIG_SCHED_INSTRUMENTATION_SYSCALL
-  strlcpy(filter_syscall.name, name, NAME_MAX);
-  ioctl(notectlfd, NOTE_GETSYSCALLFILTER,
-        (unsigned long)&filter_syscall);
+  ioctl(notefd, NOTE_GETSYSCALLFILTER, (unsigned long)&filter_syscall);
   for (count = i = 0; i < SYS_nsyscalls; i++)
     {
-      if (NOTE_FILTER_SYSCALLMASK_ISSET(i, &filter_syscall.syscall_mask))
+      if (NOTE_FILTER_SYSCALLMASK_ISSET(i, &filter_syscall))
         {
           count++;
         }
     }
 
   printf(" Syscall trace           : %s\n",
-         (mode.mode.type_mask & NOTE_FILTER_MODE_FLAG_SYSCALL) ?
+         (mode.type_mask & NOTE_FILTER_MODE_FLAG_SYSCALL) ?
           "off  (-s)" : "on  (+s)");
-  if ((mode.mode.type_mask & NOTE_FILTER_MODE_FLAG_SYSCALL) == 0)
+  if ((mode.type_mask & NOTE_FILTER_MODE_FLAG_SYSCALL) == 0)
     {
       printf("  Filtered Syscalls      : %d\n", count);
     }
 #endif
 
 #ifdef CONFIG_SCHED_INSTRUMENTATION_IRQHANDLER
-  strlcpy(filter_irq.name, name, NAME_MAX);
-  ioctl(notectlfd, NOTE_GETIRQFILTER,
-        (unsigned long)&filter_irq.irq_mask);
+  ioctl(notefd, NOTE_GETIRQFILTER, (unsigned long)&filter_irq);
   for (count = i = 0; i < NR_IRQS; i++)
     {
-      if (NOTE_FILTER_IRQMASK_ISSET(i, &filter_irq.irq_mask))
+      if (NOTE_FILTER_IRQMASK_ISSET(i, &filter_irq))
         {
           count++;
         }
     }
 
   printf(" IRQ trace               : %s\n",
-         (mode.mode.type_mask & NOTE_FILTER_MODE_FLAG_IRQ) ?
+         (mode.type_mask & NOTE_FILTER_MODE_FLAG_IRQ) ?
           "off  (-i)" : "on  (+i)");
-  if ((mode.mode.type_mask & NOTE_FILTER_MODE_FLAG_IRQ) == 0)
+  if ((mode.type_mask & NOTE_FILTER_MODE_FLAG_IRQ) == 0)
     {
       printf("  Filtered IRQs          : %d\n", count);
     }
@@ -497,18 +489,16 @@ static int trace_cmd_mode(FAR const char *name, int index, int argc,
  ****************************************************************************/
 
 #ifdef CONFIG_SCHED_INSTRUMENTATION_SWITCH
-static int trace_cmd_switch(FAR const char *name, int index, int argc,
-                            FAR char **argv, int notectlfd)
+static int trace_cmd_switch(int notefd, int index, int argc, FAR char **argv)
 {
   bool enable;
-  struct note_filter_named_mode_s mode;
+  struct note_filter_mode_s mode;
 
   /* Usage: trace switch [+|-] */
 
   /* Get current filter setting */
 
-  strlcpy(mode.name, name, NAME_MAX);
-  ioctl(notectlfd, NOTE_GETFILTER, (unsigned long)&mode);
+  ioctl(notefd, NOTE_GETFILTER, (unsigned long)&mode);
 
   /* Parse the setting parameters */
 
@@ -518,7 +508,7 @@ static int trace_cmd_switch(FAR const char *name, int index, int argc,
         {
           enable = (argv[index++][0] == '+');
           if (enable ==
-              ((mode.mode.type_mask & NOTE_FILTER_MODE_FLAG_SWITCH) == 0))
+              ((mode.type_mask & NOTE_FILTER_MODE_FLAG_SWITCH) == 0))
             {
               /* Already set */
 
@@ -527,14 +517,14 @@ static int trace_cmd_switch(FAR const char *name, int index, int argc,
 
           if (enable)
             {
-              mode.mode.type_mask &= NOTE_FILTER_MODE_FLAG_SWITCH;
+              mode.type_mask &= ~NOTE_FILTER_MODE_FLAG_SWITCH;
             }
           else
             {
-              mode.mode.type_mask |= ~NOTE_FILTER_MODE_FLAG_SWITCH;
+              mode.type_mask |= NOTE_FILTER_MODE_FLAG_SWITCH;
             }
 
-          ioctl(notectlfd, NOTE_SETFILTER, (unsigned long)&mode);
+          ioctl(notefd, NOTE_SETFILTER, (unsigned long)&mode);
         }
     }
 
@@ -547,13 +537,13 @@ static int trace_cmd_switch(FAR const char *name, int index, int argc,
  ****************************************************************************/
 
 #ifdef CONFIG_SCHED_INSTRUMENTATION_SYSCALL
-static int trace_cmd_syscall(FAR const char *name, int index, int argc,
-                             FAR char **argv, int notectlfd)
+static int trace_cmd_syscall(int notefd, int index, int argc,
+                             FAR char **argv)
 {
   bool enable;
   bool modified = false;
   int syscallno;
-  FAR struct note_filter_named_syscall_s filter_syscall;
+  struct note_filter_syscall_s filter_syscall;
   int n;
   int count;
 
@@ -561,9 +551,7 @@ static int trace_cmd_syscall(FAR const char *name, int index, int argc,
 
   /* Get current syscall filter setting */
 
-  strlcpy(filter_syscall.name, name, NAME_MAX);
-  ioctl(notectlfd, NOTE_GETSYSCALLFILTER,
-        (unsigned long)&filter_syscall);
+  ioctl(notefd, NOTE_GETSYSCALLFILTER, (unsigned long)&filter_syscall);
 
   /* Parse the setting parameters */
 
@@ -582,11 +570,11 @@ static int trace_cmd_syscall(FAR const char *name, int index, int argc,
 
           if (enable)
             {
-              NOTE_FILTER_SYSCALLMASK_ZERO(&filter_syscall.syscall_mask);
+              NOTE_FILTER_SYSCALLMASK_ZERO(&filter_syscall);
             }
           else
             {
-              NOTE_FILTER_SYSCALLMASK_FILL(&filter_syscall.syscall_mask);
+              NOTE_FILTER_SYSCALLMASK_FILL(&filter_syscall);
             }
         }
       else
@@ -604,13 +592,11 @@ static int trace_cmd_syscall(FAR const char *name, int index, int argc,
 
               if (enable)
                 {
-                  NOTE_FILTER_SYSCALLMASK_CLR(syscallno,
-                                              &filter_syscall.syscall_mask);
+                  NOTE_FILTER_SYSCALLMASK_CLR(syscallno, &filter_syscall);
                 }
               else
                 {
-                  NOTE_FILTER_SYSCALLMASK_SET(syscallno,
-                                              &filter_syscall.syscall_mask);
+                  NOTE_FILTER_SYSCALLMASK_SET(syscallno, &filter_syscall);
                 }
             }
         }
@@ -623,8 +609,7 @@ static int trace_cmd_syscall(FAR const char *name, int index, int argc,
     {
       /* Update current syscall filter setting */
 
-      ioctl(notectlfd, NOTE_SETSYSCALLFILTER,
-            (unsigned long)&filter_syscall);
+      ioctl(notefd, NOTE_SETSYSCALLFILTER, (unsigned long)&filter_syscall);
     }
   else
     {
@@ -632,7 +617,7 @@ static int trace_cmd_syscall(FAR const char *name, int index, int argc,
 
       for (count = n = 0; n < SYS_nsyscalls; n++)
         {
-          if (NOTE_FILTER_SYSCALLMASK_ISSET(n, &filter_syscall.syscall_mask))
+          if (NOTE_FILTER_SYSCALLMASK_ISSET(n, &filter_syscall))
             {
               count++;
             }
@@ -642,7 +627,7 @@ static int trace_cmd_syscall(FAR const char *name, int index, int argc,
 
       for (n = 0; n < SYS_nsyscalls; n++)
         {
-          if (NOTE_FILTER_SYSCALLMASK_ISSET(n, &filter_syscall.syscall_mask))
+          if (NOTE_FILTER_SYSCALLMASK_ISSET(n, &filter_syscall))
             {
               printf("  %s\n", g_funcnames[n]);
             }
@@ -658,14 +643,13 @@ static int trace_cmd_syscall(FAR const char *name, int index, int argc,
  ****************************************************************************/
 
 #ifdef CONFIG_SCHED_INSTRUMENTATION_IRQHANDLER
-static int trace_cmd_irq(FAR const char *name, int index, int argc,
-                         FAR char **argv, int notectlfd)
+static int trace_cmd_irq(int notefd, int index, int argc, FAR char **argv)
 {
   bool enable;
   bool modified = false;
   int irqno;
   FAR char *endptr;
-  struct note_filter_named_irq_s filter_irq;
+  struct note_filter_irq_s filter_irq;
   int n;
   int count;
 
@@ -673,8 +657,7 @@ static int trace_cmd_irq(FAR const char *name, int index, int argc,
 
   /* Get current irq filter setting */
 
-  strlcpy(filter_irq.name, name, NAME_MAX);
-  ioctl(notectlfd, NOTE_GETIRQFILTER, (unsigned long)&filter_irq);
+  ioctl(notefd, NOTE_GETIRQFILTER, (unsigned long)&filter_irq);
 
   /* Parse the setting parameters */
 
@@ -693,11 +676,11 @@ static int trace_cmd_irq(FAR const char *name, int index, int argc,
 
           if (enable)
             {
-              NOTE_FILTER_IRQMASK_ZERO(&filter_irq.irq_mask);
+              NOTE_FILTER_IRQMASK_ZERO(&filter_irq);
             }
           else
             {
-              NOTE_FILTER_IRQMASK_FILL(&filter_irq.irq_mask);
+              NOTE_FILTER_IRQMASK_FILL(&filter_irq);
             }
         }
       else
@@ -717,11 +700,11 @@ static int trace_cmd_irq(FAR const char *name, int index, int argc,
 
           if (enable)
             {
-              NOTE_FILTER_IRQMASK_CLR(irqno, &filter_irq.irq_mask);
+              NOTE_FILTER_IRQMASK_CLR(irqno, &filter_irq);
             }
           else
             {
-              NOTE_FILTER_IRQMASK_SET(irqno, &filter_irq.irq_mask);
+              NOTE_FILTER_IRQMASK_SET(irqno, &filter_irq);
             }
         }
 
@@ -733,7 +716,7 @@ static int trace_cmd_irq(FAR const char *name, int index, int argc,
     {
       /* Update current irq filter setting */
 
-      ioctl(notectlfd, NOTE_SETIRQFILTER, (unsigned long)&filter_irq);
+      ioctl(notefd, NOTE_SETIRQFILTER, (unsigned long)&filter_irq);
     }
   else
     {
@@ -741,7 +724,7 @@ static int trace_cmd_irq(FAR const char *name, int index, int argc,
 
       for (count = n = 0; n < NR_IRQS; n++)
         {
-          if (NOTE_FILTER_IRQMASK_ISSET(n, &filter_irq.irq_mask))
+          if (NOTE_FILTER_IRQMASK_ISSET(n, &filter_irq))
             {
               count++;
             }
@@ -751,7 +734,7 @@ static int trace_cmd_irq(FAR const char *name, int index, int argc,
 
       for (n = 0; n < NR_IRQS; n++)
         {
-          if (NOTE_FILTER_IRQMASK_ISSET(n, &filter_irq.irq_mask))
+          if (NOTE_FILTER_IRQMASK_ISSET(n, &filter_irq))
             {
               printf("  %d\n", n);
             }
@@ -767,10 +750,9 @@ static int trace_cmd_irq(FAR const char *name, int index, int argc,
  ****************************************************************************/
 
 #ifdef CONFIG_SCHED_INSTRUMENTATION_DUMP
-static int trace_cmd_print(FAR const char *name, int index, int argc,
-                           FAR char **argv, int notectlfd)
+static int trace_cmd_print(int notefd, int index, int argc, FAR char **argv)
 {
-  struct note_filter_named_tag_s mode;
+  struct note_filter_tag_s filter_tag;
   bool modified = false;
   bool enable;
 
@@ -778,8 +760,7 @@ static int trace_cmd_print(FAR const char *name, int index, int argc,
 
   /* Get current filter setting */
 
-  strlcpy(mode.name, name, NAME_MAX);
-  ioctl(notectlfd, NOTE_GETTAGFILTER, (unsigned long)&mode);
+  ioctl(notefd, NOTE_GETTAGFILTER, (unsigned long)&filter_tag);
 
   /* Parse the setting parameters */
 
@@ -795,11 +776,11 @@ static int trace_cmd_print(FAR const char *name, int index, int argc,
               modified = true;
               if (enable)
                 {
-                  NOTE_FILTER_TAGMASK_ZERO(&mode.tag_mask);
+                  NOTE_FILTER_TAGMASK_ZERO(&filter_tag);
                 }
               else
                 {
-                  NOTE_FILTER_TAGMASK_FILL(&mode.tag_mask);
+                  NOTE_FILTER_TAGMASK_FILL(&filter_tag);
                 }
             }
           else
@@ -814,30 +795,35 @@ static int trace_cmd_print(FAR const char *name, int index, int argc,
                   tag >= NOTE_TAG_LAST)
                 {
                   fprintf(stderr,
-                          "trace irq: invalid argument '%s'\n", argv[index]);
+                          "trace print: invalid argument '%s'\n",
+                          argv[index]);
                   return ERROR;
                 }
 
-              /* Update the masked IRQ number list */
+              /* Update the masked tag number list */
 
               if (enable)
                 {
-                  NOTE_FILTER_TAGMASK_CLR(tag, &mode.tag_mask);
+                  NOTE_FILTER_TAGMASK_CLR(tag, &filter_tag);
                 }
               else
                 {
-                  NOTE_FILTER_TAGMASK_SET(tag, &mode.tag_mask);
+                  NOTE_FILTER_TAGMASK_SET(tag, &filter_tag);
                 }
             }
 
           index++;
           modified = true;
         }
+      else
+        {
+          break;
+        }
     }
 
   if (modified)
     {
-      ioctl(notectlfd, NOTE_SETTAGFILTER, (unsigned long)&mode);
+      ioctl(notefd, NOTE_SETTAGFILTER, (unsigned long)&filter_tag);
     }
   else
     {
@@ -846,7 +832,7 @@ static int trace_cmd_print(FAR const char *name, int index, int argc,
       printf("Filtered Tags:");
       for (n = 0; n < NOTE_TAG_LAST; n++)
         {
-          if (NOTE_FILTER_TAGMASK_ISSET(n, &mode.tag_mask))
+          if (NOTE_FILTER_TAGMASK_ISSET(n, &filter_tag))
             {
               printf("  %d", n);
             }
@@ -864,10 +850,9 @@ static int trace_cmd_print(FAR const char *name, int index, int argc,
  ****************************************************************************/
 
 #ifdef CONFIG_SCHED_INSTRUMENTATION_FILTER
-static int trace_cmd_filter(FAR const char *name, int index, int argc,
-                            FAR char **argv, int notectlfd)
+static int trace_cmd_filter(int notefd, int index, int argc, FAR char **argv)
 {
-  struct note_filter_named_mode_s mode;
+  struct note_filter_mode_s mode;
   bool modified = false;
   bool enable;
 
@@ -875,8 +860,7 @@ static int trace_cmd_filter(FAR const char *name, int index, int argc,
 
   /* Get current filter setting */
 
-  strlcpy(mode.name, name, NAME_MAX);
-  ioctl(notectlfd, NOTE_GETFILTER, (unsigned long)&mode);
+  ioctl(notefd, NOTE_GETFILTER, (unsigned long)&mode);
 
   /* Parse the setting parameters */
 
@@ -892,11 +876,11 @@ static int trace_cmd_filter(FAR const char *name, int index, int argc,
               modified = true;
               if (enable)
                 {
-                  NOTE_FILTER_TYPEMASK_ZERO(&mode.mode);
+                  NOTE_FILTER_TYPEMASK_ZERO(&mode);
                 }
               else
                 {
-                  NOTE_FILTER_TYPEMASK_FILL(&mode.mode);
+                  NOTE_FILTER_TYPEMASK_FILL(&mode);
                 }
             }
           else
@@ -917,27 +901,30 @@ static int trace_cmd_filter(FAR const char *name, int index, int argc,
 
               if (enable)
                 {
-                  NOTE_FILTER_TYPEMASK_CLR(type, &mode.mode);
+                  NOTE_FILTER_TYPEMASK_CLR(type, &mode);
                 }
               else
                 {
-                  NOTE_FILTER_TYPEMASK_SET(type, &mode.mode);
+                  NOTE_FILTER_TYPEMASK_SET(type, &mode);
                 }
             }
 
           index++;
           modified = true;
         }
+      else
+        {
+          break;
+        }
     }
 
   if (modified)
     {
-      ioctl(notectlfd, NOTE_SETFILTER, (unsigned long)&mode);
+      ioctl(notefd, NOTE_SETFILTER, (unsigned long)&mode);
     }
   else
     {
-      printf("Filter is set to: %016" PRIx64 "\n",
-             mode.mode.type_mask);
+      printf("Filter is set to: %016" PRIx64 "\n", mode.type_mask);
     }
 
   return index;
@@ -951,7 +938,10 @@ static int trace_cmd_filter(FAR const char *name, int index, int argc,
 static void show_usage(void)
 {
   fprintf(stderr,
-          "\nUsage: trace [-n][<name>] <subcommand>...\n"
+          "\nUsage: trace [-n <name>] <subcommand>...\n"
+          "Options:\n"
+          " -n <name>                           :"
+                                " Specify note driver name (default: ram)\n"
           "Subcommand:\n"
           " start   [-c][<duration>]            :"
                                 " Start task tracing\n"
@@ -967,8 +957,10 @@ static void show_usage(void)
 #endif
           " mode    [{+|-}{o|w|s|a|i|d}...]     :"
                                 " Set task trace options\n"
+#ifdef CONFIG_SCHED_INSTRUMENTATION_FILTER
           " filter  [+|-]type                   :"
                                 " Configure trace filter\n"
+#endif
 #ifdef CONFIG_SCHED_INSTRUMENTATION_SWITCH
           " switch  [+|-]                       :"
                                 " Configure switch trace filter\n"
@@ -982,7 +974,7 @@ static void show_usage(void)
                                 " Configure IRQ trace filter\n"
 #endif
 #ifdef CONFIG_SCHED_INSTRUMENTATION_DUMP
-          " print   [+|-]                       :"
+          " print   [{+|-}<tag>...]             :"
                                 " Configure dump trace filter\n"
 #endif
          );
@@ -996,91 +988,95 @@ static void show_usage(void)
 
 int main(int argc, FAR char *argv[])
 {
-  int notectlfd;
+  int notefd;
   int exitcode = EXIT_FAILURE;
-  int i;
+  int i = 1;
+  char devpath[PATH_MAX];
   char name[NAME_MAX] = "ram";
-
-  /* Open note control device */
-
-  notectlfd = open("/dev/notectl", 0);
-  if (notectlfd < 0)
-    {
-      fprintf(stderr,
-              "trace: cannot open /dev/notectl\n");
-      goto errout;
-    }
-
-  if (argc == 1)
-    {
-      /* No arguments - show current mode */
-
-      trace_cmd_mode(name, 0, 0, NULL, notectlfd);
-      goto exit_with_close;
-    }
 
   /* Parse command line arguments */
 
-  i = 1;
-  if (strcmp(argv[i], "-n") == 0)
+  if (argc > 1)
     {
-      strlcpy(name, argv[++i], NAME_MAX);
-      i++;
+      if (strcmp(argv[i], "-n") == 0)
+        {
+          strlcpy(name, argv[++i], NAME_MAX);
+          i++;
+        }
+    }
+
+  /* Open note driver device */
+
+  snprintf(devpath, sizeof(devpath), "/dev/note/%s", name);
+  notefd = open(devpath, O_RDWR);
+  if (notefd < 0)
+    {
+      fprintf(stderr, "trace: cannot open %s\n", devpath);
+      goto errout;
+    }
+
+  if (i >= argc)
+    {
+      /* No subcommand - show current mode */
+
+      trace_cmd_mode(notefd, name, 0, 0, NULL);
     }
 
   while (i < argc)
     {
       if (strcmp(argv[i], "start") == 0)
         {
-          i = trace_cmd_start(name, i + 1, argc, argv, notectlfd);
+          i = trace_cmd_start(notefd, i + 1, argc, argv);
         }
       else if (strcmp(argv[i], "stop") == 0)
         {
           i++;
-          notectl_enable(name, false, notectlfd);
+          note_enable(notefd, false);
         }
 #ifdef CONFIG_DRIVERS_NOTERAM
       else if (strcmp(argv[i], "dump") == 0)
         {
-          i = trace_cmd_dump(name, i + 1, argc, argv, notectlfd);
+          i = trace_cmd_dump(notefd, i + 1, argc, argv);
         }
 #endif
 #ifdef CONFIG_SYSTEM_SYSTEM
       else if (strcmp(argv[i], "cmd") == 0)
         {
-          i = trace_cmd_cmd(name, i + 1, argc, argv, notectlfd);
+          i = trace_cmd_cmd(notefd, i + 1, argc, argv);
         }
 #endif
       else if (strcmp(argv[i], "mode") == 0)
         {
-          i = trace_cmd_mode(name, i + 1, argc, argv, notectlfd);
+          i = trace_cmd_mode(notefd, name, i + 1, argc, argv);
         }
+#ifdef CONFIG_SCHED_INSTRUMENTATION_FILTER
       else if (strcmp(argv[i], "filter") == 0)
         {
-          i = trace_cmd_filter(name, i + 1, argc, argv, notectlfd);
+          i = trace_cmd_filter(notefd, i + 1, argc, argv);
         }
+#endif
 #ifdef CONFIG_SCHED_INSTRUMENTATION_SWITCH
       else if (strcmp(argv[i], "switch") == 0)
         {
-          i = trace_cmd_switch(name, i + 1, argc, argv, notectlfd);
+          i = trace_cmd_switch(notefd, i + 1, argc, argv);
         }
 #endif
 #ifdef CONFIG_SCHED_INSTRUMENTATION_SYSCALL
       else if (strcmp(argv[i], "syscall") == 0)
         {
-          i = trace_cmd_syscall(name, i + 1, argc, argv, notectlfd);
+          i = trace_cmd_syscall(notefd, i + 1, argc, argv);
         }
 #endif
 #ifdef CONFIG_SCHED_INSTRUMENTATION_IRQHANDLER
       else if (strcmp(argv[i], "irq") == 0)
         {
-          i = trace_cmd_irq(name, i + 1, argc, argv, notectlfd);
+          i = trace_cmd_irq(notefd, i + 1, argc, argv);
         }
 #endif
 #ifdef CONFIG_SCHED_INSTRUMENTATION_DUMP
       else if (strcmp(argv[i], "print") == 0)
         {
-          i = trace_cmd_print(name, i + 1, argc, argv, notectlfd);
+          i = trace_cmd_print(notefd, i + 1, argc, argv);
         }
 #endif
       else
@@ -1095,13 +1091,10 @@ int main(int argc, FAR char *argv[])
         }
     }
 
-exit_with_close:
-  exitcode = EXIT_SUCCESS;
-
   /* Close note */
 
 errout_with_close:
-  close(notectlfd);
+  close(notefd);
 
 errout:
   return exitcode;
