@@ -80,6 +80,66 @@ void test_udp_v6only_mapped(FAR void **state)
 }
 
 /****************************************************************************
+ * Name: test_udp_v6only_mapped_long
+ *
+ * Description:
+ *   An IPv4 datagram of 200 bytes from a bound IPv4 socket reaches an IPv6
+ *   socket on [::]: the data, the source port and the IPv4-mapped source
+ *   address are the ones of the sender.
+ *
+ ****************************************************************************/
+
+void test_udp_v6only_mapped_long(FAR void **state)
+{
+  struct sockaddr_in6 from;
+  struct sockaddr_in to;
+  uint8_t out[TEST_UDP_LONG];
+  uint8_t in[TEST_UDP_LONG + 1];
+  int rport = TEST_UDP_PORT + 60;
+  int sport = TEST_UDP_PORT + 61;
+  socklen_t len = sizeof(from);
+  int ret;
+  int err;
+  int rd;
+  int sd;
+  int i;
+
+  rd = test_udp_socket(state, AF_INET6, SOCK_DGRAM, -1, false);
+  ret = test_udp_bind(rd, AF_INET6, rport, &err);
+  assert_return_code(ret, err);
+
+  sd = test_udp_socket(state, AF_INET, SOCK_DGRAM, -1, false);
+  ret = test_udp_bind(sd, AF_INET, sport, &err);
+  assert_return_code(ret, err);
+
+  for (i = 0; i < TEST_UDP_LONG; i++)
+    {
+      out[i] = (uint8_t)(i * 7 + 3);
+    }
+
+  memset(&to, 0, sizeof(to));
+  to.sin_family      = AF_INET;
+  to.sin_port        = htons(rport);
+  to.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+  ret = sendto(sd, out, sizeof(out), 0, (FAR struct sockaddr *)&to,
+               sizeof(to));
+  assert_int_equal(ret, sizeof(out));
+  usleep(TEST_UDP_WAIT_US);
+
+  memset(&from, 0, sizeof(from));
+  ret = recvfrom(rd, in, sizeof(in), MSG_DONTWAIT,
+                 (FAR struct sockaddr *)&from, &len);
+  assert_int_equal(ret, sizeof(out));
+  assert_memory_equal(in, out, sizeof(out));
+  assert_int_equal(len, sizeof(from));
+  assert_int_equal(from.sin6_family, AF_INET6);
+  assert_int_equal(ntohs(from.sin6_port), sport);
+  assert_true(IN6_IS_ADDR_V4MAPPED(&from.sin6_addr));
+  assert_int_equal(from.sin6_addr.s6_addr[12], 127);
+  assert_int_equal(from.sin6_addr.s6_addr[15], 1);
+}
+
+/****************************************************************************
  * Name: test_udp_v6only_set0
  *
  * Description:

@@ -39,6 +39,7 @@
 #define TEST_UDP_PORT    5100          /* First port; each test has its own */
 #define TEST_UDP_WAIT_US (200 * 1000)  /* Time for lo to deliver */
 #define TEST_UDP_NSOCKS  4             /* Sockets of one test */
+#define TEST_UDP_LONG    200           /* Size of a long datagram */
 
 /****************************************************************************
  * Public Types
@@ -116,6 +117,7 @@ int test_udp_recv(int sd, FAR struct sockaddr_in6 *from);
 
 void test_udp_v6only_default(FAR void **state);
 void test_udp_v6only_mapped(FAR void **state);
+void test_udp_v6only_mapped_long(FAR void **state);
 void test_udp_v6only_set0(FAR void **state);
 void test_udp_v6only_set1(FAR void **state);
 void test_udp_v6only_both(FAR void **state);
