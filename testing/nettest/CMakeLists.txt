@@ -215,6 +215,22 @@ if(CONFIG_TESTING_NET_TEST)
       ${SRCS})
   endif()
 
+  if(CONFIG_TESTING_NET_ICMP)
+    nuttx_add_application(
+      NAME
+      cmocka_net_icmp
+      PRIORITY
+      ${CONFIG_TESTING_NET_TEST_PRIORITY}
+      STACKSIZE
+      ${CONFIG_TESTING_NET_TEST_STACKSIZE}
+      MODULE
+      ${CONFIG_TESTING_NET_TEST}
+      DEPENDS
+      cmocka
+      SRCS
+      ${CMAKE_CURRENT_LIST_DIR}/icmp/test_icmp.c)
+  endif()
+
   if(CONFIG_TESTING_NET_RADIO)
     set(SRCS ${CMAKE_CURRENT_LIST_DIR}/radio/test_radio.c
              ${CMAKE_CURRENT_LIST_DIR}/radio/test_radio_common.c)
@@ -326,7 +342,8 @@ if(CONFIG_TESTING_NET_TEST)
         ${CMAKE_CURRENT_LIST_DIR}/igmpraw/test_igmpraw_common.c
         ${CMAKE_CURRENT_LIST_DIR}/igmpraw/test_igmpraw_recv.c
         ${CMAKE_CURRENT_LIST_DIR}/igmpraw/test_igmpraw_multi.c
-        ${CMAKE_CURRENT_LIST_DIR}/igmpraw/test_igmpraw_close.c)
+        ${CMAKE_CURRENT_LIST_DIR}/igmpraw/test_igmpraw_close.c
+        ${CMAKE_CURRENT_LIST_DIR}/igmpraw/test_igmpraw_poll.c)
 
     nuttx_add_application(
       NAME

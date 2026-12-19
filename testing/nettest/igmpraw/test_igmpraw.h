@@ -218,6 +218,10 @@ int test_igmpraw_iobfree(FAR struct igmpraw_s *fx);
 void test_igmpraw_create(FAR void **state);
 void test_igmpraw_unsupported(FAR void **state);
 
+/* poll() */
+
+void test_igmpraw_poll(FAR void **state);
+
 /* Receive and address, filtering and truncation */
 
 void test_igmpraw_receive(FAR void **state);
