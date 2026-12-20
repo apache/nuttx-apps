@@ -135,6 +135,7 @@ static void fatgap_full_volume(void);
 static void fatgap_trunc_twofd(void);
 static void fatgap_free_count(void);
 static void fatgap_stat_open(void);
+static void fatgap_unlink_nlink(void);
 
 /****************************************************************************
  * Private Data
@@ -184,6 +185,7 @@ static const struct fatgap_wcase_s g_wcases[] =
   { "trunc_twofd",   fatgap_trunc_twofd   },
   { "free_count",    fatgap_free_count    },
   { "stat_open",     fatgap_stat_open     },
+  { "unlink_nlink",  fatgap_unlink_nlink  },
 };
 
 static FAR const struct fatgap_vol_s *g_vol;
@@ -1177,6 +1179,75 @@ out:
     }
 
   unlink(FATGAP_FILE2);
+}
+
+static void fatgap_check_nlink(FAR const char *where, int fd,
+                               unsigned int want)
+{
+  struct stat buf;
+  int ret = fstat(fd, &buf);
+
+  if (ret != 0)
+    {
+      fatgap_fail("%s: fstat: ret %d errno %d", where, ret, errno);
+    }
+  else if (buf.st_nlink != want)
+    {
+      fatgap_fail("%s: fstat: st_nlink %lu, want %u", where,
+                  (unsigned long)buf.st_nlink, want);
+    }
+}
+
+/* After unlink the open file has no links but is still readable. */
+
+static void fatgap_unlink_nlink(void)
+{
+  struct stat buf;
+  bool unlinked = false;
+  int fd;
+  int ret;
+
+  fd = open(FATGAP_FILE, O_RDWR | O_CREAT | O_TRUNC, 0666);
+  if (fd < 0)
+    {
+      fatgap_fail("create: ret %d errno %d", fd, errno);
+      return;
+    }
+
+  fatgap_check_nlink("before unlink", fd, 1);
+  if (fatgap_write(fd, 0, FATGAP_SMALLIO, 1, sizeof(g_buf)) < 0)
+    {
+      goto out;
+    }
+
+  ret = unlink(FATGAP_FILE);
+  if (ret != 0)
+    {
+      fatgap_fail("unlink: ret %d errno %d", ret, errno);
+      goto out;
+    }
+
+  unlinked = true;
+  fatgap_check_nlink("after unlink", fd, 0);
+  fatgap_check(fd, 0, FATGAP_SMALLIO, 1, "after unlink", "old data");
+
+out:
+  ret = close(fd);
+  if (ret != 0)
+    {
+      fatgap_fail("close: ret %d errno %d", ret, errno);
+    }
+
+  if (unlinked)
+    {
+      errno = 0;
+      ret = stat(FATGAP_FILE, &buf);
+      if (ret != -1 || errno != ENOENT)
+        {
+          fatgap_fail("after close: stat: ret %d errno %d, want -1/ENOENT",
+                      ret, errno);
+        }
+    }
 }
 
 static void fatgap_run_volume(void)
