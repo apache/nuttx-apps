@@ -1,0 +1,58 @@
+############################################################################
+# apps/testing/fs/unlinkdir/Kconfig
+#
+# SPDX-License-Identifier: Apache-2.0
+#
+# Licensed to the Apache Software Foundation (ASF) under one or more
+# contributor license agreements.  See the NOTICE file distributed with
+# this work for additional information regarding copyright ownership.  The
+# ASF licenses this file to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance with the
+# License.  You may obtain a copy of the License at
+#
+#   http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS, WITHOUT
+# WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.  See the
+# License for the specific language governing permissions and limitations
+# under the License.
+#
+############################################################################
+#
+# For a description of the syntax of this configuration file,
+# see the file kconfig-language.txt in the NuttX tools repository.
+#
+
+config TESTING_UNLINKDIR
+	tristate "unlink() of a directory test"
+	default n
+	depends on !DISABLE_MOUNTPOINT
+	---help---
+		Check that unlink() fails with EISDIR for empty and non-empty
+		directories and leaves their contents intact.  Also check rmdir()
+		and remove() on directories and files, and unlink() on files and
+		missing paths.
+
+		With no arguments, unlinkdir mounts a temporary tmpfs.  To test
+		other file systems, pass one or more writable directories, for
+		example "unlinkdir /mnt/littlefs /mnt/fat".
+
+if TESTING_UNLINKDIR
+
+config TESTING_UNLINKDIR_PROGNAME
+	string "Program name"
+	default "unlinkdir"
+	---help---
+		This is the name of the program that will be used when the NSH ELF
+		program is installed.
+
+config TESTING_UNLINKDIR_PRIORITY
+	int "Directory unlink test task priority"
+	default 100
+
+config TESTING_UNLINKDIR_STACKSIZE
+	int "Directory unlink test stack size"
+	default DEFAULT_TASK_STACKSIZE
+
+endif
