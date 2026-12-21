@@ -206,6 +206,60 @@ static void show_environment(bool var1_valid, bool var2_valid,
   show_variable(g_var2_name, g_var2_value, var2_valid);
   show_variable(g_var3_name, g_var3_value, var3_valid);
 }
+
+/****************************************************************************
+ * Name: setenv_empty_case
+ ****************************************************************************/
+
+static int setenv_empty_case(FAR const char *label, FAR const char *initial,
+                             int overwrite, FAR const char *expected)
+{
+  static const char name[] = "OSTEST_EMPTY";
+  FAR const char *value;
+  bool ok;
+  int ret;
+
+  if (initial != NULL)
+    {
+      ok = setenv(name, initial, 1) == 0;
+    }
+  else
+    {
+      ok = getenv(name) == NULL;
+    }
+
+  ret = setenv(name, "", overwrite);
+  value = getenv(name);
+  ok = ok && ret == 0 && value != NULL && strcmp(value, expected) == 0;
+  unsetenv(name);
+
+  if (ok)
+    {
+      printf("setenv_test: %s: PASS\n", label);
+      return 0;
+    }
+
+  printf("setenv_test: %s: FAIL\n", label);
+  return 1;
+}
+
+/****************************************************************************
+ * Name: setenv_empty_test
+ ****************************************************************************/
+
+static void setenv_empty_test(void)
+{
+  int errors = 0;
+
+  errors += setenv_empty_case("empty-new-overwrite", NULL, 1, "");
+  errors += setenv_empty_case("empty-add-nooverwrite", NULL, 0, "");
+  errors += setenv_empty_case("empty-replace", "old", 1, "");
+  errors += setenv_empty_case("empty-keep", "old", 0, "old");
+
+  printf("setenv_test: %d errors\n", errors);
+  FFLUSH();
+  ASSERT(errors == 0);
+}
 #else
 #  define show_environment()
 #endif
@@ -346,6 +400,7 @@ static int user_main(int argc, char *argv[])
 
   clearenv();
   show_environment(false, false, false);
+  setenv_empty_test();
   check_test_memory_usage();
 #endif
 
