@@ -218,6 +218,14 @@ if(CONFIG_TESTING_NET_TEST)
   endif()
 
   if(CONFIG_TESTING_NET_ICMP)
+    set(SRCS ${CMAKE_CURRENT_LIST_DIR}/icmp/test_icmp.c)
+
+    if(CONFIG_NET_ICMPv6_SOCKET
+       AND CONFIG_NET_TUN
+       AND CONFIG_NET_SOCKOPTS)
+      list(APPEND SRCS ${CMAKE_CURRENT_LIST_DIR}/icmp/test_icmp_exthdr.c)
+    endif()
+
     nuttx_add_application(
       NAME
       cmocka_net_icmp
@@ -230,7 +238,7 @@ if(CONFIG_TESTING_NET_TEST)
       DEPENDS
       cmocka
       SRCS
-      ${CMAKE_CURRENT_LIST_DIR}/icmp/test_icmp.c)
+      ${SRCS})
   endif()
 
   if(CONFIG_TESTING_NET_RADIO)

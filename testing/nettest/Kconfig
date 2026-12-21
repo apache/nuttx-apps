@@ -132,7 +132,8 @@ config TESTING_NET_ICMP
 		Test raw ICMP and ICMPv6 sockets over the loopback device: poll()
 		on a socket that has never sent wakes up when a packet arrives,
 		and a failed send keeps the packets that are already queued
-		(cmocka_net_icmp).
+		(cmocka_net_icmp).  With NET_TUN and NET_SOCKOPTS, also test that
+		an MLD report is received without its IPv6 extension header.
 
 config TESTING_NET_RADIO
 	bool "Enable cmocka net radio socket test"

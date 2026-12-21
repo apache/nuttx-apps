@@ -41,6 +41,8 @@
 #include <unistd.h>
 #include <cmocka.h>
 
+#include "test_icmp_exthdr.h"
+
 /****************************************************************************
  * Pre-processor Definitions
  ****************************************************************************/
@@ -334,6 +336,10 @@ int main(int argc, FAR char *argv[])
 #ifdef CONFIG_NET_ICMPv6_SOCKET
       cmocka_unit_test(test_icmp_poll_ipv6),
       cmocka_unit_test(test_icmp_senderr_ipv6),
+#if defined(CONFIG_NET_TUN) && defined(CONFIG_NET_SOCKOPTS)
+      cmocka_unit_test(test_icmp_exthdr_queued),
+      cmocka_unit_test(test_icmp_exthdr_blocked),
+#endif
 #endif
     };
 
