@@ -169,12 +169,14 @@ void test_udp_bind_v6addr(FAR void **state);
  * Name: test_udp_epollet_*
  *
  * Description:
- *   EPOLLOUT | EPOLLET on a UDP socket: no event while the socket is idle
- *   and other sockets send, one event for each datagram that it sends.
+ *   EPOLLOUT | EPOLLET on a UDP socket: no event while other sockets send,
+ *   also after a send of the socket itself, and one event for each
+ *   datagram that it sends.
  *
  ****************************************************************************/
 
 void test_udp_epollet_idle(FAR void **state);
+void test_udp_epollet_sent(FAR void **state);
 void test_udp_epollet_send(FAR void **state);
 
 /****************************************************************************

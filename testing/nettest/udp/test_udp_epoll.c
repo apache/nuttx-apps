@@ -93,7 +93,6 @@ static int test_udp_epoll_out(FAR void **state, int sd)
 
 void test_udp_epollet_idle(FAR void **state)
 {
-#ifndef CONFIG_NET_UDP_WRITE_BUFFERS
   struct epoll_event ev;
   int port = TEST_UDP_PORT + 30;
   int epfd;
@@ -110,13 +109,46 @@ void test_udp_epollet_idle(FAR void **state)
       test_udp_send4(port + 1);
       assert_int_equal(epoll_wait(epfd, &ev, 1, 0), 0);
     }
-#else
-  /* With write buffers a send can fail with EAGAIN: each poll of the
-   * device reports POLLOUT, so that no edge is lost.
-   */
+}
 
-  skip();
-#endif
+/****************************************************************************
+ * Name: test_udp_epollet_sent
+ *
+ * Description:
+ *   An EPOLLOUT | EPOLLET socket that has sent a datagram is reported once
+ *   for it.  Then the device polls this socket too when other sockets
+ *   send, and this is no event.
+ *
+ ****************************************************************************/
+
+void test_udp_epollet_sent(FAR void **state)
+{
+  struct epoll_event ev;
+  struct sockaddr_in addr;
+  int port = TEST_UDP_PORT + 34;
+  int epfd;
+  int err;
+  int sd;
+  int i;
+
+  sd = test_udp_socket(state, AF_INET, SOCK_DGRAM, -1, false);
+  assert_return_code(test_udp_bind(sd, AF_INET, port, &err), err);
+  epfd = test_udp_epoll_out(state, sd);
+
+  memset(&addr, 0, sizeof(addr));
+  addr.sin_family      = AF_INET;
+  addr.sin_port        = htons(port + 1);
+  addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+  assert_int_equal(sendto(sd, "et", 2, 0, (FAR struct sockaddr *)&addr,
+                          sizeof(addr)), 2);
+  assert_int_equal(epoll_wait(epfd, &ev, 1, TEST_UDP_EPOLL_WAIT), 1);
+  assert_true((ev.events & EPOLLOUT) != 0);
+
+  for (i = 0; i < TEST_UDP_EPOLL_ROUNDS; i++)
+    {
+      test_udp_send4(port + 1);
+      assert_int_equal(epoll_wait(epfd, &ev, 1, 0), 0);
+    }
 }
 
 /****************************************************************************
