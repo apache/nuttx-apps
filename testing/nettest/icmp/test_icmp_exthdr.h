@@ -41,4 +41,12 @@
 void test_icmp_exthdr_queued(FAR void **state);
 void test_icmp_exthdr_blocked(FAR void **state);
 
+/* A raw ICMPv6 socket sends an MLD query with hop limit 1 and a Router Alert
+ * option, set with IPV6_UNICAST_HOPS and IPV6_HOPOPTS.
+ */
+
+#ifdef CONFIG_NET_BINDTODEVICE
+void test_icmp_exthdr_send(FAR void **state);
+#endif
+
 #endif /* __APPS_TESTING_NETTEST_ICMP_TEST_ICMP_EXTHDR_H */
