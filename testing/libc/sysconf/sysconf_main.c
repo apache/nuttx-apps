@@ -369,6 +369,9 @@ static const struct sysconf_name_s g_values[] =
 #ifdef _POSIX_REALTIME_SIGNALS
   SCO(_SC_REALTIME_SIGNALS, _POSIX_REALTIME_SIGNALS),
 #endif
+#ifdef _POSIX_REGEXP
+  SCO(_SC_REGEXP, _POSIX_REGEXP),
+#endif
 #ifdef _POSIX_SAVED_IDS
   SCO(_SC_SAVED_IDS, _POSIX_SAVED_IDS),
 #endif
