@@ -76,6 +76,10 @@ int main(int argc, FAR char *argv[])
       cmocka_unit_test_setup_teardown(test_mcast_source_ipv6,
                                       test_mcast_ipv6_setup,
                                       test_mcast_common_teardown),
+#ifdef CONFIG_NET_TUN
+      cmocka_unit_test(test_mcast_mld_records),
+      cmocka_unit_test(test_mcast_mld_v1),
+#endif
 #endif
     };
 

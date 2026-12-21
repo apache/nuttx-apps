@@ -200,6 +200,9 @@ if(CONFIG_TESTING_NET_TEST)
 
     if(CONFIG_NET_MLD)
       list(APPEND SRCS ${CMAKE_CURRENT_LIST_DIR}/mcast/test_mcast_ipv6.c)
+      if(CONFIG_NET_TUN)
+        list(APPEND SRCS ${CMAKE_CURRENT_LIST_DIR}/mcast/test_mcast_mld.c)
+      endif()
     endif()
 
     nuttx_add_application(
