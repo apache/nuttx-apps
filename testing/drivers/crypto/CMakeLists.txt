@@ -21,6 +21,20 @@
 # ##############################################################################
 
 if(CONFIG_TESTING_CRYPTO)
+  if(CONFIG_TESTING_CRYPTO_STATELESS)
+    nuttx_add_application(
+      NAME
+      cmocka_stateless
+      PRIORITY
+      ${CONFIG_TESTING_CRYPTO_PRIORITY}
+      STACKSIZE
+      ${CONFIG_TESTING_CRYPTO_STACKSIZE}
+      MODULE
+      ${CONFIG_TESTING_CRYPTO}
+      SRCS
+      stateless.c)
+  endif()
+
   if(CONFIG_TESTING_CRYPTO_3DES_CBC)
     nuttx_add_application(
       NAME
