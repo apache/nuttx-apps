@@ -359,6 +359,10 @@ if(CONFIG_TESTING_NET_TEST)
         ${CMAKE_CURRENT_LIST_DIR}/igmpraw/test_igmpraw_poll.c
         ${CMAKE_CURRENT_LIST_DIR}/igmpraw/test_igmpraw_send.c)
 
+    if(CONFIG_NET_IPFORWARD_MULTICAST)
+      list(APPEND SRCS ${CMAKE_CURRENT_LIST_DIR}/igmpraw/test_igmpraw_mroute.c)
+    endif()
+
     nuttx_add_application(
       NAME
       cmocka_net_igmpraw

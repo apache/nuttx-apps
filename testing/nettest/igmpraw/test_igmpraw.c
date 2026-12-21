@@ -90,6 +90,17 @@ int main(int argc, FAR char *argv[])
       cmocka_unit_test_setup_teardown(test_igmpraw_send_errors,
                                       test_igmpraw_setup,
                                       test_igmpraw_teardown),
+#ifdef CONFIG_NET_IPFORWARD_MULTICAST
+      cmocka_unit_test_setup_teardown(test_igmpraw_mroute_owner,
+                                      test_igmpraw_setup,
+                                      test_igmpraw_teardown),
+      cmocka_unit_test_setup_teardown(test_igmpraw_mroute_filter,
+                                      test_igmpraw_setup,
+                                      test_igmpraw_teardown),
+      cmocka_unit_test_setup_teardown(test_igmpraw_mroute_host,
+                                      test_igmpraw_setup,
+                                      test_igmpraw_teardown),
+#endif
     };
 
   return cmocka_run_group_tests(igmpraw_tests, NULL, NULL);
