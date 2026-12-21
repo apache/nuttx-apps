@@ -49,6 +49,12 @@ struct locale_name_s
   bool valid;
 };
 
+struct locale_category_s
+{
+  int category;
+  FAR const char *label;
+};
+
 /****************************************************************************
  * Private Data
  ****************************************************************************/
@@ -65,6 +71,17 @@ static const struct locale_name_s g_names[] =
   { "C.UTF-8",     true  },
   { "C.utf8",      true  },
   { "xx_XX.UTF-8", false },
+};
+
+static const struct locale_category_s g_categories[] =
+{
+  { LC_CTYPE,    "LC_CTYPE"    },
+  { LC_NUMERIC,  "LC_NUMERIC"  },
+  { LC_TIME,     "LC_TIME"     },
+  { LC_COLLATE,  "LC_COLLATE"  },
+  { LC_MONETARY, "LC_MONETARY" },
+  { LC_MESSAGES, "LC_MESSAGES" },
+  { LC_ALL,      "LC_ALL"      },
 };
 
 /****************************************************************************
@@ -126,6 +143,61 @@ static int test_codeset(void)
        strcmp(nl_langinfo(CODESET), "UTF-8") == 0;
   setlocale(LC_ALL, "C");
   return check("nl_langinfo(CODESET) after setlocale", "C.UTF-8", ok);
+}
+
+static int test_getlocalename(void)
+{
+  static const int invalid[] =
+  {
+    -1,
+    LC_ALL + 1
+  };
+
+  FAR const char *label;
+  FAR const char *name;
+  int nerrors = 0;
+  int category;
+  size_t i;
+
+  for (i = 0; i < nitems(g_categories); i++)
+    {
+      category = g_categories[i].category;
+      label = g_categories[i].label;
+      name = getlocalename_l(category, LC_GLOBAL_LOCALE);
+      if (name == NULL || name[0] == '\0')
+        {
+          printf("ERROR: getlocalename_l(%s) returned %s\n", label,
+                 name == NULL ? "NULL" : "an empty string");
+          nerrors++;
+        }
+      else if (setlocale(category, name) == NULL)
+        {
+          printf("ERROR: getlocalename_l(%s): setlocale failed\n", label);
+          nerrors++;
+        }
+      else
+        {
+          printf("getlocalename_l(%s): OK\n", label);
+        }
+    }
+
+  for (i = 0; i < nitems(invalid); i++)
+    {
+      category = invalid[i];
+      if (getlocalename_l(category, LC_GLOBAL_LOCALE) != NULL)
+        {
+          printf("ERROR: getlocalename_l(invalid %d) returned non-NULL\n",
+                 category);
+          nerrors++;
+        }
+      else
+        {
+          printf("getlocalename_l(invalid %d): OK\n", category);
+        }
+    }
+
+  setlocale(LC_ALL, "C");
+  return nerrors;
 }
 
 #ifdef CONFIG_LIBC_LOCALE_GETTEXT
@@ -198,6 +270,7 @@ int main(int argc, FAR char *argv[])
     }
 
   nerrors += test_codeset();
+  nerrors += test_getlocalename();
 
 #ifdef CONFIG_LIBC_LOCALE_GETTEXT
   nerrors += test_gettext();
