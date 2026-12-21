@@ -260,6 +260,14 @@ void test_igmpraw_blocked_icmp(FAR void **state);
 
 void test_igmpraw_icmp_addr(FAR void **state);
 
+/* IGMP of other hosts, with a multicast routing owner (MRT_INIT) */
+
+#ifdef CONFIG_NET_IPFORWARD_MULTICAST
+void test_igmpraw_mroute_owner(FAR void **state);
+void test_igmpraw_mroute_filter(FAR void **state);
+void test_igmpraw_mroute_host(FAR void **state);
+#endif
+
 /* open() and close() while packets arrive, and the I/O buffers */
 
 void test_igmpraw_close(FAR void **state);

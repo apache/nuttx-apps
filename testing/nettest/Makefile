@@ -168,6 +168,9 @@ CSRCS    += igmpraw/test_igmpraw_common.c igmpraw/test_igmpraw_recv.c
 CSRCS    += igmpraw/test_igmpraw_multi.c igmpraw/test_igmpraw_close.c
 CSRCS    += igmpraw/test_igmpraw_poll.c
 CSRCS    += igmpraw/test_igmpraw_send.c
+ifeq ($(CONFIG_NET_IPFORWARD_MULTICAST),y)
+CSRCS    += igmpraw/test_igmpraw_mroute.c
+endif
 endif
 
 # One stack size per program: cmocka_net_local_dgram has its own
