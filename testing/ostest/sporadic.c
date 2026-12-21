@@ -113,6 +113,13 @@ static void *fifo_func(void *parameter)
   time_t now;
   int ret;
 
+  /* The loop below can run for a long time without a cancellation point.
+   * Let pthread_cancel() end the thread at once, also with deferred
+   * cancellation (CONFIG_CANCELLATION_POINTS).
+   */
+
+  pthread_setcanceltype(PTHREAD_CANCEL_ASYNCHRONOUS, NULL);
+
   while (sem_wait(&g_sporadic_sem) < 0);
 
   last  = g_start_time;
@@ -150,6 +157,13 @@ static FAR void *sporadic_func(FAR void *parameter)
   time_t now;
   int prio = 0;
   int ret;
+
+  /* The loop below can run for a long time without a cancellation point.
+   * Let pthread_cancel() end the thread at once, also with deferred
+   * cancellation (CONFIG_CANCELLATION_POINTS).
+   */
+
+  pthread_setcanceltype(PTHREAD_CANCEL_ASYNCHRONOUS, NULL);
 
   while (sem_wait(&g_sporadic_sem) < 0);
 

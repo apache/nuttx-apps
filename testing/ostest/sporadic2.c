@@ -114,6 +114,14 @@ static FAR void *sporadic_func(FAR void *parameter)
   int prio = 0;
   int ret;
 
+  /* The loop below has no cancellation point, and with a budget of one
+   * tick the thread can run too little to reach one.  Let
+   * pthread_cancel() end it at once, also with deferred cancellation
+   * (CONFIG_CANCELLATION_POINTS).
+   */
+
+  pthread_setcanceltype(PTHREAD_CANCEL_ASYNCHRONOUS, NULL);
+
   while (sem_wait(&g_sporadic_sem) < 0)
     {
     }
