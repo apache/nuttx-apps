@@ -32,6 +32,7 @@
 #include <poll.h>
 #include <signal.h>
 #include <sys/epoll.h>
+#include <sys/eventfd.h>
 #include <sys/signalfd.h>
 #include <sys/timerfd.h>
 #include <sys/un.h>
@@ -45,6 +46,7 @@
 #include <stdint.h>
 #include <cmocka.h>
 #include <pthread.h>
+#include <semaphore.h>
 #include <unistd.h>
 
 /****************************************************************************
@@ -59,9 +61,26 @@
 
 #define EPOLL06_NFDS                4
 
+/* epoll07: rounds, and the longest delay between the two events of a
+ * round, in loops of a counter
+ */
+
+#define EPOLL07_ROUNDS              5000
+#define EPOLL07_SPIN                20000
+#define EPOLL07_WAIT_MS             1000
+
 /****************************************************************************
  * Private Types
  ****************************************************************************/
+
+#if defined(CONFIG_EVENT_FD) && defined(CONFIG_EVENT_FD_POLL)
+struct epoll07_s
+{
+  int           efd;
+  sem_t         in;
+  volatile bool stop;
+};
+#endif
 
 struct epoll_args_s
 {
@@ -103,6 +122,8 @@ static void show_usage(FAR const char *progname, int exitcode)
   printf("               is not in the set give ENOENT.\n");
   printf("  Test case 5: the write end of a pipe without readers reports\n");
   printf("               POLLOUT with POLLERR.\n");
+  printf("  Test case 7: an EPOLLET node keeps a POLLIN that comes while\n");
+  printf("               epoll_wait() takes its POLLOUT.\n");
   exit(exitcode);
 }
 
@@ -635,6 +656,122 @@ static void epoll06(FAR void **state)
 #endif
 
 /****************************************************************************
+ * Name: epoll07_waiter
+ ****************************************************************************/
+
+#if defined(CONFIG_EVENT_FD) && defined(CONFIG_EVENT_FD_POLL)
+static FAR void *epoll07_waiter(FAR void *arg)
+{
+  FAR struct epoll07_s *e = arg;
+  struct epoll_event ev;
+
+  while (!e->stop)
+    {
+      if (epoll_wait(e->efd, &ev, 1, 100) == 1 &&
+          (ev.events & EPOLLIN) != 0)
+        {
+          sem_post(&e->in);
+        }
+    }
+
+  return NULL;
+}
+
+/****************************************************************************
+ * Name: epoll07_wait_in
+ ****************************************************************************/
+
+static int epoll07_wait_in(FAR struct epoll07_s *e)
+{
+  struct timespec ts;
+
+  clock_gettime(CLOCK_REALTIME, &ts);
+  ts.tv_nsec += EPOLL07_WAIT_MS * NSEC_PER_MSEC;
+  if (ts.tv_nsec >= NSEC_PER_SEC)
+    {
+      ts.tv_sec++;
+      ts.tv_nsec -= NSEC_PER_SEC;
+    }
+
+  while (sem_timedwait(&e->in, &ts) < 0)
+    {
+      if (errno != EINTR)
+        {
+          return -1;
+        }
+    }
+
+  return 0;
+}
+
+/****************************************************************************
+ * Name: epoll07
+ *
+ * Description:
+ *   A thread waits on an eventfd with EPOLLIN | EPOLLOUT | EPOLLET.  In
+ *   each round this thread reads the eventfd (POLLOUT wakes the waiter)
+ *   and then writes it (POLLIN), after a delay that changes from round to
+ *   round.  On SMP the POLLIN can come while epoll_wait() takes the POLLOUT
+ *   of the node on another CPU.  The waiter must get EPOLLIN in each round.
+ *
+ ****************************************************************************/
+
+static void epoll07(FAR void **state)
+{
+  static volatile unsigned int spin;
+  struct epoll07_s e;
+  struct epoll_event ev;
+  pthread_t thread;
+  eventfd_t value;
+  unsigned int n;
+  int fd;
+  int r;
+
+  memset(&e, 0, sizeof(e));
+  sem_init(&e.in, 0, 0);
+  fd = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
+  assert_true(fd >= 0);
+  e.efd = epoll_create1(EPOLL_CLOEXEC);
+  assert_true(e.efd >= 0);
+
+  ev.events = EPOLLIN | EPOLLOUT | EPOLLET;
+  ev.data.fd = fd;
+  assert_int_equal(epoll_ctl(e.efd, EPOLL_CTL_ADD, fd, &ev), 0);
+  assert_int_equal(eventfd_write(fd, 1), 0);
+  assert_int_equal(pthread_create(&thread, NULL, epoll07_waiter, &e), 0);
+  assert_int_equal(epoll07_wait_in(&e), 0);
+
+  for (r = 0; r < EPOLL07_ROUNDS; r++)
+    {
+      while (sem_trywait(&e.in) == 0)
+        {
+        }
+
+      assert_int_equal(eventfd_read(fd, &value), 0);
+      for (n = (r * 7919u) % EPOLL07_SPIN; n > 0; n--)
+        {
+          spin++;
+        }
+
+      assert_int_equal(eventfd_write(fd, 1), 0);
+      if (epoll07_wait_in(&e) < 0)
+        {
+          printf("epoll07: EPOLLIN lost in round %d\n", r + 1);
+          break;
+        }
+    }
+
+  e.stop = true;
+  pthread_join(thread, NULL);
+  close(e.efd);
+  close(fd);
+  sem_destroy(&e.in);
+
+  assert_int_equal(r, EPOLL07_ROUNDS);
+}
+#endif
+
+/****************************************************************************
  * Public Functions
  ****************************************************************************/
 
@@ -673,6 +810,9 @@ int main(int argc, FAR char *argv[])
 #endif
 #ifdef CONFIG_SIGNAL_FD
       cmocka_unit_test(epoll06),
+#endif
+#if defined(CONFIG_EVENT_FD) && defined(CONFIG_EVENT_FD_POLL)
+      cmocka_unit_test(epoll07),
 #endif
     };
 
