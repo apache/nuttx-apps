@@ -164,6 +164,28 @@ void test_mcast_family_ipv6(FAR void **state);
  ****************************************************************************/
 
 void test_mcast_source_ipv6(FAR void **state);
+
+/****************************************************************************
+ * Name: test_mcast_mld_records
+ *
+ * Description:
+ *   The MLDv2 Reports of a join, a query and a leave have the record types
+ *   of RFC 3810.
+ *
+ ****************************************************************************/
+
+void test_mcast_mld_records(FAR void **state);
+
+/****************************************************************************
+ * Name: test_mcast_mld_v1
+ *
+ * Description:
+ *   After an MLDv1 query, the host sends an MLDv1 Report and Done message.
+ *
+ ****************************************************************************/
+
+void test_mcast_mld_v1(FAR void **state);
+
 #endif
 
 #endif /* __APPS_TESTING_NETTEST_MCAST_TEST_MCAST_H */

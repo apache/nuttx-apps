@@ -113,6 +113,9 @@ endif
 
 ifeq ($(CONFIG_NET_MLD),y)
 CSRCS    += mcast/test_mcast_ipv6.c
+ifeq ($(CONFIG_NET_TUN),y)
+CSRCS    += mcast/test_mcast_mld.c
+endif
 endif
 
 endif
