@@ -44,6 +44,7 @@
 #include "cm_lib_inetnetwork.h"
 #include "cm_lib_base64.h"
 #include "cm_lib_getaddrinfo.h"
+#include "cm_lib_netdbent.h"
 
 /****************************************************************************
  * Public Functions
@@ -152,6 +153,14 @@ int main(int argc, FAR char *argv[])
 
 #if defined(CONFIG_NETDB_GETADDRINFO_SORT) && defined(CONFIG_NET_LOOPBACK)
       cmocka_unit_test(test_getaddrinfo_localhost_order),
+#endif
+
+      /* lib_hostent, lib_servent, lib_netent */
+
+#ifdef CONFIG_LIBC_NETDB
+      cmocka_unit_test(test_getservent_table),
+      cmocka_unit_test(test_getnetent_empty),
+      cmocka_unit_test(test_gethostent_file),
 #endif
     };
 

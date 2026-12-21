@@ -42,6 +42,7 @@ CSRCS += src/test_lib_inetpton.c
 CSRCS += src/test_lib_inetnetwork.c
 CSRCS += src/test_lib_base64.c
 CSRCS += src/test_lib_getaddrinfo.c
+CSRCS += src/test_lib_netdbent.c
 
 CFLAGS += -I$(CURDIR)/include
 
