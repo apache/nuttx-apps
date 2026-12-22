@@ -25,6 +25,7 @@
  ****************************************************************************/
 
 #include <assert.h>
+#include <ctype.h>
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -271,10 +272,22 @@ static int parse_command(FAR char *pos,
   FAR enum action_cmd_op_e next_op;
   FAR struct action_cmd_s *cmd;
   FAR char *next_pos;
+  FAR char *end;
 
   while (*pos)
     {
       next_pos = parse_operator(pos, &next_op);
+
+      /* Blanks left before an operator or at end of line must not be
+       * folded into the last argument when the argument limit is reached.
+       */
+
+      end = pos + strlen(pos);
+      while (end > pos && isblank((unsigned char)*(end - 1)))
+        {
+          end--;
+          *end = '\0';
+        }
 
       cmd = calloc(1, sizeof(*cmd));
       if (cmd == NULL)
