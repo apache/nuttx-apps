@@ -25,13 +25,36 @@
  ****************************************************************************/
 
 #include <assert.h>
+#include <pthread.h>
 #include <semaphore.h>
 #include <stdbool.h>
 #include <stdio.h>
 
+#include <nuttx/hrtimer.h>
+#include <nuttx/nuttx.h>
+
 #include <nuttx/sched.h>
 
+/****************************************************************************
+ * Pre-processor Definitions
+ ****************************************************************************/
+
+#define CPU_CALL_STRESS_THREADS    CONFIG_NCPUS
+#define CPU_CALL_STRESS_LOOPS      500
+#define CPU_CALL_STRESS_TIMEOUT_MS 600000
+
 #if defined(CONFIG_SMP) && defined(CONFIG_BUILD_FLAT)
+
+/****************************************************************************
+ * Private Types
+ ****************************************************************************/
+
+struct cpu_call_stress_s
+{
+  hrtimer_t      timer;
+  cpu_set_t      cpuset;
+  volatile bool  done;
+};
 
 /****************************************************************************
  * Private Data
@@ -50,6 +73,82 @@ static int cpu_call_func(void *arg)
 
   sem_post(psem);
   return OK;
+}
+
+static uint64_t cpu_call_stress_timeout(FAR const hrtimer_t *timer,
+                                        uint64_t expired)
+{
+  FAR struct cpu_call_stress_s *stress =
+    container_of(timer, struct cpu_call_stress_s, timer);
+
+  if (!stress->done)
+    {
+      ASSERT(false);
+    }
+
+  return 0;
+}
+
+static void *cpu_call_stress_thread(FAR void *arg)
+{
+  FAR struct cpu_call_stress_s *stress = arg;
+  sem_t sem;
+  int i;
+
+  if (sem_init(&sem, 0, 0) != 0)
+    {
+      ASSERT(false);
+    }
+
+  for (i = 0; i < CPU_CALL_STRESS_LOOPS; i++)
+    {
+      nxsem_reset(&sem, 0);
+      nxsched_cpu_call(stress->cpuset, cpu_call_func, &sem);
+    }
+
+  sem_destroy(&sem);
+  return NULL;
+}
+
+static void cpu_call_stress_test(void)
+{
+  struct cpu_call_stress_s stress;
+  pthread_t threads[CPU_CALL_STRESS_THREADS];
+  int i;
+
+  CPU_ZERO(&stress.cpuset);
+  if (sched_getaffinity(0, sizeof(stress.cpuset), &stress.cpuset) < 0)
+    {
+      ASSERT(false);
+    }
+
+  printf("cpu_call_stress: start\n");
+  stress.done = false;
+  hrtimer_init(&stress.timer);
+  hrtimer_start(&stress.timer, cpu_call_stress_timeout,
+                (uint64_t)CPU_CALL_STRESS_TIMEOUT_MS * NSEC_PER_MSEC,
+                HRTIMER_MODE_REL);
+
+  for (i = 0; i < CPU_CALL_STRESS_THREADS; i++)
+    {
+      if (pthread_create(&threads[i], NULL,
+                         cpu_call_stress_thread, &stress) != 0)
+        {
+          ASSERT(false);
+        }
+    }
+
+  for (i = 0; i < CPU_CALL_STRESS_THREADS; i++)
+    {
+      if (pthread_join(threads[i], NULL) != 0)
+        {
+          ASSERT(false);
+        }
+    }
+
+  stress.done = true;
+  hrtimer_cancel(&stress.timer);
+  printf("cpu_call_stress: done\n");
 }
 
 static void wdg_wdentry(wdparm_t arg)
@@ -150,6 +249,8 @@ void cpu_call_test(void)
     }
 
   sem_destroy(&sem);
+
+  cpu_call_stress_test();
 
   printf("cpu_call_test: Test success\n");
 }
