@@ -57,6 +57,8 @@ int main(int argc, FAR char *argv[])
       cmocka_unit_test(test_nxinit_action_event_match_fnmatch),
       cmocka_unit_test(test_nxinit_action_event_and_semantics),
       cmocka_unit_test(test_nxinit_action_empty_skipped),
+      cmocka_unit_test(test_nxinit_action_command_trim),
+      cmocka_unit_test(test_nxinit_action_command_args_max),
       cmocka_unit_test(test_nxinit_action_builtin_mount),
       cmocka_unit_test(test_nxinit_action_builtin_pmconfig),
       cmocka_unit_test(test_nxinit_action_builtin_wait),

@@ -311,6 +311,106 @@ void test_nxinit_action_empty_skipped(FAR void **state)
 }
 
 /****************************************************************************
+ * Name: test_nxinit_action_command_trim
+ *
+ * Description:
+ *   Blanks before a "||" operator are not folded into the last argument
+ *   when the argument limit is reached.
+ ****************************************************************************/
+
+void test_nxinit_action_command_trim(FAR void **state)
+{
+#if CONFIG_SYSTEM_NXINIT_ACTION_CMD_ARGS_MAX >= 7
+  struct action_manager_s am;
+  struct parser_s parser =
+    {
+      "on", init_action_parse, NULL, &am
+    };
+
+  char section[] = "on boot";
+  char line[] = "mount -t littlefs -o autoformat /dev/data /data "
+                "|| mount -t littlefs -o forceformat /dev/data /data";
+  FAR struct action_s *a;
+  FAR struct action_cmd_s *cmd;
+  FAR struct action_cmd_s *next;
+
+  action_manager_init(&am);
+
+  assert_int_equal(init_action_parse(&parser, true, section), 0);
+  assert_int_equal(init_action_parse(&parser, false, line), 0);
+
+  a = list_peek_head_type(&am.actions, struct action_s, node);
+  assert_non_null(a);
+  cmd = list_peek_head_type(&a->cmds, struct action_cmd_s, node);
+  assert_non_null(cmd);
+  assert_int_equal(cmd->argc, 7);
+  assert_string_equal(cmd->argv[6], "/data");
+  assert_null(cmd->argv[cmd->argc]);
+
+  next = list_next_entry(cmd, struct action_cmd_s, node);
+  assert_int_equal(next->argc, 7);
+  assert_string_equal(next->argv[6], "/data");
+  assert_int_equal(next->op, CMD_OP_OR);
+
+  action_manager_free_all(&am);
+#else
+  skip();
+#endif
+}
+
+/****************************************************************************
+ * Name: test_nxinit_action_command_args_max
+ *
+ * Description:
+ *   A command with CONFIG_SYSTEM_NXINIT_ACTION_CMD_ARGS_MAX arguments keeps
+ *   every argument, and the spare slot stays NULL for posix_spawnp().
+ ****************************************************************************/
+
+void test_nxinit_action_command_args_max(FAR void **state)
+{
+  struct action_manager_s am;
+  struct parser_s parser =
+    {
+      "on", init_action_parse, NULL, &am
+    };
+
+  char section[] = "on init";
+  char line[32 + 8 * CONFIG_SYSTEM_NXINIT_ACTION_CMD_ARGS_MAX] = "cmd";
+  char arg[16];
+  FAR struct action_s *a;
+  FAR struct action_cmd_s *cmd;
+  int i;
+
+  for (i = 1; i < CONFIG_SYSTEM_NXINIT_ACTION_CMD_ARGS_MAX; i++)
+    {
+      snprintf(arg, sizeof(arg), " a%d", i);
+      strlcat(line, arg, sizeof(line));
+    }
+
+  action_manager_init(&am);
+
+  assert_int_equal(init_action_parse(&parser, true, section), 0);
+  assert_int_equal(init_action_parse(&parser, false, line), 0);
+
+  a = list_peek_head_type(&am.actions, struct action_s, node);
+  assert_non_null(a);
+  cmd = list_peek_head_type(&a->cmds, struct action_cmd_s, node);
+  assert_non_null(cmd);
+  assert_int_equal(cmd->argc, CONFIG_SYSTEM_NXINIT_ACTION_CMD_ARGS_MAX);
+  assert_string_equal(cmd->argv[0], "cmd");
+
+  for (i = 1; i < cmd->argc; i++)
+    {
+      snprintf(arg, sizeof(arg), "a%d", i);
+      assert_string_equal(cmd->argv[i], arg);
+    }
+
+  assert_null(cmd->argv[cmd->argc]);
+
+  action_manager_free_all(&am);
+}
+
+/****************************************************************************
  * Name: test_nxinit_action_builtin_mount
  *
  * Description:

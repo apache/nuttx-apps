@@ -64,7 +64,10 @@ struct action_cmd_s
 {
   struct list_node node;          /* Command list node */
   int argc;
-  FAR char *argv[CONFIG_SYSTEM_NXINIT_ACTION_CMD_ARGS_MAX];
+
+  /* The extra slot keeps the NULL terminator required by posix_spawnp(). */
+
+  FAR char *argv[CONFIG_SYSTEM_NXINIT_ACTION_CMD_ARGS_MAX + 1];
   enum action_cmd_op_e op;
 };
 
