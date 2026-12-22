@@ -55,6 +55,17 @@
 #define COREDUMP_SEQNO_BEFORE(a, b) ((int32_t)((a) - (b)) < 0)
 
 /****************************************************************************
+ * Private Data
+ ****************************************************************************/
+
+static FAR const char * const g_levelname[] =
+{
+  "full",
+  "threads",
+  "current"
+};
+
+/****************************************************************************
  * Private Functions
  ****************************************************************************/
 
@@ -66,7 +77,8 @@
  *
  ****************************************************************************/
 
-static int coredump_now(FAR char *filename, int pid, bool hex)
+static int coredump_now(FAR char *filename, int pid, bool hex,
+                        uint32_t level)
 {
   FAR struct lib_stdoutstream_s *outstream;
   FAR struct lib_hexdumpstream_s *hstream;
@@ -150,7 +162,7 @@ static int coredump_now(FAR char *filename, int pid, bool hex)
 
 #endif
 
-  ret = coredump(NULL, stream, pid);
+  ret = coredump(NULL, stream, pid, level);
 
   setlogmask(logmask);
 #ifdef CONFIG_BOARD_COREDUMP_COMPRESSION
@@ -506,6 +518,9 @@ static void usage(FAR const char *progname, int exitcode)
                   " register it under /proc/coredump\n");
   fprintf(stderr, "\t -n, --nslot <count>, number of slots to divide the"
                   " target device into (optional with -c; defaults to 1)\n");
+  fprintf(stderr, "\t -l, --level <current|threads|full>, how much memory to"
+                  " dump; current keeps only the regions the current context"
+                  " needs, full keeps every region.  Default, full\n");
   exit(exitcode);
 }
 
@@ -521,6 +536,7 @@ int main(int argc, FAR char *argv[])
 {
   FAR char *savepath = NULL;
   int pid = INVALID_PROCESS_ID;
+  uint32_t level = COREDUMP_LEVEL_FULL;
   bool hex = false;
   bool copy = false;
   size_t nslot = 1;
@@ -533,11 +549,12 @@ int main(int argc, FAR char *argv[])
       {"hex", 0, NULL, 'x'},
       {"copy", 0, NULL, 'c'},
       {"nslot", 1, NULL, 'n'},
+      {"level", 1, NULL, 'l'},
       {"help", 0, NULL, 'h'},
       {NULL, 0, NULL, 0}
     };
 
-  while ((ret = getopt_long(argc, argv, "p:s:xcn:h", options, NULL))
+  while ((ret = getopt_long(argc, argv, "p:s:xcn:l:h", options, NULL))
          != ERROR)
     {
       switch (ret)
@@ -567,6 +584,27 @@ int main(int argc, FAR char *argv[])
             }
 
             break;
+          case 'l':
+            {
+              size_t i;
+
+              for (i = 0; i < nitems(g_levelname); i++)
+                {
+                  if (strcmp(optarg, g_levelname[i]) == 0)
+                    {
+                      level = i;
+                      break;
+                    }
+                }
+
+              if (i == nitems(g_levelname))
+                {
+                  fprintf(stderr, "Invalid level: %s\n", optarg);
+                  return EXIT_FAILURE;
+                }
+            }
+
+            break;
           case 'h':
           default:
             usage(argv[0], EXIT_SUCCESS);
@@ -586,12 +624,7 @@ int main(int argc, FAR char *argv[])
     }
   else
     {
-      if (pid == INVALID_PROCESS_ID)
-        {
-          pid = getpid();
-        }
-
-      ret = coredump_now(savepath, pid, hex);
+      ret = coredump_now(savepath, pid, hex, level);
     }
 
   return ret < 0 ? EXIT_FAILURE : EXIT_SUCCESS;
