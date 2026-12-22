@@ -1,0 +1,66 @@
+############################################################################
+# apps/netutils/igmpproxy/Kconfig
+#
+# SPDX-License-Identifier: Apache-2.0
+#
+# Licensed to the Apache Software Foundation (ASF) under one or more
+# contributor license agreements.  See the NOTICE file distributed with
+# this work for additional information regarding copyright ownership.  The
+# ASF licenses this file to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance with the
+# License.  You may obtain a copy of the License at
+#
+#   http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS, WITHOUT
+# WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.  See the
+# License for the specific language governing permissions and limitations
+# under the License.
+#
+############################################################################
+
+config NETUTILS_IGMPPROXY
+	tristate "IGMP proxy"
+	default n
+	depends on NET_IPFORWARD_MULTICAST && NET_IGMP_SOCKET && NET_UDP
+	depends on NET_BROADCAST && NETDEV_IFINDEX
+	---help---
+		Multicast router for one upstream and some downstream networks,
+		as igmpproxy of Linux.  It learns from the IGMP reports of the
+		hosts on the downstreams which groups they want, joins those
+		groups on the upstream and forwards them.  It also sends the
+		IGMP queries on the downstreams.
+
+		It uses one UDP socket, two for each downstream and one for
+		each group: see NET_UDP_PREALLOC_CONNS and
+		NET_UDP_ALLOC_CONNS.
+
+if NETUTILS_IGMPPROXY
+
+config NETUTILS_IGMPPROXY_PROGNAME
+	string "Program name"
+	default "igmpproxy"
+
+config NETUTILS_IGMPPROXY_PRIORITY
+	int "Task priority"
+	default 100
+
+config NETUTILS_IGMPPROXY_STACKSIZE
+	int "Stack size"
+	default DEFAULT_TASK_STACKSIZE
+
+config NETUTILS_IGMPPROXY_MAXDOWN
+	int "Maximum number of downstreams"
+	default 4
+	range 1 31
+
+config NETUTILS_IGMPPROXY_MAXGROUPS
+	int "Maximum number of groups"
+	default NET_IPFORWARD_MULTICAST_NENTRIES
+	range 1 255
+	---help---
+		Each group needs an entry of the multicast routing table
+		(NET_IPFORWARD_MULTICAST_NENTRIES).
+
+endif
