@@ -221,8 +221,8 @@ static int coredump_find_slot(int fd, size_t devsize, size_t nslot,
 {
   struct lib_wrapsistream_s wrapstream;
   struct lib_rawsistream_s rawstream;
-  uint32_t oldest_seqno = UINT32_MAX;
-  uint32_t max_seqno = 0;
+  uint32_t oldest_seqno = INT32_MAX;
+  uint32_t max_seqno = -1;
   off_t oldest_pos = 0;
   off_t empty_pos = -1;
   size_t slotsize;
