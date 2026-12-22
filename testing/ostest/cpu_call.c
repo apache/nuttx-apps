@@ -51,9 +51,10 @@
 
 struct cpu_call_interrupt_s
 {
-  hrtimer_t  timer;
-  cpu_set_t  cpuset;
-  sem_t     *sem;
+  struct cpu_call_data_s data;
+  hrtimer_t              timer;
+  cpu_set_t              cpuset;
+  FAR sem_t             *sem;
 };
 
 struct cpu_call_stress_s
@@ -62,12 +63,6 @@ struct cpu_call_stress_s
   cpu_set_t      cpuset;
   volatile bool  done;
 };
-
-/****************************************************************************
- * Private Data
- ****************************************************************************/
-
-static struct cpu_call_data_s g_call_data;
 
 /****************************************************************************
  * Private Functions
@@ -163,8 +158,8 @@ static uint64_t cpu_call_interrupt_cb(FAR const hrtimer_t *timer,
   FAR struct cpu_call_interrupt_s *interrupt =
     container_of(timer, struct cpu_call_interrupt_s, timer);
 
-  nxsched_cpu_call_init(&g_call_data, cpu_call_func, interrupt->sem);
-  nxsched_cpu_call_async(interrupt->cpuset, &g_call_data);
+  nxsched_cpu_call_init(&interrupt->data, cpu_call_func, interrupt->sem);
+  nxsched_cpu_call_async(interrupt->cpuset, &interrupt->data);
   return 0;
 }
 
