@@ -200,8 +200,22 @@ VPATH += :.
 
 # Targets follow
 
+ifeq ($(ARDETERMINISTIC),y)
+ifeq ($(BIN),$(APPSBIN))
+  USE_ARMANIFEST := y
+endif
+endif
+
+ifeq ($(USE_ARMANIFEST),y)
+ARLIST_KEY := $(patsubst .%,%,$(subst $(DELIM),.,$(CWD))$(if $(PREFIX),.$(subst $(DELIM),.,$(PREFIX))))
+ARMANIFEST := $(ARLISTDIR)$(DELIM)$(ARLIST_APP)$(DELIM)$(ARLIST_KEY).list
+
+all:: $(PREFIX).built $(ARMANIFEST)
+	@:
+else
 all:: $(PREFIX).built
 	@:
+endif
 .PHONY: clean depend distclean
 .PRECIOUS: $(BIN)
 
@@ -313,6 +327,13 @@ $(foreach BATCH, $(OBJS_SPILT_TOTAL), \
 )
 endif
 
+ifeq ($(USE_ARMANIFEST),y)
+$(ARMANIFEST): $(AROBJS)
+	$(call ARMANIFEST_WRITE,$@,$(AROBJS))
+
+$(PREFIX).built: $(AROBJS)
+	$(Q) touch $@
+else
 $(PREFIX).built: $(AROBJS)
 	$(call SPLITVARIABLE,ALL_OBJS,$(AROBJS),100)
 	$(foreach BATCH, $(ALL_OBJS_TOTAL), \
@@ -321,6 +342,7 @@ $(PREFIX).built: $(AROBJS)
 		) \
 	)
 	$(Q) touch $@
+endif
 
 ifeq ($(BUILD_MODULE),y)
 
@@ -433,7 +455,8 @@ depend:: $(PREFIX).depend
 	@:
 
 clean::
-	$(call DELFILE, .built)
+	$(call DELFILE, $(PREFIX).built)
+	$(if $(ARDETERMINISTIC),$(call DELFILE, $(ARMANIFEST) $(ARLOCK_MANIFEST)))
 	$(call CLEANAROBJS)
 	$(call CLEAN)
 distclean:: clean
