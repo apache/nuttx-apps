@@ -300,6 +300,10 @@ void pthread_rwlock_cancel_test(void);
 void pthread_exit_test(void);
 #endif
 
+/* pthread_setstack.c *******************************************************/
+
+void pthread_setstack_test(void);
+
 /* pthread_cleanup.c ********************************************************/
 
 void pthread_cleanup_test(void);

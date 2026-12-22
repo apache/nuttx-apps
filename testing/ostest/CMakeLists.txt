@@ -104,6 +104,7 @@ if(CONFIG_TESTING_OSTEST)
       accept_cancel.c)
     list(APPEND SRCS timedwait.c pthread_rwlock.c pthread_rwlock_cancel.c
          schedlock.c)
+    list(APPEND SRCS pthread_setstack.c)
 
     if(CONFIG_TESTING_OSTEST_PTHREAD_SIGQUEUE)
       list(APPEND SRCS pthread_sigqueue.c)

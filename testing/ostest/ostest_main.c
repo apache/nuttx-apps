@@ -581,6 +581,12 @@ static int user_main(int argc, char *argv[])
       pthread_rwlock_cancel_test();
       check_test_memory_usage();
 
+      /* Verify pthread_attr_setstack() and a stack that is not aligned */
+
+      printf("\nuser_main: pthread_setstack test\n");
+      pthread_setstack_test();
+      check_test_memory_usage();
+
 #if CONFIG_TLS_NCLEANUP > 0
       /* Verify pthread cancellation cleanup handlers */
 
