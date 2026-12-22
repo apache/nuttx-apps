@@ -87,7 +87,18 @@ endef
 
 # The final build target
 
-BIN  ?= $(APPDIR)$(DELIM)libapps$(LIBEXT)
+APPSBIN = $(APPDIR)$(DELIM)libapps$(LIBEXT)
+BIN     ?= $(APPSBIN)
+ARLISTDIR ?= $(APPDIR)$(DELIM).arlist
+
+# ARLIST_APPNAME - Name of an application directory under $(ARLISTDIR).
+# ARLIST_APP is the name of the configured application being built.  The
+# top-level Makefile exports it to each application's make, so an
+# application that recurses into subdirectories keeps all its manifests
+# under its own name.
+
+ARLIST_APPNAME = $(patsubst .%,%,$(subst /,.,$(patsubst $(APPDIR)/%,%,$(patsubst %/,%,$(1)))))
+ARLIST_APP    ?= $(call ARLIST_APPNAME,$(CURDIR))
 WBIN ?= $(APPDIR)$(DELIM)wasm$(DELIM)libwasm$(LIBEXT)
 
 # Tools
@@ -168,8 +179,157 @@ define SPLITVARIABLE
 	)
 endef
 
+# ARLOCK - Add objects to an archive.  Where ARBUILD assembles libapps.a
+# (ARDETERMINISTIC, below), objects for it are recorded in this directory's
+# manifest instead.  Either way this is one shell command.
+
+ARLOCK_MANIFEST = $(ARLISTDIR)$(DELIM)$(ARLIST_APP)$(DELIM)$(patsubst .%,%,$(subst $(DELIM),.,$(CURDIR))).arlock.list
+
 define ARLOCK
-	flock $1.lock $(call ARCHIVE, $1, $(2))
+	$(if $(and $(ARDETERMINISTIC),$(filter $(APPSBIN) $(call CONVERT_PATH,$(APPSBIN)),$(1))),$(APPDIR)$(DELIM)tools$(DELIM)armanifest.sh "$(ARLOCK_MANIFEST)" $(2),flock $1.lock $(call ARCHIVE, $1, $(2)))
+endef
+
+# Two blank lines expand to a single newline inside $(foreach ...), splicing
+# each batch onto its own recipe line so make re-interprets $(Q)'s '@' prefix
+# at the start of every line.
+
+define ARMANIFEST_NL
+
+
+endef
+
+define ARMANIFEST_BATCH
+	$(Q) for f in $(1); do \
+		if [ "$${f#/}" != "$$f" ]; then \
+			printf '%s\n' "$$f"; \
+		else \
+			printf '%s/%s\n' "$(CURDIR)" "$$f"; \
+		fi; \
+	done >> "$(2).tmp"
+endef
+
+# ARMANIFEST_WRITE - Record an application's archive objects in a sorted
+# manifest file, rewriting the file only when its content changes so make
+# timestamps remain meaningful.
+
+define ARMANIFEST_WRITE
+	$(Q) mkdir -p "$(dir $(1))"
+	$(Q) : > "$(1).tmp"
+	$(call SPLITVARIABLE,ARLIST_OBJS,$(2),100)
+	$(foreach BATCH,$(ARLIST_OBJS_TOTAL),$(if $(strip $(ARLIST_OBJS_$(BATCH))),$(ARMANIFEST_NL)$(call ARMANIFEST_BATCH,$(ARLIST_OBJS_$(BATCH)),$(1))))
+	$(Q) LC_ALL=C sort "$(1).tmp" > "$(1).sorted" && rm -f "$(1).tmp"
+	$(Q) if [ -f "$(1)" ] && cmp -s "$(1).sorted" "$(1)"; then \
+		rm -f "$(1).sorted"; \
+	else \
+		mv -f "$(1).sorted" "$(1)"; \
+	fi
+endef
+
+# ARDETERMINISTIC - Assemble libapps.a from sorted manifests via ARBUILD.
+# ARBUILD invokes $(AR) directly, so it is used only on non-Windows hosts
+# whose toolchain keeps the stock ARCHIVE ("$(AR) $1 $2").  Toolchains that
+# replace ARCHIVE because their archiver takes other arguments (for example
+# Green Hills or ZDS-II) keep the existing ARLOCK path, which goes through
+# ARCHIVE.
+
+ARCHIVE_PROBE = $(strip $(call ARCHIVE,@ARCHIVE_T@,@ARCHIVE_O@))
+
+ifneq ($(CONFIG_WINDOWS_NATIVE),y)
+ifeq ($(ARCHIVE_PROBE),$(strip $(AR) @ARCHIVE_T@ @ARCHIVE_O@))
+  ARDETERMINISTIC := y
+endif
+endif
+
+# ARBUILD - Assemble $(BIN) once from sorted per-app manifests (plus any
+# extra objects in $(2)), rebuilding only when a manifest, the object list,
+# or a listed object is newer than $(BIN).  For standard "<ar> rcs"
+# archivers, use "qc" per batch followed by "s" so same-named members from
+# different subdirectories survive across 100-object batches.  Only the
+# manifests of $(CONFIGURED_APPS) are read: the manifest of an application
+# that was disabled stays behind and may name objects that are gone.  "import"
+# may run ARBUILD twice at once, so it reads and writes under a lock.  Objects
+# recorded by ARLOCK that do not exist are skipped: "make clean" in an
+# application removes them, and its postinstall rule adds them again.
+
+ARBUILD_ADD = $(if $(filter 2rcs,$(words $(AR))$(word 2,$(AR))),$(firstword $(AR)) qc,$(AR))
+ARBUILD_IDX = $(if $(filter 2rcs,$(words $(AR))$(word 2,$(AR))),$(firstword $(AR)) s,)
+
+define ARBUILD
+	$(Q) set -e; \
+	bin="$(strip $(1))"; \
+	exec 9> "$$bin.lock"; \
+	flock 9; \
+	manifests="$$bin.manifests.tmp.$$$$"; \
+	objs="$$bin.objs.tmp.$$$$"; \
+	tmp="$$bin.tmp.$$$$"; \
+	trap 'rm -f "$$manifests" "$$objs" "$$tmp"' EXIT; \
+	: > "$$objs"; \
+	need=0; \
+	if [ ! -f "$$bin" ] || [ ! -f "$$bin.list" ]; then \
+		need=1; \
+	fi; \
+	if [ -d "$(ARLISTDIR)" ]; then \
+		for app in $(foreach SDIR,$(CONFIGURED_APPS),$(call ARLIST_APPNAME,$(SDIR))); do \
+			for m in "$(ARLISTDIR)/$$app"/*.list; do \
+				if [ -f "$$m" ]; then \
+					printf '%s\n' "$$m"; \
+				fi; \
+			done; \
+		done | LC_ALL=C sort -u > "$$manifests"; \
+		while IFS= read -r m; do \
+			if [ "$$need" -eq 0 ] && [ "$$m" -nt "$$bin" ]; then \
+				need=1; \
+			fi; \
+			case "$$m" in \
+				*.arlock.list) \
+					while IFS= read -r obj; do \
+						if [ -f "$$obj" ]; then \
+							printf '%s\n' "$$obj"; \
+						fi; \
+					done < "$$m" >> "$$objs";; \
+				*) cat "$$m" >> "$$objs";; \
+			esac; \
+		done < "$$manifests"; \
+	fi; \
+	for f in $(2); do \
+		if [ "$${f#/}" != "$$f" ]; then \
+			printf '%s\n' "$$f"; \
+		else \
+			printf '%s/%s\n' "$(CURDIR)" "$$f"; \
+		fi; \
+	done >> "$$objs"; \
+	if [ "$$need" -eq 0 ] && ! cmp -s "$$objs" "$$bin.list"; then \
+		need=1; \
+	fi; \
+	if [ "$$need" -eq 0 ]; then \
+		while IFS= read -r obj; do \
+			if [ "$$obj" -nt "$$bin" ]; then \
+				need=1; \
+				break; \
+			fi; \
+		done < "$$objs"; \
+	fi; \
+	if [ "$$need" -eq 1 ]; then \
+		rm -f "$$tmp"; \
+		set --; \
+		while IFS= read -r obj; do \
+			set -- "$$@" "$$obj"; \
+			if [ "$$#" -ge 100 ]; then \
+				$(ARBUILD_ADD) "$$tmp" "$$@"; \
+				set --; \
+			fi; \
+		done < "$$objs"; \
+		if [ "$$#" -gt 0 ]; then \
+			$(ARBUILD_ADD) "$$tmp" "$$@"; \
+		fi; \
+		if [ -f "$$tmp" ]; then \
+			$(if $(ARBUILD_IDX),$(ARBUILD_IDX) "$$tmp";) \
+			mv -f "$$tmp" "$$bin"; \
+		else \
+			rm -f "$$bin"; \
+		fi; \
+		cp -f "$$objs" "$$bin.list"; \
+	fi
 endef
 
 # dynamic AR target
