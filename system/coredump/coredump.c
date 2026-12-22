@@ -36,6 +36,7 @@
 #include <fcntl.h>
 #include <getopt.h>
 #include <stdio.h>
+#include <unistd.h>
 
 #include <nuttx/binfmt/binfmt.h>
 #include <nuttx/streams.h>
@@ -46,13 +47,8 @@
  * Pre-processor Definitions
  ****************************************************************************/
 
-#ifdef CONFIG_BOARD_COREDUMP_COMPRESSION
-#  define COREDUMP_FILE_SUFFIX ".lzf"
-#else
-#  define COREDUMP_FILE_SUFFIX ".core"
-#endif
-
-#define COREDUMP_FILE_SUFFIX_LEN (sizeof(COREDUMP_FILE_SUFFIX) - 1)
+#define COREDUMP_FILE_SUFFIX_LZF  ".lzf"
+#define COREDUMP_FILE_SUFFIX_CORE ".core"
 
 /****************************************************************************
  * Private Types
@@ -83,17 +79,23 @@ static struct memory_region_s g_memory_region[] =
 
 static bool dumpfile_is_valid(FAR const char *name)
 {
-  FAR const char *suffix;
-  size_t name_len;
-
-  name_len = strlen(name);
-  if (name_len < COREDUMP_FILE_SUFFIX_LEN)
+  FAR const char * const suffix[] =
     {
-      return false;
+      COREDUMP_FILE_SUFFIX_LZF,
+      COREDUMP_FILE_SUFFIX_CORE
+    };
+
+  size_t i;
+
+  for (i = 0; i < sizeof(suffix) / sizeof(suffix[0]); i++)
+    {
+      if (strstr(name, suffix[i]))
+        {
+          return true;
+        }
     }
 
-  suffix = name + name_len - COREDUMP_FILE_SUFFIX_LEN;
-  return !memcmp(suffix, COREDUMP_FILE_SUFFIX, COREDUMP_FILE_SUFFIX_LEN);
+  return false;
 }
 
 /****************************************************************************
@@ -172,6 +174,7 @@ static int coredump_get_info(int fd, FAR struct coredump_info_s *info)
   struct lib_rawsistream_s rawstream;
   FAR struct lib_sistream_s *stream;
   char name[COREDUMP_INFONAME_SIZE];
+  char magic[2];
   Elf_Ehdr ehdr;
   Elf_Phdr phdr;
   Elf_Nhdr nhdr;
@@ -180,11 +183,28 @@ static int coredump_get_info(int fd, FAR struct coredump_info_s *info)
   lib_rawsistream(&rawstream, fd);
   stream = (FAR struct lib_sistream_s *)&rawstream;
 
-#ifdef CONFIG_BOARD_COREDUMP_COMPRESSION
-  struct lib_lzfsistream_s lzfstream;
-  lib_lzfsistream(&lzfstream, stream);
-  stream = (FAR struct lib_sistream_s *)&lzfstream;
+  /* Detect format at runtime by reading the first 2 bytes */
+
+  ret = lib_stream_gets(stream, magic, sizeof(magic));
+  if (ret != sizeof(magic))
+    {
+      return ret < 0 ? ret : -EIO;
+    }
+
+  lib_stream_seek(stream, 0, SEEK_SET);
+
+  if (magic[0] == 'Z' && magic[1] == 'V')
+    {
+#ifdef CONFIG_LIBC_LZF
+      struct lib_lzfsistream_s lzfstream;
+      lib_lzfsistream(&lzfstream, stream);
+      stream = (FAR struct lib_sistream_s *)&lzfstream;
+#else
+      printf("LZF compressed coredump detected, "
+             "but CONFIG_LIBC_LZF is not enabled\n");
+      return -ENOTSUP;
 #endif
+    }
 
   ret = lib_stream_gets(stream, &ehdr, sizeof(ehdr));
   if (ret != sizeof(ehdr))
@@ -419,7 +439,9 @@ fd_err:
 static int coredump_restore_to_path(int fd, FAR const char *path, size_t max,
                                     FAR const struct coredump_info_s *info)
 {
+  FAR const char *suffix;
   char dumppath[PATH_MAX];
+  char magic[2];
   size_t nums = 0;
   int ret;
 
@@ -438,12 +460,24 @@ static int coredump_restore_to_path(int fd, FAR const char *path, size_t max,
         }
     }
 
+  /* Detect format at runtime: LZF starts with "ZV" magic */
+
+  ret = pread(fd, magic, sizeof(magic), 0);
+  if (ret == sizeof(magic) && magic[0] == 'Z' && magic[1] == 'V')
+    {
+      suffix = COREDUMP_FILE_SUFFIX_LZF;
+    }
+  else
+    {
+      suffix = COREDUMP_FILE_SUFFIX_CORE;
+    }
+
   /* 'date -d @$(printf "%d" 0x6720C67E)' restore utc to date */
 
   ret = snprintf(dumppath, sizeof(dumppath),
-                 "%s/%.16s-%llx"COREDUMP_FILE_SUFFIX,
+                 "%s/%.16s-%llx%s",
                  path, info->name.version,
-                 (unsigned long long)info->time.tv_sec);
+                 (unsigned long long)info->time.tv_sec, suffix);
 
   while (ret--)
     {
