@@ -179,6 +179,14 @@ CSRCS    += igmpraw/test_igmpraw_mroute.c
 endif
 endif
 
+ifeq ($(CONFIG_TESTING_NET_IGMPPROXY),y)
+MAINSRC  += igmpproxy/test_igmpproxy.c
+PROGNAME += cmocka_net_igmpproxy
+CSRCS    += igmpproxy/test_igmpproxy_common.c
+CSRCS    += igmpproxy/test_igmpproxy_member.c
+CSRCS    += igmpproxy/test_igmpproxy_querier.c
+endif
+
 # One stack size per program: cmocka_net_local_dgram has its own
 
 STACKSIZE = $(foreach p,$(PROGNAME), \

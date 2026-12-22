@@ -204,4 +204,16 @@ config TESTING_NET_IGMPRAW
 		(with a second TUN device if TUN_NINTERFACES > 1) and the
 		errors.  No host network setup is needed.
 
+config TESTING_NET_IGMPPROXY
+	bool "Enable cmocka IGMP proxy test"
+	depends on NETUTILS_IGMPPROXY = y && NET_TUN && BUILTIN
+	depends on !DISABLE_PTHREAD && SCHED_WAITPID
+	default y
+	---help---
+		Test the IGMP proxy (cmocka_net_igmpproxy) between three TUN
+		devices: which groups it forwards after the reports and leaves
+		of hosts, its reports on the upstream, and its queries.  Needs
+		TUN_NINTERFACES >= 3 and, with the default number of groups, 16
+		UDP sockets.  No host network setup is needed.
+
 endif
