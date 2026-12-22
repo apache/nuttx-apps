@@ -1,0 +1,51 @@
+############################################################################
+# apps/testing/sched/mutex_holder/Kconfig
+#
+# SPDX-License-Identifier: Apache-2.0
+#
+# Licensed to the Apache Software Foundation (ASF) under one or more
+# contributor license agreements.  See the NOTICE file distributed with
+# this work for additional information regarding copyright ownership.  The
+# ASF licenses this file to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance with the
+# License.  You may obtain a copy of the License at
+#
+#   http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS, WITHOUT
+# WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.  See the
+# License for the specific language governing permissions and limitations
+# under the License.
+#
+############################################################################
+#
+# For a description of the syntax of this configuration file,
+# see the file kconfig-language.txt in the NuttX tools repository.
+#
+
+config TESTING_MUTEX_HOLDER
+	tristate "Holder of a mutex in user memory test"
+	default n
+	depends on ARCH_HAVE_FORK && PIPES && FS_PROCFS && !DISABLE_PTHREAD
+	---help---
+		Test the holder thread ID that a pthread mutex keeps in user
+		memory.  The test writes the ID of a kernel thread, of a thread of
+		another process or of another thread of the process there, and
+		locks the mutex.  With priority inheritance the lock must fail with
+		EPERM, and the named thread must keep its priority, for a kernel
+		thread and for a thread of another process (a private mutex).
+		Without priority inheritance the lock must wait.  A process-shared
+		mutex in shared memory and a vfork() child must work as before.
+
+if TESTING_MUTEX_HOLDER
+
+config TESTING_MUTEX_HOLDER_PRIORITY
+	int "Task priority"
+	default 100
+
+config TESTING_MUTEX_HOLDER_STACKSIZE
+	int "Stack size"
+	default DEFAULT_TASK_STACKSIZE
+
+endif
