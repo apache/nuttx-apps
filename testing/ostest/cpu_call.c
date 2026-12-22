@@ -163,11 +163,7 @@ static uint64_t cpu_call_interrupt_cb(FAR const hrtimer_t *timer,
   return 0;
 }
 
-/****************************************************************************
- * Public Functions
- ****************************************************************************/
-
-void cpu_call_test(void)
+static void cpu_call_basic_test(void)
 {
   struct cpu_call_data_s call_data;
   struct cpu_call_interrupt_s interrupt;
@@ -176,6 +172,7 @@ void cpu_call_test(void)
   int cpu;
   int value;
   int status;
+
   printf("cpu_call_test: Test start\n");
 
   sem_init(&sem, 0, 0);
@@ -255,7 +252,15 @@ void cpu_call_test(void)
     }
 
   sem_destroy(&sem);
+}
 
+/****************************************************************************
+ * Public Functions
+ ****************************************************************************/
+
+void cpu_call_test(void)
+{
+  cpu_call_basic_test();
   cpu_call_stress_test();
 
   printf("cpu_call_test: Test success\n");
