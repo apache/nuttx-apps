@@ -45,6 +45,12 @@
  * so the callback still reaches the module's own globals.  Each is checked
  * by having the callback write a distinctive value into a module global.
  *
+ * "callback tree" hands comparison, action and free functions to the
+ * tsearch() family, "callback key" a destructor to pthread_key_create(),
+ * and "callback exit" an exit function to atexit().  An exit function runs
+ * after main has returned its status, so it reports by calling _exit()
+ * with a value from a module global.
+ *
  * Everything is checked by observing a side effect the callback itself
  * produces, because a callback that never runs is the failure being tested
  * for -- and on this target the alternative failure is a HardFault, which
@@ -55,11 +61,14 @@
  * Included Files
  ****************************************************************************/
 
+#include <nuttx/config.h>
+
 #include <dirent.h>
 #include <fcntl.h>
 #include <mqueue.h>
 #include <pthread.h>
 #include <sched.h>
+#include <search.h>
 #include <signal.h>
 #include <spawn.h>
 #include <stdlib.h>
@@ -90,6 +99,21 @@
 #define FAIL_MQ_SIGNAL    0x02
 #define FAIL_TIMER_THREAD 0x04
 
+/* "callback tree" reports one flag per function of the tsearch() family */
+
+#define FAIL_TSEARCH  0x01
+#define FAIL_TFIND    0x02
+#define FAIL_TWALK    0x04
+#define FAIL_TDELETE  0x08
+#define FAIL_TDESTROY 0x10
+
+/* "callback key" fails with 1.  "callback exit" ends with EXIT_RAN when the
+ * exit function ran, and with EXIT_NOT_RAN when it did not.
+ */
+
+#define EXIT_RAN      0x5a
+#define EXIT_NOT_RAN  1
+
 /****************************************************************************
  * Private Data
  ****************************************************************************/
@@ -111,6 +135,20 @@ static volatile int g_sigaction_ran;
 static volatile int g_mq_signal_ran;
 static volatile int g_mq_thread_ran;
 static volatile int g_timer_thread_ran;
+static volatile int g_tcmp_calls;
+static volatile int g_twalk_nodes;
+static volatile int g_tfree_calls;
+static volatile int g_key_dtor_ran;
+static volatile int g_exit_status;
+
+static int g_tkeys[5] =
+{
+  5, 3, 1, 4, 2
+};
+
+#if CONFIG_TLS_NELEM > 0
+static pthread_key_t g_key;
+#endif
 
 /****************************************************************************
  * Private Functions
@@ -185,6 +223,198 @@ static int dir_compar(const struct dirent **a, const struct dirent **b)
 {
   g_compar_calls++;
   return strcmp((*a)->d_name, (*b)->d_name);
+}
+
+static int tcmp(const void *a, const void *b)
+{
+  g_tcmp_calls++;
+  return *(const int *)a - *(const int *)b;
+}
+
+static void twalk_action(const void *node, VISIT which, int depth)
+{
+  if (which == leaf || which == postorder)
+    {
+      g_twalk_nodes++;
+    }
+}
+
+static void tfree_key(void *key)
+{
+  g_tfree_calls++;
+}
+
+/* "callback tree [function]" calls tsearch, tfind, twalk, tdelete and
+ * tdestroy with module functions, or only the one named.  Without tsearch
+ * the tree has one node, so no comparison is needed to build it.
+ */
+
+static int run_tree(const char *only)
+{
+  void *root = NULL;
+  void *r;
+  int nodes;
+  int fails = 0;
+  int key;
+  int i;
+  int all = only == NULL;
+
+  if (all || strcmp(only, "tsearch") == 0)
+    {
+      for (i = 0; i < 5; i++)
+        {
+          r = tsearch(&g_tkeys[i], &root, tcmp);
+          if (r == NULL || *(int **)r != &g_tkeys[i])
+            {
+              fails |= FAIL_TSEARCH;
+            }
+        }
+
+      /* A key that is in the tree already gives the node that has it */
+
+      key = 4;
+      r = tsearch(&key, &root, tcmp);
+      if (r == NULL || *(int **)r != &g_tkeys[3] || g_tcmp_calls == 0)
+        {
+          fails |= FAIL_TSEARCH;
+        }
+
+      nodes = 5;
+    }
+  else
+    {
+      r = tsearch(&g_tkeys[0], &root, tcmp);
+      if (r == NULL)
+        {
+          fails |= FAIL_TSEARCH;
+        }
+
+      nodes = 1;
+    }
+
+  if (all || strcmp(only, "tfind") == 0)
+    {
+      key = g_tkeys[0];
+      r = tfind(&key, &root, tcmp);
+      if (r == NULL || *(int **)r != &g_tkeys[0])
+        {
+          fails |= FAIL_TFIND;
+        }
+
+      key = 99;
+      if (tfind(&key, &root, tcmp) != NULL)
+        {
+          fails |= FAIL_TFIND;
+        }
+    }
+
+  if (all || strcmp(only, "twalk") == 0)
+    {
+      twalk(root, twalk_action);
+      if (g_twalk_nodes != nodes)
+        {
+          fails |= FAIL_TWALK;
+        }
+    }
+
+  if (all || strcmp(only, "tdelete") == 0)
+    {
+      key = g_tkeys[0];
+      if (tdelete(&key, &root, tcmp) == NULL ||
+          tfind(&key, &root, tcmp) != NULL)
+        {
+          fails |= FAIL_TDELETE;
+        }
+
+      nodes--;
+    }
+
+  if (all || strcmp(only, "tdestroy") == 0)
+    {
+      tdestroy(root, tfree_key);
+      if (g_tfree_calls != nodes)
+        {
+          fails |= FAIL_TDESTROY;
+        }
+    }
+  else
+    {
+      tdestroy(root, NULL);
+    }
+
+  syslog(LOG_INFO,
+         "[callback] tree %s: compar=%d walk=%d free=%d fails=%#x -- %s\n",
+         all ? "all" : only, g_tcmp_calls, g_twalk_nodes, g_tfree_calls,
+         fails, fails == 0 ? "PASS" : "FAIL");
+  return fails;
+}
+
+#if CONFIG_TLS_NELEM > 0
+static void key_dtor(void *value)
+{
+  g_key_dtor_ran = *(int *)value;
+}
+
+static void *key_thread(void *arg)
+{
+  pthread_setspecific(g_key, arg);
+  return NULL;
+}
+
+/* "callback key": the destructor of a pthread_key_create() key runs when
+ * a thread that set a value for it exits.
+ */
+
+static int run_key(void)
+{
+  static int value = 3;
+  pthread_t tid;
+  int fails = 1;
+
+  if (pthread_key_create(&g_key, key_dtor) == 0)
+    {
+      if (pthread_create(&tid, NULL, key_thread, &value) == 0)
+        {
+          pthread_join(tid, NULL);
+          fails = g_key_dtor_ran == value ? 0 : 1;
+        }
+
+      pthread_key_delete(g_key);
+    }
+
+  syslog(LOG_INFO, "[callback] key destructor=%d -- %s\n",
+         g_key_dtor_ran, fails == 0 ? "PASS" : "FAIL");
+  return fails;
+}
+#endif
+
+/* "callback exit atexit": the exit status comes from the exit function,
+ * through a module global.
+ */
+
+#if CONFIG_LIBC_MAX_EXITFUNS > 0
+static void exit_func(void)
+{
+  _exit(g_exit_status);
+}
+#endif
+
+static void run_exit(const char *kind)
+{
+  int ret = -1;
+
+  g_exit_status = EXIT_RAN;
+
+#if CONFIG_LIBC_MAX_EXITFUNS > 0
+  if (kind != NULL && strcmp(kind, "atexit") == 0)
+    {
+      ret = atexit(exit_func);
+    }
+#endif
+
+  syslog(LOG_INFO, "[callback] exit %s: registered=%d\n",
+         kind != NULL ? kind : "-", ret);
+  exit(EXIT_NOT_RAN);
 }
 
 /* The message-queue checks run as a second invocation, "callback mq", so
@@ -356,6 +586,23 @@ int main(int argc, char *argv[])
   if (argc > 1 && strcmp(argv[1], "mq") == 0)
     {
       return run_mq();
+    }
+
+  if (argc > 1 && strcmp(argv[1], "tree") == 0)
+    {
+      return run_tree(argc > 2 ? argv[2] : NULL);
+    }
+
+#if CONFIG_TLS_NELEM > 0
+  if (argc > 1 && strcmp(argv[1], "key") == 0)
+    {
+      return run_key();
+    }
+#endif
+
+  if (argc > 1 && strcmp(argv[1], "exit") == 0)
+    {
+      run_exit(argc > 2 ? argv[2] : NULL);
     }
 
   /* qsort -- the path that always worked */
