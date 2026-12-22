@@ -2027,6 +2027,18 @@ static void test_powerloss_dirs(void)
 #define CB_FAIL_MQ_SIGNAL    0x02
 #define CB_FAIL_TIMER_THREAD 0x04
 
+/* "callback tree" reports one flag per function of the tsearch() family */
+
+#define CB_FAIL_TSEARCH      0x01
+#define CB_FAIL_TFIND        0x02
+#define CB_FAIL_TWALK        0x04
+#define CB_FAIL_TDELETE      0x08
+#define CB_FAIL_TDESTROY     0x10
+
+/* "callback exit" ends with this status when its exit function ran */
+
+#define CB_EXIT_RAN          0x5a
+
 static int stage_blob(FAR const char *path, FAR const unsigned char *data,
                       unsigned int len)
 {
@@ -2092,6 +2104,26 @@ static int run_module(FAR const char *path, FAR char *const argv[])
     }
 
   return WEXITSTATUS(status);
+}
+
+/****************************************************************************
+ * Name: run_callback
+ *
+ * Description:
+ *   Run the callback module with one mode and an optional argument.
+ *
+ ****************************************************************************/
+
+static int run_callback(FAR const char *mode, FAR const char *arg)
+{
+  FAR char *args[4];
+
+  args[0] = (FAR char *)"callback";
+  args[1] = (FAR char *)mode;
+  args[2] = (FAR char *)arg;
+  args[3] = NULL;
+
+  return run_module(PATH("callback"), args);
 }
 
 /****************************************************************************
@@ -2257,6 +2289,43 @@ static void test_fdpic(void)
         (fails & CB_FAIL_MQ_SIGNAL) == 0, "handler did not run");
   CHECK("timer_create(SIGEV_THREAD) reaches a module callback on the worker",
         (fails & CB_FAIL_TIMER_THREAD) == 0, "callback did not reach");
+
+  /* The tsearch() family calls the comparison, action and free functions
+   * that it gets.
+   */
+
+  fails = run_callback("tree", NULL);
+  if (fails < 0)
+    {
+      fails = CB_FAIL_TSEARCH | CB_FAIL_TFIND | CB_FAIL_TWALK |
+              CB_FAIL_TDELETE | CB_FAIL_TDESTROY;
+    }
+
+  CHECK("tsearch() calls a module comparison function",
+        (fails & CB_FAIL_TSEARCH) == 0, "callback did not run");
+  CHECK("tfind() calls a module comparison function",
+        (fails & CB_FAIL_TFIND) == 0, "callback did not run");
+  CHECK("twalk() calls a module action function",
+        (fails & CB_FAIL_TWALK) == 0, "callback did not run");
+  CHECK("tdelete() calls a module comparison function",
+        (fails & CB_FAIL_TDELETE) == 0, "callback did not run");
+  CHECK("tdestroy() calls a module free function",
+        (fails & CB_FAIL_TDESTROY) == 0, "callback did not run");
+
+#if CONFIG_TLS_NELEM > 0
+  /* The destructor of a key runs when a thread of the module exits */
+
+  CHECK("pthread_key_create() accepts a module destructor",
+        run_callback("key", NULL) == 0, "destructor did not run");
+#endif
+
+  /* An exit function runs after the module's main returns its status */
+
+#if CONFIG_LIBC_MAX_EXITFUNS > 0
+  CHECK("atexit() accepts a module exit function",
+        run_callback("exit", "atexit") == CB_EXIT_RAN,
+        "exit function did not run");
+#endif
 
   unlink(PATH("callback"));
 
