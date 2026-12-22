@@ -49,6 +49,13 @@
  * Private Types
  ****************************************************************************/
 
+struct cpu_call_interrupt_s
+{
+  hrtimer_t  timer;
+  cpu_set_t  cpuset;
+  sem_t     *sem;
+};
+
 struct cpu_call_stress_s
 {
   hrtimer_t      timer;
@@ -61,7 +68,6 @@ struct cpu_call_stress_s
  ****************************************************************************/
 
 static struct cpu_call_data_s g_call_data;
-static cpu_set_t g_cpuset;
 
 /****************************************************************************
  * Private Functions
@@ -151,10 +157,15 @@ static void cpu_call_stress_test(void)
   printf("cpu_call_stress: done\n");
 }
 
-static void wdg_wdentry(wdparm_t arg)
+static uint64_t cpu_call_interrupt_cb(FAR const hrtimer_t *timer,
+                                      uint64_t expired)
 {
-  nxsched_cpu_call_init(&g_call_data, cpu_call_func, (FAR void *)arg);
-  nxsched_cpu_call_async(g_cpuset, &g_call_data);
+  FAR struct cpu_call_interrupt_s *interrupt =
+    container_of(timer, struct cpu_call_interrupt_s, timer);
+
+  nxsched_cpu_call_init(&g_call_data, cpu_call_func, interrupt->sem);
+  nxsched_cpu_call_async(interrupt->cpuset, &g_call_data);
+  return 0;
 }
 
 /****************************************************************************
@@ -164,16 +175,12 @@ static void wdg_wdentry(wdparm_t arg)
 void cpu_call_test(void)
 {
   struct cpu_call_data_s call_data;
+  struct cpu_call_interrupt_s interrupt;
   sem_t sem;
   int cpucnt;
   int cpu;
   int value;
   int status;
-  struct wdog_s wdog =
-    {
-      0
-    };
-
   printf("cpu_call_test: Test start\n");
 
   sem_init(&sem, 0, 0);
@@ -208,10 +215,10 @@ void cpu_call_test(void)
 
   printf("cpu_call_test: Call multi cpu, nowait\n");
 
-  sched_getaffinity(0, sizeof(cpu_set_t), &g_cpuset);
-  cpucnt = CPU_COUNT(&g_cpuset);
+  sched_getaffinity(0, sizeof(interrupt.cpuset), &interrupt.cpuset);
+  cpucnt = CPU_COUNT(&interrupt.cpuset);
 
-  nxsched_cpu_call_async(g_cpuset, &call_data);
+  nxsched_cpu_call_async(interrupt.cpuset, &call_data);
 
   for (cpu = 0; cpu < cpucnt; cpu++)
     {
@@ -225,8 +232,10 @@ void cpu_call_test(void)
 
   printf("cpu_call_test: Call in interrupt, wait\n");
 
-  memset(&wdog, 0, sizeof(wdog));
-  wd_start(&wdog, 0, wdg_wdentry, (wdparm_t)&sem);
+  interrupt.sem = &sem;
+  hrtimer_init(&interrupt.timer);
+  hrtimer_start(&interrupt.timer, cpu_call_interrupt_cb, 0,
+                HRTIMER_MODE_REL);
   for (cpu = 0; cpu < cpucnt; cpu++)
     {
       status = sem_wait(&sem);
@@ -237,9 +246,11 @@ void cpu_call_test(void)
         }
     }
 
+  hrtimer_cancel(&interrupt.timer);
+
   printf("cpu_call_test: Call multi cpu, wait\n");
 
-  nxsched_cpu_call(g_cpuset, cpu_call_func, &sem);
+  nxsched_cpu_call(interrupt.cpuset, cpu_call_func, &sem);
 
   sem_getvalue(&sem, &value);
   if (value != cpucnt)
