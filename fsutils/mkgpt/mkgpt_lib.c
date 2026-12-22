@@ -596,8 +596,8 @@ int mkgpt_finish(FAR struct mkgpt_s *ctx)
       goto out;
     }
 
-  n = write(ctx->fd, &ctx->ptbl->header, 512);
-  if (n != 512)
+  n = write(ctx->fd, ctx->ptbl->block, sizeof(ctx->ptbl->block));
+  if (n != sizeof(ctx->ptbl->block))
     {
       ret = n < 0 ? -errno : -EIO;
       fprintf(stderr, "error writing secondary partition header\n");

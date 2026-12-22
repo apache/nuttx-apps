@@ -69,7 +69,7 @@ int main(int argc, FAR char **argv)
   int ret;
   bool verify = false;
 
-  if (argc < 2)
+  if (argc < 3)
     {
       return usage();
     }
