@@ -111,7 +111,7 @@ static void *cpu_call_stress_thread(FAR void *arg)
   return NULL;
 }
 
-static void cpu_call_stress_test(void)
+static inline_function void cpu_call_stress_test(void)
 {
   struct cpu_call_stress_s stress;
   pthread_t threads[CPU_CALL_STRESS_THREADS];
@@ -163,7 +163,7 @@ static uint64_t cpu_call_interrupt_cb(FAR const hrtimer_t *timer,
   return 0;
 }
 
-static void cpu_call_basic_test(void)
+static inline_function void cpu_call_basic_test(void)
 {
   struct cpu_call_data_s call_data;
   struct cpu_call_interrupt_s interrupt;
