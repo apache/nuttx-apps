@@ -28,6 +28,7 @@
 
 #include <sys/stat.h>
 #include <unistd.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -39,6 +40,16 @@
  ****************************************************************************/
 
 #define BUF_SIZE 32
+
+/* fopencookie_signal_test() needs signal handlers, alarm() and a stream
+ * buffer.
+ */
+
+#if defined(CONFIG_ENABLE_ALL_SIGNALS) && \
+    !defined(CONFIG_DISABLE_POSIX_TIMERS) && \
+    !defined(CONFIG_STDIO_DISABLE_BUFFERING)
+#  define FOPENCOOKIE_SIGNAL_TEST
+#endif
 
 /****************************************************************************
  * Private data
@@ -53,6 +64,11 @@ struct my_cookie
 };
 
 static const char correctbuf[] = "abcdefghijklmnopqrstuvwxyz";
+
+#ifdef FOPENCOOKIE_SIGNAL_TEST
+static volatile sig_atomic_t g_raised;
+static volatile sig_atomic_t g_handled;
+#endif
 
 /****************************************************************************
  * Private Functions
@@ -246,6 +262,127 @@ static int fopencookie_seek_test(FILE *stream)
   return 0;
 }
 
+#ifdef FOPENCOOKIE_SIGNAL_TEST
+/****************************************************************************
+ * Name: fopencookie_raise_hook
+ *
+ * Description:
+ *   A write function that raises SIGUSR1 on its first call.
+ *
+ ****************************************************************************/
+
+static ssize_t fopencookie_raise_hook(void *c, const char *buf, size_t size)
+{
+  if (!g_raised)
+    {
+      g_raised = 1;
+      raise(SIGUSR1);
+    }
+
+  return size;
+}
+
+/****************************************************************************
+ * Name: fopencookie_flush_handler
+ *
+ * Description:
+ *   The handler of SIGUSR1.  It interrupts a flush of all streams, which
+ *   holds the lock of the stream list, and flushes all streams again.
+ *
+ ****************************************************************************/
+
+static void fopencookie_flush_handler(int signo)
+{
+  if (fflush(NULL) == 0)
+    {
+      g_handled = 1;
+    }
+}
+
+/****************************************************************************
+ * Name: fopencookie_alarm_handler
+ ****************************************************************************/
+
+static void fopencookie_alarm_handler(int signo)
+{
+  static const char msg[] =
+    "fopencookie_signal_test: ERROR fflush(NULL) in a signal handler "
+    "waits\n";
+
+  write(STDOUT_FILENO, msg, sizeof(msg) - 1);
+  _exit(EXIT_FAILURE);
+}
+
+/****************************************************************************
+ * Name: fopencookie_signal_test
+ *
+ * Description:
+ *   A signal handler that calls fflush(NULL) during fflush(NULL) of the
+ *   same thread.  It must not wait for ever.  SIGALRM ends the test if it
+ *   does.
+ *
+ ****************************************************************************/
+
+static int fopencookie_signal_test(void)
+{
+  cookie_io_functions_t funcs =
+    {
+      .write = fopencookie_raise_hook
+    };
+
+  struct sigaction act;
+  struct sigaction oldusr1;
+  struct sigaction oldalrm;
+  FILE *stream;
+  int ret = 0;
+
+  stream = fopencookie(NULL, "w", funcs);
+  if (stream == NULL)
+    {
+      printf("fopencookie_signal_test: fopencookie failed: %d\n", errno);
+      return -1;
+    }
+
+  setvbuf(stream, NULL, _IOFBF, BUF_SIZE);
+  fputc('x', stream);
+
+  memset(&act, 0, sizeof(act));
+  act.sa_handler = fopencookie_flush_handler;
+  sigaction(SIGUSR1, &act, &oldusr1);
+  act.sa_handler = fopencookie_alarm_handler;
+  sigaction(SIGALRM, &act, &oldalrm);
+
+  g_raised = 0;
+  g_handled = 0;
+  alarm(5);
+
+  if (fflush(NULL) != 0)
+    {
+      printf("fopencookie_signal_test: fflush failed: %d\n", errno);
+      ret = -1;
+    }
+
+  alarm(0);
+  sigaction(SIGALRM, &oldalrm, NULL);
+  sigaction(SIGUSR1, &oldusr1, NULL);
+  fclose(stream);
+
+  if (!g_raised || !g_handled)
+    {
+      printf("fopencookie_signal_test: ERROR the handler did not flush: "
+             "raised %d, handled %d\n", g_raised, g_handled);
+      ret = -1;
+    }
+
+  if (ret == 0)
+    {
+      printf("fopencookie_signal_test: successful\n");
+    }
+
+  return ret;
+}
+#endif
+
 /****************************************************************************
  * Public Functions
  ****************************************************************************/
@@ -300,6 +437,14 @@ int main(int argc, FAR char *argv[])
     {
       goto fopencookie_ret;
     }
+
+#ifdef FOPENCOOKIE_SIGNAL_TEST
+  ret = fopencookie_signal_test();
+  if (ret < 0)
+    {
+      goto fopencookie_ret;
+    }
+#endif
 
   printf("fopencokie tests were successful.\n");
 
