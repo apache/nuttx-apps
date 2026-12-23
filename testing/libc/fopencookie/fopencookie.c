@@ -175,6 +175,86 @@ static int fopencookie_write_test(FILE *stream)
   return 0;
 }
 
+#ifndef CONFIG_STDIO_DISABLE_BUFFERING
+/****************************************************************************
+ * Name: partial_write
+ ****************************************************************************/
+
+static ssize_t partial_write(FAR void *c, FAR const char *buf, size_t size)
+{
+  FAR struct my_cookie *cookie = c;
+  size_t space = cookie->bufsize - cookie->endpos;
+
+  if (space == 0)
+    {
+      errno = EAGAIN;
+      return -1;
+    }
+
+  if (size > space)
+    {
+      size = space;
+    }
+
+  memcpy(cookie->buf + cookie->endpos, buf, size);
+  cookie->endpos += size;
+  return size;
+}
+
+/****************************************************************************
+ * Name: fopencookie_flush_test
+ ****************************************************************************/
+
+static int fopencookie_flush_test(void)
+{
+  char output[8];
+  char buffer[BUF_SIZE];
+  FAR FILE *stream;
+  int ret = -1;
+  cookie_io_functions_t funcs =
+    {
+      .write = partial_write
+    };
+
+  struct my_cookie cookie =
+    {
+      .buf = output,
+      .bufsize = 2
+    };
+
+  stream = fopencookie(&cookie, "w", funcs);
+  if (stream == NULL)
+    {
+      return -1;
+    }
+
+  /* Accept two bytes, then block until the retry. */
+
+  if (setvbuf(stream, buffer, _IOFBF, sizeof(buffer)) == 0 &&
+      fwrite("ABCDEF", 1, 6, stream) == 6 &&
+      fflush(stream) == EOF && errno == EAGAIN && ferror(stream) &&
+      cookie.endpos == 2)
+    {
+      clearerr(stream);
+      cookie.bufsize = sizeof(output);
+      if (fflush(stream) == 0 && cookie.endpos == 6 &&
+          memcmp(output, "ABCDEF", 6) == 0)
+        {
+          ret = 0;
+        }
+    }
+
+  fclose(stream);
+  if (ret < 0)
+    {
+      printf("fopencookie_flush_test: expected ABCDEF, got %.*s\n",
+             (int)cookie.endpos, output);
+    }
+
+  return ret;
+}
+#endif
+
 /****************************************************************************
  * Name: fopencookie_write_test
  ****************************************************************************/
@@ -300,6 +380,14 @@ int main(int argc, FAR char *argv[])
     {
       goto fopencookie_ret;
     }
+
+#ifndef CONFIG_STDIO_DISABLE_BUFFERING
+  ret = fopencookie_flush_test();
+  if (ret < 0)
+    {
+      goto fopencookie_ret;
+    }
+#endif
 
   printf("fopencokie tests were successful.\n");
 
