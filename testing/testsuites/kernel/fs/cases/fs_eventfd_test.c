@@ -35,6 +35,7 @@
 #include <stddef.h>
 #include <setjmp.h>
 #include <cmocka.h>
+#include <errno.h>
 #include <sys/eventfd.h>
 #include "fstest.h"
 
@@ -46,14 +47,41 @@
  * Name: threadfunc
  ****************************************************************************/
 
+struct eventfd01_ctx
+{
+  int fd;
+  int failed;
+};
+
 __attribute__((unused)) static void *threadfunc(void *args)
 {
+  struct eventfd01_ctx *ctx = args;
   eventfd_t eventfd01_buffer;
-  int fd = *(int *)args;
+  eventfd_t eventfd01_total = 0;
 
-  for (int i = 0; i < 5; i++)
+  /* eventfd(0, 0) is a counting eventfd: each read returns the whole
+   * counter and resets it to zero, so a single read may consume more
+   * than one write.  Instead of assuming one read per write, read
+   * until all writes (1 + 2 + 3 + 4 + 5) have been drained.
+   */
+
+  while (eventfd01_total < 15)
     {
-      read(fd, &eventfd01_buffer, sizeof(eventfd_t));
+      ssize_t eventfd01_nread =
+          read(ctx->fd, &eventfd01_buffer, sizeof(eventfd_t));
+
+      if (eventfd01_nread < 0)
+        {
+          if (errno == EINTR)
+            {
+              continue;
+            }
+
+          ctx->failed = 1;
+          break;
+        }
+
+      eventfd01_total += eventfd01_buffer;
     }
 
   return 0;
@@ -70,6 +98,7 @@ __attribute__((unused)) static void *threadfunc(void *args)
 void test_nuttx_fs_eventfd(FAR void **state)
 {
 #ifdef CONFIG_EVENT_FD
+  struct eventfd01_ctx eventfd01_ctx;
   eventfd_t eventfd01_buf = 1;
   int eventfd01_ret;
   int eventfd01_efd;
@@ -77,8 +106,12 @@ void test_nuttx_fs_eventfd(FAR void **state)
 
   eventfd01_efd = eventfd(0, 0);
   assert_int_not_equal(eventfd01_efd, -1);
+
+  eventfd01_ctx.fd = eventfd01_efd;
+  eventfd01_ctx.failed = 0;
+
   assert_true(pthread_create(&eventfd01_tid, NULL, threadfunc,
-                             &eventfd01_efd) >= 0);
+                             &eventfd01_ctx) >= 0);
 
   for (int i = 0; i < 5; i++)
     {
@@ -89,7 +122,8 @@ void test_nuttx_fs_eventfd(FAR void **state)
       usleep(1000);
     }
 
-  pthread_join(eventfd01_tid, NULL);
+  assert_int_equal(pthread_join(eventfd01_tid, NULL), 0);
+  assert_int_equal(eventfd01_ctx.failed, 0);
   close(eventfd01_efd);
 
 #endif
