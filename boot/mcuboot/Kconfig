@@ -210,6 +210,8 @@ config MCUBOOT_COMMAND
 		                                of every image that has one
 		  mcuboot erase <area_id>       erase a slot that is not a primary
 		                                one
+		  mcuboot smp                   SMP server on the console (see
+		                                MCUBOOT_COMMAND_SMP)
 
 		The command handles every image of the MCUboot port
 		(MCUBOOT_IMAGE_NUMBER).
@@ -218,7 +220,47 @@ if MCUBOOT_COMMAND
 
 config MCUBOOT_COMMAND_STACKSIZE
 	int "mcuboot command stack size"
+	default 4096 if MCUBOOT_COMMAND_SMP
 	default DEFAULT_TASK_STACKSIZE
+
+config MCUBOOT_COMMAND_SMP
+	bool "mcuboot smp: SMP (MCUmgr) server on the console"
+	default n
+	select NETUTILS_CODECS
+	select CODECS_BASE64
+	---help---
+		"mcuboot smp" takes the console, as rz and sz do, and serves the
+		image management requests of MCUmgr clients (mcumgr, smpmgr,
+		smpclient) in the SMP console framing: image list, upload, test,
+		confirm and erase, OS echo, reset and MCUmgr parameters.  An
+		upload goes straight to the secondary slot of the image that the
+		request names (image 0 by default); MCUboot checks the image at
+		the next boot.
+
+		The client types "mcuboot smp" at the NSH prompt before its
+		requests.  NSH gets the console back on Ctrl-C, or when no input
+		arrives for MCUBOOT_COMMAND_SMP_IDLE seconds.
+
+if MCUBOOT_COMMAND_SMP
+
+config MCUBOOT_COMMAND_SMP_BUFSIZE
+	int "SMP request buffer size"
+	default 2048
+	range 256 65535
+	---help---
+		The largest request, base64 decoded: the buf_size that MCUmgr
+		clients read with the OS parameters request.  Clients size the
+		upload chunks from it, so a larger buffer makes uploads faster.
+
+config MCUBOOT_COMMAND_SMP_IDLE
+	int "SMP idle timeout (seconds)"
+	default 30
+	range 1 3600
+	---help---
+		"mcuboot smp" gives the console back to NSH after this many
+		seconds without input.
+
+endif # MCUBOOT_COMMAND_SMP
 
 endif # MCUBOOT_COMMAND
 

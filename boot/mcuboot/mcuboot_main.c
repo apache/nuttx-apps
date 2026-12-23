@@ -37,6 +37,10 @@
 #include <flash_map_backend/flash_map_backend.h>
 #include <sysflash/sysflash.h>
 
+#ifdef CONFIG_MCUBOOT_COMMAND_SMP
+#  include "mcuboot_smp.h"
+#endif
+
 /****************************************************************************
  * Private Functions
  ****************************************************************************/
@@ -407,6 +411,10 @@ static void mcuboot_usage(void)
 #endif
           "       mcuboot erase <area_id> Erase a slot (not a primary "
           "one)\n"
+#ifdef CONFIG_MCUBOOT_COMMAND_SMP
+          "       mcuboot smp             SMP (MCUmgr) server on the "
+          "console\n"
+#endif
           );
 }
 
@@ -434,6 +442,16 @@ int main(int argc, FAR char *argv[])
     {
       ret = mcuboot_erase(argv[2]);
     }
+#ifdef CONFIG_MCUBOOT_COMMAND_SMP
+  else if (strcmp(argv[1], "smp") == 0 && argc == 2)
+    {
+      ret = mcuboot_smp();
+      if (ret != 0)
+        {
+          fprintf(stderr, "mcuboot: smp failed: %d\n", ret);
+        }
+    }
+#endif
   else
     {
       mcuboot_usage();
