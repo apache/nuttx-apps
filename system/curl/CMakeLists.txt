@@ -21,11 +21,20 @@
 # ##############################################################################
 
 if(CONFIG_SYSTEM_CURL)
+  set(SRCS curl_main.c)
+  set(DEPS)
+  if(CONFIG_SYSTEM_CURL_TLS)
+    list(APPEND SRCS curl_tls.c)
+    list(APPEND DEPS mbedtls)
+  endif()
+
   nuttx_add_application(
     NAME
     ${CONFIG_SYSTEM_CURL_PROGNAME}
     SRCS
-    curl_main.c
+    ${SRCS}
+    DEPENDS
+    ${DEPS}
     STACKSIZE
     ${CONFIG_SYSTEM_CURL_STACKSIZE}
     PRIORITY

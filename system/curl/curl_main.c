@@ -41,6 +41,10 @@
 
 #include "netutils/webclient.h"
 
+#ifdef CONFIG_SYSTEM_CURL_TLS
+#  include "curl_tls.h"
+#endif
+
 /****************************************************************************
  * Pre-processor Definitions
  ****************************************************************************/
@@ -89,7 +93,8 @@ struct curl_body_s
 
 struct curl_sink_s
 {
-  int fd;
+  int fd;                 /* < 0: -o file not opened yet               */
+  FAR const char *path;   /* -o file, opened when the first data comes */
 };
 
 /****************************************************************************
@@ -339,7 +344,9 @@ static int curl_body_callback(FAR void *buffer, FAR size_t *sizep,
  *
  * Description:
  *   webclient response-body consumer. Writes each chunk to the destination
- *   file descriptor (stdout or the -o file).
+ *   file descriptor (stdout or the -o file).  Like curl, the -o file is
+ *   created when the first data arrives: a request that fails before that
+ *   (no connection, certificate refused) leaves an existing file alone.
  *
  ****************************************************************************/
 
@@ -350,6 +357,18 @@ static int curl_sink_callback(FAR char **buffer, int offset, int datend,
   int len = datend - offset;
 
   (void)buflen;
+
+  if (sink->fd < 0)
+    {
+      sink->fd = open(sink->path,
+                      O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+      if (sink->fd < 0)
+        {
+          fprintf(stderr, "curl: cannot open '%s': %d\n", sink->path,
+                  errno);
+          return -errno;
+        }
+    }
 
   while (len > 0)
     {
@@ -528,10 +547,22 @@ static void curl_usage(FAR const char *progname)
     "  -H <header>        Add a request header. Repeatable.\n"
     "  -o, --output <f>   Write response body to <f> instead of stdout.\n"
     "  -v                 Verbose: print response headers to stderr.\n"
+#ifdef CONFIG_SYSTEM_CURL_TLS
+    "  --cacert <file>    CA certificate(s) that sign the server\n"
+    "                     certificate (PEM or DER), in a ROMFS or\n"
+    "                     CROMFS file system. Default:\n"
+    "                     " CONFIG_SYSTEM_CURL_CAFILE "\n"
+#endif
     "  -h                 Show this help.\n"
     "\n"
-    "Only http:// URLs are supported (no HTTPS). A scheme-less URL such\n"
-    "as host:port/path is treated as http://host:port/path.\n",
+#ifdef CONFIG_SYSTEM_CURL_TLS
+    "http:// and https:// URLs. For https:// the server certificate is\n"
+    "always verified (CA, validity dates and host name).\n"
+#else
+    "Only http:// URLs are supported (no HTTPS).\n"
+#endif
+    "A scheme-less URL such as host:port/path is treated as\n"
+    "http://host:port/path.\n",
     progname);
 }
 
@@ -547,6 +578,10 @@ int main(int argc, FAR char *argv[])
   FAR const char *data    = NULL;
   FAR const char *rawurl  = NULL;
   FAR const char *outfile = NULL;
+#ifdef CONFIG_SYSTEM_CURL_TLS
+  FAR const char *cafile  = CONFIG_SYSTEM_CURL_CAFILE;
+  FAR struct curl_tls_s *tls = NULL;
+#endif
   struct webclient_context ctx;
   struct curl_body_s body;
   struct curl_sink_s sink;
@@ -581,6 +616,9 @@ int main(int argc, FAR char *argv[])
     {"output",      required_argument, NULL, 'o'},
     {"verbose",     no_argument,       NULL, 'v'},
     {"help",        no_argument,       NULL, 'h'},
+#ifdef CONFIG_SYSTEM_CURL_TLS
+    {"cacert",      required_argument, NULL, 'C'},
+#endif
     {NULL,          0,                 NULL, 0}
   };
 
@@ -635,6 +673,12 @@ int main(int argc, FAR char *argv[])
           case 'v':
             verbose = true;
             break;
+
+#ifdef CONFIG_SYSTEM_CURL_TLS
+          case 'C':
+            cafile = optarg;
+            break;
+#endif
 
           case 'h':
             curl_usage(argv[0]);
@@ -786,23 +830,38 @@ int main(int argc, FAR char *argv[])
       goto errout_body;
     }
 
-  /* Open the destination for the response body. */
+  /* https:// needs the CA certificates before anything is written. */
 
-  if (outfile != NULL)
+  if (strncasecmp(url, "https://", 8) == 0)
     {
-      sink.fd = open(outfile,
-                     O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
-      if (sink.fd < 0)
+#ifdef CONFIG_SYSTEM_CURL_TLS
+      tls = malloc(sizeof(*tls));
+      if (tls == NULL)
         {
-          fprintf(stderr, "curl: cannot open '%s': %d\n", outfile, errno);
-          ret = -errno;
+          fprintf(stderr, "curl: out of memory\n");
+          ret = -ENOMEM;
           goto errout_buffer;
         }
+
+      ret = curl_tls_init(tls, cafile);
+      if (ret < 0)
+        {
+          goto errout_tls;
+        }
+#else
+      fprintf(stderr, "curl: built without HTTPS (CONFIG_SYSTEM_CURL_TLS)"
+                      "\n");
+      ret = -ENOTSUP;
+      goto errout_buffer;
+#endif
     }
-  else
-    {
-      sink.fd = STDOUT_FILENO;
-    }
+
+  /* Destination for the response body: the -o file is opened by the
+   * sink callback when the first data arrives.
+   */
+
+  sink.path = outfile;
+  sink.fd   = outfile != NULL ? -1 : STDOUT_FILENO;
 
   /* Assemble and run the request. */
 
@@ -813,6 +872,13 @@ int main(int argc, FAR char *argv[])
   ctx.buflen            = CONFIG_SYSTEM_CURL_BUFFERSIZE;
   ctx.sink_callback     = curl_sink_callback;
   ctx.sink_callback_arg = &sink;
+#ifdef CONFIG_SYSTEM_CURL_TLS
+  if (tls != NULL)
+    {
+      ctx.tls_ops = &g_curl_tls_ops;
+      ctx.tls_ctx = tls;
+    }
+#endif
 
   if (nheaders > 0)
     {
@@ -848,10 +914,42 @@ int main(int argc, FAR char *argv[])
       fprintf(stderr, "curl: HTTP %u\n", ctx.http_status);
     }
 
-  if (sink.fd != STDOUT_FILENO)
+  if (outfile != NULL)
     {
-      close(sink.fd);
+      if (sink.fd >= 0)
+        {
+          close(sink.fd);
+
+          /* Do not leave a partial file behind a failed transfer. */
+
+          if (ret < 0)
+            {
+              unlink(outfile);
+            }
+        }
+      else if (ret >= 0)
+        {
+          /* Empty body: create the empty file, as curl does. */
+
+          sink.fd = open(outfile,
+                         O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+          if (sink.fd >= 0)
+            {
+              close(sink.fd);
+            }
+        }
     }
+
+#ifdef CONFIG_SYSTEM_CURL_TLS
+errout_tls:
+#endif
+#ifdef CONFIG_SYSTEM_CURL_TLS
+  if (tls != NULL)
+    {
+      curl_tls_free(tls);
+      free(tls);
+    }
+#endif
 
 errout_buffer:
   free(buffer);

@@ -33,7 +33,7 @@ config SYSTEM_CURL
 		supporting GET and POST (and other methods via -X), custom
 		headers (-H), a raw request body (-d, including -d @file) and
 		multipart/form-data file uploads (-F name=@file), built on top
-		of the netutils webclient library. HTTP only (no HTTPS).
+		of the netutils webclient library. HTTPS with SYSTEM_CURL_TLS.
 
 if SYSTEM_CURL
 
@@ -51,6 +51,34 @@ config SYSTEM_CURL_PRIORITY
 config SYSTEM_CURL_STACKSIZE
 	int "curl stack size"
 	default DEFAULT_TASK_STACKSIZE
+
+config SYSTEM_CURL_TLS
+	bool "HTTPS (mbedTLS)"
+	default n
+	depends on CRYPTO_MBEDTLS
+	depends on MBEDTLS_SSL_CLI_C && MBEDTLS_NET_C && MBEDTLS_FS_IO
+	depends on MBEDTLS_X509_CRT_PARSE_C && MBEDTLS_CTR_DRBG_C
+	---help---
+		Accept https:// URLs.  The server certificate is always
+		verified: it must chain to a CA certificate of
+		SYSTEM_CURL_CAFILE (or --cacert), be within its validity dates
+		(the system clock must be set) and name the host of the URL.
+
+		The CA certificates are read only from a ROMFS or CROMFS file
+		system, which is part of the firmware image (the /etc of
+		ETC_ROMFS, for example): a CA file that the device could write
+		would let anyone who writes it choose the trusted servers.
+
+if SYSTEM_CURL_TLS
+
+config SYSTEM_CURL_CAFILE
+	string "Default CA certificate file"
+	default "/etc/ssl/certs/ca.pem"
+	---help---
+		CA certificate(s), PEM or DER, used when --cacert is not given.
+		It must be in a ROMFS or CROMFS file system.
+
+endif
 
 config SYSTEM_CURL_BUFFERSIZE
 	int "curl transfer buffer size"
