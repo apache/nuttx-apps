@@ -310,6 +310,7 @@ static int curl_body_callback(FAR void *buffer, FAR size_t *sizep,
       else
         {
           ssize_t n = read(c->fd, out + done, want);
+
           if (n < 0)
             {
               return -errno;
@@ -353,6 +354,7 @@ static int curl_sink_callback(FAR char **buffer, int offset, int datend,
   while (len > 0)
     {
       ssize_t n = write(sink->fd, *buffer + offset, len);
+
       if (n < 0)
         {
           return -errno;
