@@ -150,6 +150,17 @@ config MCUBOOT_WATCHDOG_DEVPATH
 		The path to the watchdog device.
 		Default: /dev/watchdog0
 
+config MCUBOOT_WATCHDOG_TIMEOUT
+	int "Watchdog timeout (ms)"
+	default 10000
+	depends on MCUBOOT_WATCHDOG
+	---help---
+		Timeout that MCUboot sets in the watchdog device before it starts
+		it.  MCUboot feeds the watchdog while it copies and erases the
+		images, so the timeout only has to cover the longest step between
+		two feeds.  The application that MCUboot starts keeps feeding the
+		same watchdog: it cannot be stopped once started.
+
 config MCUBOOT_PRIMARY_SLOT_PATH
 	string "Application firmware image primary slot path"
 	default "/dev/ota0"
