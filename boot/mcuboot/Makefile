@@ -75,6 +75,10 @@ ifneq ($(CONFIG_MCUBOOT_WATCHDOG),)
 CSRCS += $(MCUBOOT_UNPACK)/boot/nuttx/src/watchdog/watchdog.c
 endif
 
+ifneq ($(CONFIG_MCUBOOT_COMMAND_SMP),)
+CSRCS += mcuboot_smp.c
+endif
+
 ifneq ($(CONFIG_MCUBOOT_USE_TINYCRYPT),)
 CSRCS += $(MCUBOOT_UNPACK)/ext/tinycrypt/lib/source/aes_encrypt.c \
          $(MCUBOOT_UNPACK)/ext/tinycrypt/lib/source/aes_decrypt.c \
