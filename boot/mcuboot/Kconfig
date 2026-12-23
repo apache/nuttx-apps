@@ -193,4 +193,33 @@ config MCUBOOT_DEFAULT_FLASH_ERASE_STATE
 		In case of failure, the value from this config will be used as a
 		fallback.
 
+config MCUBOOT_COMMAND
+	bool "mcuboot command"
+	default n
+	---help---
+		The mcuboot command shows and changes the MCUboot state of the
+		running application, like the mcuboot shell command of Zephyr:
+
+		  mcuboot                       for each image, the swap type and,
+		                                for each slot, the image version
+		                                and size and the trailer state
+		  mcuboot confirm               confirm the running images
+		  mcuboot request_upgrade [permanent] [image]
+		                                boot the secondary slot next (as a
+		                                test, or for good), of one image or
+		                                of every image that has one
+		  mcuboot erase <area_id>       erase a slot that is not a primary
+		                                one
+
+		The command handles every image of the MCUboot port
+		(MCUBOOT_IMAGE_NUMBER).
+
+if MCUBOOT_COMMAND
+
+config MCUBOOT_COMMAND_STACKSIZE
+	int "mcuboot command stack size"
+	default DEFAULT_TASK_STACKSIZE
+
+endif # MCUBOOT_COMMAND
+
 endif # BOOT_MCUBOOT

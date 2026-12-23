@@ -41,6 +41,14 @@ PRIORITY  += SCHED_PRIORITY_DEFAULT
 STACKSIZE += $(CONFIG_DEFAULT_TASK_STACKSIZE)
 endif
 
+ifneq ($(CONFIG_MCUBOOT_COMMAND),)
+MAINSRC   += mcuboot_main.c
+
+PROGNAME  += mcuboot
+PRIORITY  += SCHED_PRIORITY_DEFAULT
+STACKSIZE += $(CONFIG_MCUBOOT_COMMAND_STACKSIZE)
+endif
+
 CFLAGS += -Wno-undef -Wno-unused-but-set-variable
 
 CSRCS := $(MCUBOOT_UNPACK)/boot/bootutil/src/boot_record.c \
