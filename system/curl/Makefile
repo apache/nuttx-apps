@@ -33,4 +33,8 @@ MODULE    = $(CONFIG_SYSTEM_CURL)
 
 MAINSRC = curl_main.c
 
+ifeq ($(CONFIG_SYSTEM_CURL_TLS),y)
+CSRCS = curl_tls.c
+endif
+
 include $(APPDIR)/Application.mk
