@@ -46,6 +46,10 @@ if(CONFIG_TESTING_OSTEST)
     endif()
   endif()
 
+  if(CONFIG_SIG_SIGKILL_ACTION)
+    list(APPEND SRCS sigkill.c)
+  endif()
+
   if(CONFIG_ARCH_FPU)
     if(NOT CONFIG_TESTING_OSTEST_FPUTESTDISABLE)
       list(APPEND SRCS fpu.c)
