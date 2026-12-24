@@ -307,7 +307,7 @@ index 00000000..298bd2f8
 +#include <sys/sysinfo.h>
 +#include <unistd.h>
 +
-+#include <nuttx/tls.h>
++#include <nuttx/tls_task.h>
 +
 +int uv_exepath(char* buffer, size_t* size) {
 +  return UV_ENOTSUP;
