@@ -78,7 +78,7 @@
  */
 
 #ifdef CONFIG_ENABLE_ALL_SIGNALS
-static void init_sigchld(int signo)
+static void init_sigchld(int signo, FAR siginfo_t *info, FAR void *context)
 {
 }
 #endif
@@ -272,7 +272,8 @@ int main(int argc, FAR char *argv[])
 
 #ifdef CONFIG_ENABLE_ALL_SIGNALS
   memset(&sa, 0, sizeof(sa));
-  sa.sa_handler = init_sigchld;
+  sa.sa_sigaction = init_sigchld;
+  sa.sa_flags     = SA_SIGINFO;
   sigemptyset(&sa.sa_mask);
   sigaction(SIGCHLD, &sa, NULL);
 #endif
