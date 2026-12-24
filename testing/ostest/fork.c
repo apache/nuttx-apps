@@ -28,11 +28,13 @@
 
 #include <assert.h>
 #include <errno.h>
+#include <malloc.h>
 #include <pthread.h>
 #include <sched.h>
 #include <semaphore.h>
 #include <signal.h>
 #include <stdbool.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -81,6 +83,24 @@
 
 #define FORK_THREADERRNO 4321
 
+/* fork() while other threads of the parent use the heap */
+
+#define FORK_HEAPTHREADS 2
+#define FORK_HEAPROUNDS  20
+
+/* sbrk() has its own lock in the heap.  See its declaration in unistd.h. */
+
+#if defined(CONFIG_MM_PGALLOC) && defined(CONFIG_ARCH_USE_MMU)
+#  define FORK_HAVE_SBRK
+#endif
+
+/* fork() with a full heap: the largest free block, and the maximum number
+ * of blocks that the test allocates to get there
+ */
+
+#define FORK_MAXFREE     128
+#define FORK_MAXBLOCKS   1000
+
 /****************************************************************************
  * Private Data
  ****************************************************************************/
@@ -116,11 +136,153 @@ static volatile sig_atomic_t g_forkearlyran;
 
 static sem_t g_forksem;
 static volatile int g_forkwoken;
+
+/* Set to stop the threads that use the heap */
+
+static volatile bool g_forkheapstop;
 #endif
 
 /****************************************************************************
  * Private Functions
  ****************************************************************************/
+
+#if !defined(CONFIG_DISABLE_PTHREAD) && defined(CONFIG_SCHED_WAITPID)
+/****************************************************************************
+ * Name: fork_heapuser
+ *
+ * Description:
+ *   A thread of the parent that uses the heap until g_forkheapstop.
+ *
+ ****************************************************************************/
+
+static FAR void *fork_heapuser(FAR void *arg)
+{
+  FAR void *mem;
+  size_t size = 16;
+
+#ifdef FORK_HAVE_SBRK
+  /* The second user takes the lock of sbrk() all the time */
+
+  while (arg != NULL && !g_forkheapstop)
+    {
+      sbrk(0);
+    }
+#endif
+
+  while (!g_forkheapstop)
+    {
+      mem = malloc(size);
+      free(mem);
+      size = size < 4096 ? size * 2 : 16;
+    }
+
+  return NULL;
+}
+
+/****************************************************************************
+ * Name: fork_heap_test
+ *
+ * Description:
+ *   fork() while other threads of the parent use the heap.  The heap of
+ *   each child must be whole, with free locks: the child uses the heap
+ *   and ends at once.  Returns 0 on success.
+ *
+ ****************************************************************************/
+
+static int fork_heap_test(void)
+{
+  pthread_t users[FORK_HEAPTHREADS];
+  struct sched_param param;
+  pthread_attr_t attr;
+  FAR void *mem;
+  pid_t pid;
+  int status;
+  int ret = 0;
+  int n;
+  int i;
+  int j;
+
+  /* The heap users run at a lower priority: they run while the main
+   * thread waits, and the main thread can stop one of them in malloc() or
+   * sbrk().
+   */
+
+  sched_getparam(0, &param);
+  param.sched_priority--;
+  pthread_attr_init(&attr);
+  pthread_attr_setschedparam(&attr, &param);
+
+  g_forkheapstop = false;
+  for (n = 0; n < FORK_HEAPTHREADS; n++)
+    {
+      if (pthread_create(&users[n], &attr, fork_heapuser,
+                         (FAR void *)(uintptr_t)(n & 1)) != 0)
+        {
+          printf("fork_test: ERROR Failed to create a heap user\n");
+          ret = -1;
+          break;
+        }
+    }
+
+  pthread_attr_destroy(&attr);
+  usleep(10 * 1000);
+
+  for (i = 0; ret == 0 && i < FORK_HEAPROUNDS; i++)
+    {
+      pid = fork();
+      if (pid == 0)
+        {
+          for (j = 0; j < 8; j++)
+            {
+              mem = malloc(64 << j);
+              if (mem == NULL)
+                {
+                  printf("fork_test: ERROR Child could not malloc()\n");
+                  _exit(1);
+                }
+
+              free(mem);
+            }
+
+#ifdef FORK_HAVE_SBRK
+          sbrk(0);
+#endif
+          _exit(0);
+        }
+      else if (pid < 0)
+        {
+          printf("fork_test: ERROR fork() failed: %d\n", errno);
+          ret = -1;
+          break;
+        }
+
+      /* The child ends at once.  It waits for ever if a lock of its heap
+       * has the holder that it had in the parent.
+       */
+
+      for (j = 0; j < 30 && waitpid(pid, &status, WNOHANG) == 0; j++)
+        {
+          usleep(100 * 1000);
+        }
+
+      if (j >= 30)
+        {
+          printf("fork_test: ERROR Child %d waits for its heap (round %d)\n",
+                 pid, i);
+          kill(pid, SIGKILL);
+          ret = -1;
+        }
+    }
+
+  g_forkheapstop = true;
+  while (n-- > 0)
+    {
+      pthread_join(users[n], NULL);
+    }
+
+  return ret;
+}
+#endif
 
 /****************************************************************************
  * Name: fork_child
@@ -175,6 +337,77 @@ static int fork_child(void)
     }
 
   return 0;
+}
+
+/****************************************************************************
+ * Name: fork_fullheap_test
+ *
+ * Description:
+ *   fork() when the heap of the parent has no large free block.  fork()
+ *   must not allocate from this heap: the heap must not grow.  Returns 0 on
+ *   success.
+ *
+ ****************************************************************************/
+
+static int fork_fullheap_test(void)
+{
+  FAR void **list = NULL;
+  FAR void **mem;
+  struct mallinfo before;
+  struct mallinfo after;
+  pid_t pid;
+  int ret = 0;
+  int n;
+
+  /* Half of the largest free block always fits, so the heap does not grow */
+
+  before = mallinfo();
+  for (n = 0; n < FORK_MAXBLOCKS && before.mxordblk > FORK_MAXFREE; n++)
+    {
+      mem = malloc(before.mxordblk / 2);
+      if (mem == NULL)
+        {
+          break;
+        }
+
+      *mem = list;
+      list = mem;
+      before = mallinfo();
+    }
+
+  pid = fork();
+  if (pid == 0)
+    {
+      _exit(0);
+    }
+
+  after = mallinfo();
+  if (pid < 0)
+    {
+      printf("fork_test: ERROR fork() failed: %d\n", errno);
+      ret = -1;
+    }
+  else
+    {
+#ifdef CONFIG_SCHED_WAITPID
+      waitpid(pid, NULL, 0);
+#endif
+      if (after.arena != before.arena)
+        {
+          printf("fork_test: ERROR fork() changed the heap size of the "
+                 "parent: %u -> %u\n", before.arena, after.arena);
+          ret = -1;
+        }
+    }
+
+  while (list != NULL)
+    {
+      mem = list;
+      list = *mem;
+      free(mem);
+    }
+
+  return ret;
 }
 
 #ifdef FORK_SIGNAL_TEST
@@ -810,6 +1043,22 @@ int fork_test(void)
     }
 
   if (fork_early_test() < 0)
+    {
+      ret = -1;
+    }
+#endif
+
+  /* The heap of the parent has no large free block during fork() */
+
+  if (fork_fullheap_test() < 0)
+    {
+      ret = -1;
+    }
+
+#if !defined(CONFIG_DISABLE_PTHREAD) && defined(CONFIG_SCHED_WAITPID)
+  /* Other threads of the parent use the heap during fork() */
+
+  if (fork_heap_test() < 0)
     {
       ret = -1;
     }
