@@ -220,11 +220,87 @@ FAR char *ripemd160_result[] =
   "\x93\xcd\x31\x37"
 };
 
-int syshmac(int mac, FAR const char *key, size_t keylen,
-            FAR const char *s, size_t len, FAR char *out)
+/* Feed the message in chunk-sized updates; a chunk that covers the
+ * whole message at once is a one-shot.
+ */
+
+static const size_t g_chunks[] =
+{
+  0, 1, 15, 16, 17
+};
+
+/* One HMAC through the streaming ioctl path: the session carries the
+ * hash state across the updates, and the finish closes the stream and
+ * writes the digest.  chunk == len is a one-shot.
+ */
+
+static int syshmac_start(FAR struct session_op *session,
+                         FAR struct crypt_op *cryp, int cryptodev_fd,
+                         int mac, FAR const char *key, size_t keylen)
+{
+  memset(session, 0, sizeof(*session));
+  memset(cryp, 0, sizeof(*cryp));
+  session->mac = mac;
+  session->mackey = (caddr_t)key;
+  session->mackeylen = keylen;
+  if (ioctl(cryptodev_fd, CIOCGSESSION, session) == -1)
+    {
+      warn("CIOCGSESSION");
+      return 1;
+    }
+
+  cryp->ses = session->ses;
+  return 0;
+}
+
+static int syshmac_update(FAR struct crypt_op *cryp, int cryptodev_fd,
+                          FAR const char *s, size_t len)
+{
+  cryp->op = COP_ENCRYPT;
+  cryp->flags = COP_FLAG_UPDATE;
+  cryp->src = (caddr_t)s;
+  cryp->len = len;
+  if (ioctl(cryptodev_fd, CIOCCRYPT, cryp) == -1)
+    {
+      warn("CIOCCRYPT");
+      return 1;
+    }
+
+  return 0;
+}
+
+static int syshmac_finish(FAR struct session_op *session,
+                          FAR struct crypt_op *cryp, int cryptodev_fd,
+                          FAR char *out, size_t olen)
+{
+  cryp->flags = 0;
+  cryp->len = 0;
+  cryp->src = NULL;
+  cryp->olen = olen;
+  cryp->mac = (caddr_t)out;
+  if (ioctl(cryptodev_fd, CIOCCRYPT, cryp) == -1)
+    {
+      warn("CIOCCRYPT");
+      return 1;
+    }
+
+  if (ioctl(cryptodev_fd, CIOCFSESSION, &session->ses) == -1)
+    {
+      warn("CIOCFSESSION");
+      return 1;
+    }
+
+  return 0;
+}
+
+static int syshmac(int mac, FAR const char *key, size_t keylen,
+                   FAR const char *s, size_t len, size_t chunk,
+                   FAR char *out, size_t olen)
 {
   struct session_op session;
   struct crypt_op cryp;
+  size_t off = 0;
+  size_t n;
   int cryptodev_fd = -1;
   int fd = -1;
 
@@ -240,47 +316,36 @@ int syshmac(int mac, FAR const char *key, size_t keylen,
       goto err;
     }
 
-  memset(&session, 0, sizeof(session));
-  session.cipher = 0;
-  session.mac = mac;
-  session.mackey = (caddr_t)key;
-  session.mackeylen = keylen;
-  if (ioctl(cryptodev_fd, CIOCGSESSION, &session) == -1)
+  if (syshmac_start(&session, &cryp, cryptodev_fd, mac, key, keylen) != 0)
     {
-      warn("CIOCGSESSION");
       goto err;
     }
 
-  memset(&cryp, 0, sizeof(cryp));
-  cryp.ses = session.ses;
-  cryp.op = COP_ENCRYPT;
-  cryp.flags = 0;
-  cryp.src = (caddr_t) s;
-  cryp.len = len;
-  cryp.dst = 0;
-  cryp.mac = (caddr_t) out;
-  cryp.iv = 0;
-  if (ioctl(cryptodev_fd, CIOCCRYPT, &cryp) == -1)
+  do
     {
-      warn("CIOCCRYPT");
+      n = MIN(len - off, chunk);
+      if (syshmac_update(&cryp, cryptodev_fd, s + off, n) != 0)
+        {
+          goto err;
+        }
+
+      off += n;
+    }
+  while (off < len);
+
+  if (syshmac_finish(&session, &cryp, cryptodev_fd, out, olen) != 0)
+    {
       goto err;
     }
 
-  if (ioctl(cryptodev_fd, CIOCFSESSION, &session.ses) == -1)
+  if (fd != -1)
     {
-      warn("CIOCFSESSION");
-      goto err;
-    };
+      close(fd);
+    }
 
-  close(cryptodev_fd);
-  close(fd);
   return 0;
-err:
-  if (cryptodev_fd != -1)
-    {
-      close(cryptodev_fd);
-    }
 
+err:
   if (fd != -1)
     {
       close(fd);
@@ -318,171 +383,66 @@ static int match(unsigned char *a, unsigned char *b, size_t len)
  * Public Functions
  ****************************************************************************/
 
-int main(void)
+static int hmac_check(int mac, FAR char *result[], size_t dlen)
 {
   char output[64];
   int ret = 0;
 
   for (int i = 0; i < nitems(testcase); i++)
     {
-      ret += syshmac(CRYPTO_MD5_HMAC, testcase[i].key,
-                     testcase[i].keylen,
-                     testcase[i].data, testcase[i].datalen, output);
-      if (ret)
+      for (size_t j = 0; j < nitems(g_chunks); j++)
         {
-          printf("syshamc md5 failed\n");
-        }
+          size_t chunk = g_chunks[j] ? g_chunks[j] :
+                          testcase[i].datalen;
 
-      ret += match((unsigned char *)md5_result[i],
-                   (unsigned char *)output,
-                   MD5_DIGEST_LENGTH);
-      if (ret)
-        {
-          printf("match md5 failed\n");
-        }
-      else
-        {
-          printf("hmac md5 success\n");
+          ret += syshmac(mac, testcase[i].key, testcase[i].keylen,
+                         testcase[i].data, testcase[i].datalen, chunk,
+                         output, dlen);
+          if (ret)
+            {
+              printf("syshmac failed\n");
+              return ret;
+            }
+
+          ret += match((unsigned char *)result[i],
+                       (unsigned char *)output, dlen);
+          if (ret)
+            {
+              return ret;
+            }
         }
     }
 
-  for (int i = 0; i < nitems(testcase); i++)
+  return ret;
+}
+
+/****************************************************************************
+ * Public Functions
+ ****************************************************************************/
+
+int main(void)
+{
+  int ret = 0;
+
+  ret |= hmac_check(CRYPTO_MD5_HMAC, md5_result, MD5_DIGEST_LENGTH);
+  ret |= hmac_check(CRYPTO_SHA1_HMAC, sha1_result, SHA1_DIGEST_LENGTH);
+  ret |= hmac_check(CRYPTO_SHA2_224_HMAC, sha224_result,
+                    SHA224_DIGEST_LENGTH);
+  ret |= hmac_check(CRYPTO_SHA2_256_HMAC, sha256_result,
+                    SHA256_DIGEST_LENGTH);
+  ret |= hmac_check(CRYPTO_SHA2_384_HMAC, sha384_result,
+                    SHA384_DIGEST_LENGTH);
+  ret |= hmac_check(CRYPTO_SHA2_512_HMAC, sha512_result,
+                    SHA512_DIGEST_LENGTH);
+  ret |= hmac_check(CRYPTO_RIPEMD160_HMAC, ripemd160_result,
+                    RMD160_DIGEST_LENGTH);
+
+  if (ret)
     {
-      ret = syshmac(CRYPTO_SHA1_HMAC, testcase[i].key,
-                    testcase[i].keylen,
-                    testcase[i].data, testcase[i].datalen, output);
-      if (ret)
-        {
-          printf("syshamc sha1 failed\n");
-        }
-
-      ret = match((unsigned char *)sha1_result[i],
-                   (unsigned char *)output,
-                   SHA1_DIGEST_LENGTH);
-      if (ret)
-        {
-          printf("match sha1 failed\n");
-        }
-      else
-        {
-          printf("hmac sha1 success\n");
-        }
+      printf("hmac test failed\n");
+      return 1;
     }
 
-  for (int i = 0; i < nitems(testcase); i++)
-    {
-      ret = syshmac(CRYPTO_SHA2_224_HMAC, testcase[i].key,
-                    testcase[i].keylen,
-                    testcase[i].data, testcase[i].datalen, output);
-      if (ret)
-        {
-          printf("syshamc sha224 failed\n");
-        }
-
-      ret = match((unsigned char *)sha224_result[i],
-                   (unsigned char *)output,
-                   SHA224_DIGEST_LENGTH);
-      if (ret)
-        {
-          printf("match sha224 failed\n");
-        }
-      else
-        {
-          printf("hmac sha224 success\n");
-        }
-    }
-
-  for (int i = 0; i < nitems(testcase); i++)
-    {
-      ret = syshmac(CRYPTO_SHA2_256_HMAC, testcase[i].key,
-                    testcase[i].keylen,
-                    testcase[i].data, testcase[i].datalen, output);
-      if (ret)
-        {
-          printf("syshamc sha256 failed\n");
-        }
-
-      ret = match((unsigned char *)sha256_result[i],
-                   (unsigned char *)output,
-                   SHA256_DIGEST_LENGTH);
-      if (ret)
-        {
-          printf("match sha256 failed\n");
-        }
-      else
-        {
-          printf("hmac sha256 success\n");
-        }
-    }
-
-  for (int i = 0; i < nitems(testcase); i++)
-    {
-      ret = syshmac(CRYPTO_SHA2_384_HMAC, testcase[i].key,
-                    testcase[i].keylen,
-                    testcase[i].data, testcase[i].datalen, output);
-      if (ret)
-        {
-          printf("syshmac sha384 failed\n");
-        }
-
-      ret = match((unsigned char *)sha384_result[i],
-                   (unsigned char *)output,
-                   SHA384_DIGEST_LENGTH);
-      if (ret)
-        {
-          printf("match sha384 failed\n");
-        }
-      else
-        {
-          printf("hmac sha384 success\n");
-        }
-    }
-
-  for (int i = 0; i < nitems(testcase); i++)
-    {
-      ret = syshmac(CRYPTO_SHA2_512_HMAC, testcase[i].key,
-                    testcase[i].keylen,
-                    testcase[i].data, testcase[i].datalen, output);
-      if (ret)
-        {
-          printf("syshmac sha512 failed\n");
-        }
-
-      ret = match((unsigned char *)sha512_result[i],
-                   (unsigned char *)output,
-                   SHA512_DIGEST_LENGTH);
-      if (ret)
-        {
-          printf("match sha512 failed\n");
-        }
-      else
-        {
-          printf("hmac sha512 success\n");
-        }
-    }
-
-  for (int i = 0; i < nitems(testcase); i++)
-    {
-      ret = syshmac(CRYPTO_RIPEMD160_HMAC, testcase[i].key,
-                    testcase[i].keylen,
-                    testcase[i].data, testcase[i].datalen, output);
-      if (ret)
-        {
-          printf("syshmac ripemd160 failed\n");
-        }
-
-      ret = match((unsigned char *)ripemd160_result[i],
-                   (unsigned char *)output,
-                   RMD160_DIGEST_LENGTH);
-      if (ret)
-        {
-          printf("match ripemd160 failed\n");
-        }
-      else
-        {
-          printf("hmac ripemd160 success\n");
-        }
-    }
-
+  printf("hmac test success\n");
   return 0;
 }
