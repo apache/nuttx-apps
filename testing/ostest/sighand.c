@@ -66,6 +66,7 @@ static DEFINE_PER_CPU_BSS_BMP(sem_t, sem2);
 static bool sigreceived = false;
 static DEFINE_PER_CPU_BSS_BMP(bool, thread1exited);
 #define thread1exited this_cpu_var_bmp(thread1exited)
+static volatile int g_lockcount;
 static volatile int g_prio_count;
 static volatile int g_prio_signo[SIGPRIO_COUNT];
 static volatile int g_prio_val[SIGPRIO_COUNT];
@@ -419,6 +420,68 @@ static void sigprio_test(void)
   printf("sigprio_test: done\n");
 }
 
+static void lockcount_action(int signo)
+{
+  g_lockcount = sched_lockcount();
+}
+
+static void lockcount_check(FAR const char *name)
+{
+  if (g_lockcount != 0)
+    {
+      printf("lockcount_test: ERROR %s: the lock count of the scheduler is "
+             "%d in the handler\n", name, g_lockcount);
+      ASSERT(false);
+    }
+}
+
+/* A signal handler must not run with the scheduler locked */
+
+static void lockcount_test(void)
+{
+  struct sigaction act;
+  struct sigaction oact;
+  sigset_t oset;
+  sigset_t set;
+  int status;
+
+  printf("lockcount_test: Testing the scheduler lock in a handler\n");
+
+  act.sa_handler = lockcount_action;
+  act.sa_flags   = 0;
+  sigemptyset(&act.sa_mask);
+  status = sigaction(SIGUSR1, &act, &oact);
+  ASSERT(status == OK);
+
+  sigemptyset(&set);
+  sigaddset(&set, SIGUSR1);
+  status = sigprocmask(SIG_UNBLOCK, &set, &oset);
+  ASSERT(status == OK);
+
+  /* The handler runs before raise() returns */
+
+  g_lockcount = -1;
+  status = raise(SIGUSR1);
+  ASSERT(status == OK);
+  lockcount_check("raise()");
+
+  /* The handler runs when sigprocmask() unblocks the signal */
+
+  status = sigprocmask(SIG_BLOCK, &set, NULL);
+  ASSERT(status == OK);
+
+  g_lockcount = -1;
+  status = raise(SIGUSR1);
+  ASSERT(status == OK);
+  status = sigprocmask(SIG_UNBLOCK, &set, NULL);
+  ASSERT(status == OK);
+  lockcount_check("sigprocmask()");
+
+  sigaction(SIGUSR1, &oact, NULL);
+  sigprocmask(SIG_SETMASK, &oset, NULL);
+  printf("lockcount_test: done\n");
+}
+
 #ifdef CONFIG_TESTING_OSTEST_SA_NODEFER
 static void nodefer_action(int signo)
 {
@@ -631,6 +694,7 @@ void sighand_test(void)
   sem_destroy(&sem1);
 
   sigprio_test();
+  lockcount_test();
 
 #ifdef CONFIG_TESTING_OSTEST_SA_NODEFER
   nodefer_test();
