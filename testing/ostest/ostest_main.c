@@ -711,6 +711,10 @@ static int user_main(int argc, char *argv[])
       signest_test();
       check_test_memory_usage();
 
+      printf("\nuser_main: siginfo test\n");
+      siginfo_test();
+      check_test_memory_usage();
+
 #ifndef CONFIG_DISABLE_POSIX_TIMERS
       /* Verify posix timers (with SIGEV_SIGNAL) */
 
