@@ -28,6 +28,7 @@
 
 #include <assert.h>
 #include <errno.h>
+#include <malloc.h>
 #include <pthread.h>
 #include <sched.h>
 #include <semaphore.h>
@@ -83,6 +84,13 @@
 #if defined(CONFIG_MM_PGALLOC) && defined(CONFIG_ARCH_USE_MMU)
 #  define FORK_HAVE_SBRK
 #endif
+
+/* fork() with a full heap: the largest free block, and the maximum number
+ * of blocks that the test allocates to get there
+ */
+
+#define FORK_MAXFREE     128
+#define FORK_MAXBLOCKS   1000
 
 /****************************************************************************
  * Private Data
@@ -313,6 +321,77 @@ static int fork_child(void)
     }
 
   return 0;
+}
+
+/****************************************************************************
+ * Name: fork_fullheap_test
+ *
+ * Description:
+ *   fork() when the heap of the parent has no large free block.  fork()
+ *   must not allocate from this heap: the heap must not grow.  Returns 0 on
+ *   success.
+ *
+ ****************************************************************************/
+
+static int fork_fullheap_test(void)
+{
+  FAR void **list = NULL;
+  FAR void **mem;
+  struct mallinfo before;
+  struct mallinfo after;
+  pid_t pid;
+  int ret = 0;
+  int n;
+
+  /* Half of the largest free block always fits, so the heap does not grow */
+
+  before = mallinfo();
+  for (n = 0; n < FORK_MAXBLOCKS && before.mxordblk > FORK_MAXFREE; n++)
+    {
+      mem = malloc(before.mxordblk / 2);
+      if (mem == NULL)
+        {
+          break;
+        }
+
+      *mem = list;
+      list = mem;
+      before = mallinfo();
+    }
+
+  pid = fork();
+  if (pid == 0)
+    {
+      _exit(0);
+    }
+
+  after = mallinfo();
+  if (pid < 0)
+    {
+      printf("fork_test: ERROR fork() failed: %d\n", errno);
+      ret = -1;
+    }
+  else
+    {
+#ifdef CONFIG_SCHED_WAITPID
+      waitpid(pid, NULL, 0);
+#endif
+      if (after.arena != before.arena)
+        {
+          printf("fork_test: ERROR fork() changed the heap size of the "
+                 "parent: %u -> %u\n", before.arena, after.arena);
+          ret = -1;
+        }
+    }
+
+  while (list != NULL)
+    {
+      mem = list;
+      list = *mem;
+      free(mem);
+    }
+
+  return ret;
 }
 
 #ifdef FORK_SIGNAL_TEST
@@ -728,6 +807,13 @@ int fork_test(void)
       ret = -1;
     }
 #endif
+
+  /* The heap of the parent has no large free block during fork() */
+
+  if (fork_fullheap_test() < 0)
+    {
+      ret = -1;
+    }
 
 #if !defined(CONFIG_DISABLE_PTHREAD) && defined(CONFIG_SCHED_WAITPID)
   /* Other threads of the parent use the heap during fork() */
