@@ -88,7 +88,7 @@ int cryptodev_crypt(FAR cryptodev_context_t *ctx)
   int ret;
 
   ret = ioctl(ctx->fd, CIOCCRYPT, &ctx->crypt);
-  return ret < 0 ? -errno : ret;
+  return ret < 0 ? -errno : ctx->crypt.status;
 }
 
 #ifdef CONFIG_MBEDTLS_PSA_CRYPTODEV_ALT
