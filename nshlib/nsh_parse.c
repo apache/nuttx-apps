@@ -2548,12 +2548,35 @@ static int nsh_parse_command(FAR struct nsh_vtbl_s *vtbl, FAR char *cmdline)
           if (param.fd_in != -1)
             {
               close(param.fd_in);
-              vtbl->np.np_redir_in = redirect_in_save;
             }
 
           close(param.fd_out);
           param.fd_out = -1;
-          vtbl->np.np_redir_out = redirect_out_save;
+
+          /* The files were only for the command before the '|' */
+
+          if (param.file_in)
+            {
+              nsh_freefullpath((FAR char *)param.file_in);
+              param.file_in = NULL;
+            }
+
+          if (param.file_out)
+            {
+              nsh_freefullpath((FAR char *)param.file_out);
+              param.file_out = NULL;
+            }
+
+          if (param.file_err)
+            {
+              nsh_freefullpath((FAR char *)param.file_err);
+              param.file_err = NULL;
+            }
+
+          param.fd_err = -1;
+          vtbl->np.np_redir_in  = false;
+          vtbl->np.np_redir_out = false;
+          vtbl->np.np_redir_err = false;
 
           redirect_in_save = vtbl->np.np_redir_in;
           vtbl->np.np_redir_in = true;
