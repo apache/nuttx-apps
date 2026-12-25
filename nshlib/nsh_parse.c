@@ -2525,7 +2525,7 @@ static int nsh_parse_command(FAR struct nsh_vtbl_s *vtbl, FAR char *cmdline)
           sh_argv[2] = sh_arg2;
           sh_argv[3] = NULL;
 
-          ret = pipe2(pipefd, 0);
+          ret = pipe2(pipefd, O_CLOEXEC);
           if (ret < 0)
             {
               lib_put_tempbuffer(sh_arg2);
