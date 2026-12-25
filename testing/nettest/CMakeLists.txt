@@ -378,4 +378,26 @@ if(CONFIG_TESTING_NET_TEST)
       ${SRCS})
   endif()
 
+  if(CONFIG_TESTING_NET_IGMPPROXY)
+    set(SRCS
+        ${CMAKE_CURRENT_LIST_DIR}/igmpproxy/test_igmpproxy.c
+        ${CMAKE_CURRENT_LIST_DIR}/igmpproxy/test_igmpproxy_common.c
+        ${CMAKE_CURRENT_LIST_DIR}/igmpproxy/test_igmpproxy_member.c
+        ${CMAKE_CURRENT_LIST_DIR}/igmpproxy/test_igmpproxy_querier.c)
+
+    nuttx_add_application(
+      NAME
+      cmocka_net_igmpproxy
+      PRIORITY
+      ${CONFIG_TESTING_NET_TEST_PRIORITY}
+      STACKSIZE
+      ${CONFIG_TESTING_NET_TEST_STACKSIZE}
+      MODULE
+      ${CONFIG_TESTING_NET_TEST}
+      DEPENDS
+      cmocka
+      SRCS
+      ${SRCS})
+  endif()
+
 endif()
