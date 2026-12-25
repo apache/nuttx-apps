@@ -101,7 +101,7 @@ int exec_builtin(FAR const char *appname, FAR char * const *argv,
           ret = posix_spawnattr_init(&tmp);
           if (ret != 0)
             {
-              goto errout_with_actions;
+              goto errout_with_attrs;
             }
 
           attr = &tmp;
@@ -207,7 +207,7 @@ int exec_builtin(FAR const char *appname, FAR char * const *argv,
   ret = posix_spawn(&pid, builtin->name, &file_actions, attr, argv, NULL);
   if (ret == EACCES)
     {
-      goto errout_with_actions;
+      goto errout_with_attrs;
     }
 
   if (ret != 0 && builtin->main != NULL)
@@ -254,7 +254,6 @@ errout_with_attrs:
     }
 #endif
 
-errout_with_actions:
   posix_spawn_file_actions_destroy(&file_actions);
 
 errout_with_errno:
