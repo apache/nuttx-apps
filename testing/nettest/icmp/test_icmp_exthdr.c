@@ -54,6 +54,8 @@
 #define EXTHDR_DELAY    (200 * 1000)  /* Microseconds, to block or deliver */
 #define EXTHDR_TIMEOUT  3             /* Seconds that recvmsg() waits */
 #define EXTHDR_MLDPOS   48            /* IPv6 and Hop-by-Hop headers */
+#define EXTHDR_QUERY    130           /* Type of an MLD query */
+#define EXTHDR_QUERYLEN 28            /* Size of an MLDv2 general query */
 
 /****************************************************************************
  * Private Types
@@ -98,7 +100,7 @@ static const uint8_t g_report[] =
 
 /* Open a TUN device with the address fe80::1 and bring it up */
 
-static int exthdr_tun(int sd)
+static int exthdr_tun(int sd, FAR char *name)
 {
   FAR struct sockaddr_in6 *sin6;
   struct lifreq lifr;
@@ -120,6 +122,7 @@ static int exthdr_tun(int sd)
 
   memset(&lifr, 0, sizeof(lifr));
   strlcpy(lifr.lifr_name, ifr.ifr_name, IFNAMSIZ);
+  strlcpy(name, ifr.ifr_name, IFNAMSIZ);
   sin6              = (FAR struct sockaddr_in6 *)&lifr.lifr_addr;
   sin6->sin6_family = AF_INET6;
   inet_pton(AF_INET6, "fe80::1", &sin6->sin6_addr);
@@ -164,6 +167,7 @@ static void exthdr_test(bool blocked)
 {
   struct exthdr_recv_s rx;
   struct timeval tv;
+  char name[IFNAMSIZ];
   pthread_t thread;
   ssize_t nwritten;
   int ret = 0;
@@ -172,7 +176,7 @@ static void exthdr_test(bool blocked)
   memset(&rx, 0, sizeof(rx));
   rx.sd = socket(AF_INET6, SOCK_RAW, IPPROTO_ICMPV6);
   assert_true(rx.sd >= 0);
-  tun = exthdr_tun(rx.sd);
+  tun = exthdr_tun(rx.sd, name);
   if (tun < 0)
     {
       close(rx.sd);
@@ -210,6 +214,69 @@ static void exthdr_test(bool blocked)
   assert_memory_equal(rx.buf, &g_report[EXTHDR_MLDPOS], rx.len);
 }
 
+#ifdef CONFIG_NET_BINDTODEVICE
+/* Send an MLD query to ff02::1 and read the packet from the TUN device */
+
+static int exthdr_query(int sd, int tun, FAR uint8_t *pkt, size_t size)
+{
+  uint8_t query[EXTHDR_QUERYLEN];
+  struct sockaddr_in6 to;
+  int retry;
+  int n;
+
+  memset(query, 0, sizeof(query));
+  query[0] = EXTHDR_QUERY;
+  memset(&to, 0, sizeof(to));
+  to.sin6_family = AF_INET6;
+  inet_pton(AF_INET6, "ff02::1", &to.sin6_addr);
+  if (sendto(sd, query, sizeof(query), 0, (FAR struct sockaddr *)&to,
+             sizeof(to)) != sizeof(query))
+    {
+      return -errno;
+    }
+
+  /* Skip what the host sends itself, like its own MLD reports */
+
+  for (retry = 0; retry < 20; retry++)
+    {
+      n = read(tun, pkt, size);
+      if (n > EXTHDR_QUERYLEN && pkt[n - EXTHDR_QUERYLEN] == EXTHDR_QUERY)
+        {
+          return n;
+        }
+
+      usleep(50 * 1000);
+    }
+
+  return -ETIMEDOUT;
+}
+
+/* The sum over the pseudo header and the ICMPv6 message: 0xffff if valid */
+
+static uint16_t exthdr_sum(FAR const uint8_t *pkt, int len)
+{
+  uint32_t sum = EXTHDR_QUERYLEN + IPPROTO_ICMPV6;
+  int i;
+
+  for (i = 8; i < 40; i += 2)
+    {
+      sum += pkt[i] << 8 | pkt[i + 1];
+    }
+
+  for (i = len - EXTHDR_QUERYLEN; i < len; i += 2)
+    {
+      sum += pkt[i] << 8 | pkt[i + 1];
+    }
+
+  while (sum >> 16)
+    {
+      sum = (sum & 0xffff) + (sum >> 16);
+    }
+
+  return sum;
+}
+#endif
+
 /****************************************************************************
  * Public Functions
  ****************************************************************************/
@@ -231,3 +298,84 @@ void test_icmp_exthdr_blocked(FAR void **state)
 {
   exthdr_test(true);
 }
+
+/****************************************************************************
+ * Name: test_icmp_exthdr_send
+ ****************************************************************************/
+
+#ifdef CONFIG_NET_BINDTODEVICE
+void test_icmp_exthdr_send(FAR void **state)
+{
+  static const uint8_t alert[8] =
+  {
+    0, 0, 5, 2, 0, 0, 1, 0
+  };
+
+  uint8_t plain[128];
+  uint8_t query[128];
+  uint8_t none[128];
+  uint8_t opt[8];
+  char name[IFNAMSIZ];
+  socklen_t optlen = sizeof(opt);
+  int hops = 1;
+  int badlen;
+  int len[3];
+  int ret[5];
+  int tun;
+  int sd;
+
+  sd = socket(AF_INET6, SOCK_RAW, IPPROTO_ICMPV6);
+  assert_true(sd >= 0);
+  tun = exthdr_tun(sd, name);
+  if (tun < 0)
+    {
+      close(sd);
+      fail_msg("no TUN device: errno %d", errno);
+    }
+
+  ret[0] = setsockopt(sd, SOL_SOCKET, SO_BINDTODEVICE, name,
+                      strlen(name) + 1);
+
+  /* Without the options, with them, and after the header is removed */
+
+  len[0] = exthdr_query(sd, tun, plain, sizeof(plain));
+  ret[1] = setsockopt(sd, IPPROTO_IPV6, IPV6_UNICAST_HOPS, &hops,
+                      sizeof(hops));
+  badlen = setsockopt(sd, IPPROTO_IPV6, IPV6_HOPOPTS, alert, 7) < 0 ?
+           errno : 0;
+  ret[2] = setsockopt(sd, IPPROTO_IPV6, IPV6_HOPOPTS, alert, sizeof(alert));
+  ret[3] = getsockopt(sd, IPPROTO_IPV6, IPV6_HOPOPTS, opt, &optlen);
+  len[1] = exthdr_query(sd, tun, query, sizeof(query));
+  ret[4] = setsockopt(sd, IPPROTO_IPV6, IPV6_HOPOPTS, alert, 0);
+  len[2] = exthdr_query(sd, tun, none, sizeof(none));
+
+  close(tun);
+  close(sd);
+
+  assert_int_equal(ret[0], 0);
+  assert_int_equal(len[0], 40 + EXTHDR_QUERYLEN);
+  assert_int_equal(plain[6], IPPROTO_ICMPV6);
+  assert_int_equal(plain[7], 255);
+  assert_int_equal(exthdr_sum(plain, len[0]), 0xffff);
+
+  assert_int_equal(ret[1], 0);
+  assert_int_equal(badlen, EINVAL);
+  assert_int_equal(ret[2], 0);
+  assert_int_equal(ret[3], 0);
+  assert_int_equal(optlen, sizeof(alert));
+  assert_memory_equal(opt, alert, sizeof(alert));
+
+  assert_int_equal(len[1], EXTHDR_MLDPOS + EXTHDR_QUERYLEN);
+  assert_int_equal(query[4] << 8 | query[5], 8 + EXTHDR_QUERYLEN);
+  assert_int_equal(query[6], 0);                /* Hop-by-Hop Options */
+  assert_int_equal(query[7], 1);                /* Hop limit */
+  assert_int_equal(query[40], IPPROTO_ICMPV6);
+  assert_memory_equal(&query[41], &alert[1], sizeof(alert) - 1);
+  assert_int_equal(exthdr_sum(query, len[1]), 0xffff);
+
+  assert_int_equal(ret[4], 0);
+  assert_int_equal(len[2], 40 + EXTHDR_QUERYLEN);
+  assert_int_equal(none[6], IPPROTO_ICMPV6);
+  assert_int_equal(none[7], 1);
+}
+#endif

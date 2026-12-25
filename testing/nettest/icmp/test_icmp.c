@@ -339,6 +339,9 @@ int main(int argc, FAR char *argv[])
 #if defined(CONFIG_NET_TUN) && defined(CONFIG_NET_SOCKOPTS)
       cmocka_unit_test(test_icmp_exthdr_queued),
       cmocka_unit_test(test_icmp_exthdr_blocked),
+#ifdef CONFIG_NET_BINDTODEVICE
+      cmocka_unit_test(test_icmp_exthdr_send),
+#endif
 #endif
 #endif
     };
