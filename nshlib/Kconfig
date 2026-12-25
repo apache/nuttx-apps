@@ -30,8 +30,8 @@ config NSH_LIBRARY
 	bool "NSH Library"
 	default n
 	select NETUTILS_NETLIB if NET
-	select BOARDCTL if (!NSH_DISABLE_MKRD && !DISABLE_MOUNTPOINT)
-	select BOARDCTL_MKRD if !NSH_DISABLE_MKRD && !DISABLE_MOUNTPOINT
+	select BOARDCTL if !NSH_DISABLE_MKRD
+	select BOARDCTL_MKRD if !NSH_DISABLE_MKRD && FS_BLOCK_DRIVER
 	---help---
 		Build the NSH support library.  This is used, for example, by
 		system/nsh in order to implement the full NuttShell (NSH).
