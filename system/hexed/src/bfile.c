@@ -171,10 +171,11 @@ int bfflush(FAR struct bfile_s *bf)
   if (nread < 0)
     {
       int errcode = errno;
+
       fprintf(stderr, "ERROR: Write to file failed: %d\n", errcode);
       ret = -errcode;
     }
-  else if (fwrite(bf->buf, 1, bf->size, bf->fp) == bf->size)
+  else if (nread != bf->size)
     {
       fprintf(stderr, "ERROR: Bad write size\n");
       ret = -EIO;
