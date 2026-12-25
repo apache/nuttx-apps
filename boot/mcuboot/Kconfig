@@ -43,7 +43,7 @@ config MCUBOOT_REPOSITORY
 
 config MCUBOOT_VERSION
 	string "MCUboot version"
-	default "d6267bdb7f60a00f068b750f9efa2b6cb36bf47e"
+	default "522ad894b765e339ac2b43e09a3dc4cde91327aa"
 	---help---
 		Defines MCUboot version to be downloaded. Either release tag
 		or commit hash should be specified. Using newer MCUboot version
@@ -150,6 +150,17 @@ config MCUBOOT_WATCHDOG_DEVPATH
 		The path to the watchdog device.
 		Default: /dev/watchdog0
 
+config MCUBOOT_WATCHDOG_TIMEOUT
+	int "Watchdog timeout (ms)"
+	default 10000
+	depends on MCUBOOT_WATCHDOG
+	---help---
+		Timeout that MCUboot sets in the watchdog device before it starts
+		it.  MCUboot feeds the watchdog while it copies and erases the
+		images, so the timeout only has to cover the longest step between
+		two feeds.  The application that MCUboot starts keeps feeding the
+		same watchdog: it cannot be stopped once started.
+
 config MCUBOOT_PRIMARY_SLOT_PATH
 	string "Application firmware image primary slot path"
 	default "/dev/ota0"
@@ -181,5 +192,76 @@ config MCUBOOT_DEFAULT_FLASH_ERASE_STATE
 		driver.
 		In case of failure, the value from this config will be used as a
 		fallback.
+
+config MCUBOOT_COMMAND
+	bool "mcuboot command"
+	default n
+	---help---
+		The mcuboot command shows and changes the MCUboot state of the
+		running application, like the mcuboot shell command of Zephyr:
+
+		  mcuboot                       for each image, the swap type and,
+		                                for each slot, the image version
+		                                and size and the trailer state
+		  mcuboot confirm               confirm the running images
+		  mcuboot request_upgrade [permanent] [image]
+		                                boot the secondary slot next (as a
+		                                test, or for good), of one image or
+		                                of every image that has one
+		  mcuboot erase <area_id>       erase a slot that is not a primary
+		                                one
+		  mcuboot smp                   SMP server on the console (see
+		                                MCUBOOT_COMMAND_SMP)
+
+		The command handles every image of the MCUboot port
+		(MCUBOOT_IMAGE_NUMBER).
+
+if MCUBOOT_COMMAND
+
+config MCUBOOT_COMMAND_STACKSIZE
+	int "mcuboot command stack size"
+	default 4096 if MCUBOOT_COMMAND_SMP
+	default DEFAULT_TASK_STACKSIZE
+
+config MCUBOOT_COMMAND_SMP
+	bool "mcuboot smp: SMP (MCUmgr) server on the console"
+	default n
+	select NETUTILS_CODECS
+	select CODECS_BASE64
+	---help---
+		"mcuboot smp" takes the console, as rz and sz do, and serves the
+		image management requests of MCUmgr clients (mcumgr, smpmgr,
+		smpclient) in the SMP console framing: image list, upload, test,
+		confirm and erase, OS echo, reset and MCUmgr parameters.  An
+		upload goes straight to the secondary slot of the image that the
+		request names (image 0 by default); MCUboot checks the image at
+		the next boot.
+
+		The client types "mcuboot smp" at the NSH prompt before its
+		requests.  NSH gets the console back on Ctrl-C, or when no input
+		arrives for MCUBOOT_COMMAND_SMP_IDLE seconds.
+
+if MCUBOOT_COMMAND_SMP
+
+config MCUBOOT_COMMAND_SMP_BUFSIZE
+	int "SMP request buffer size"
+	default 2048
+	range 256 65535
+	---help---
+		The largest request, base64 decoded: the buf_size that MCUmgr
+		clients read with the OS parameters request.  Clients size the
+		upload chunks from it, so a larger buffer makes uploads faster.
+
+config MCUBOOT_COMMAND_SMP_IDLE
+	int "SMP idle timeout (seconds)"
+	default 30
+	range 1 3600
+	---help---
+		"mcuboot smp" gives the console back to NSH after this many
+		seconds without input.
+
+endif # MCUBOOT_COMMAND_SMP
+
+endif # MCUBOOT_COMMAND
 
 endif # BOOT_MCUBOOT

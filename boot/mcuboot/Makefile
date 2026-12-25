@@ -41,6 +41,14 @@ PRIORITY  += SCHED_PRIORITY_DEFAULT
 STACKSIZE += $(CONFIG_DEFAULT_TASK_STACKSIZE)
 endif
 
+ifneq ($(CONFIG_MCUBOOT_COMMAND),)
+MAINSRC   += mcuboot_main.c
+
+PROGNAME  += mcuboot
+PRIORITY  += SCHED_PRIORITY_DEFAULT
+STACKSIZE += $(CONFIG_MCUBOOT_COMMAND_STACKSIZE)
+endif
+
 CFLAGS += -Wno-undef -Wno-unused-but-set-variable
 
 CSRCS := $(MCUBOOT_UNPACK)/boot/bootutil/src/boot_record.c \
@@ -65,6 +73,10 @@ CSRCS := $(MCUBOOT_UNPACK)/boot/bootutil/src/boot_record.c \
 
 ifneq ($(CONFIG_MCUBOOT_WATCHDOG),)
 CSRCS += $(MCUBOOT_UNPACK)/boot/nuttx/src/watchdog/watchdog.c
+endif
+
+ifneq ($(CONFIG_MCUBOOT_COMMAND_SMP),)
+CSRCS += mcuboot_smp.c
 endif
 
 ifneq ($(CONFIG_MCUBOOT_USE_TINYCRYPT),)

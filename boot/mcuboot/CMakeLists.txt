@@ -83,6 +83,25 @@ if(CONFIG_BOOT_MCUBOOT)
                            PRIVATE -Wno-unused-but-set-variable)
   endif()
 
+  if(CONFIG_MCUBOOT_COMMAND)
+    nuttx_add_application(
+      NAME
+      mcuboot
+      SRCS
+      ${CMAKE_CURRENT_LIST_DIR}/mcuboot_main.c
+      INCLUDE_DIRECTORIES
+      mcuboot/boot/bootutil/include
+      mcuboot/boot/nuttx/include
+      STACKSIZE
+      ${CONFIG_MCUBOOT_COMMAND_STACKSIZE}
+      PRIORITY
+      SCHED_PRIORITY_DEFAULT)
+
+    if(CONFIG_MCUBOOT_COMMAND_SMP)
+      list(APPEND SRCS mcuboot_smp.c)
+    endif()
+  endif()
+
   if(CONFIG_MCUBOOT_WATCHDOG)
     list(APPEND SRCS mcuboot/boot/nuttx/src/watchdog/watchdog.c)
   endif()
