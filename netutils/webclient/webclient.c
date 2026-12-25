@@ -561,6 +561,132 @@ static int parseurl(FAR const char *url, FAR struct wget_target_s *targ,
 }
 
 /****************************************************************************
+ * Name: remove_dot_segments
+ *
+ * Description:
+ *   Remove the "." and ".." segments of a path that begins with '/', as in
+ *   RFC 3986 section 5.2.4.  What follows a '?' does not change.
+ *
+ ****************************************************************************/
+
+static void remove_dot_segments(FAR char *path)
+{
+  FAR const char *src = path;
+  FAR char *dest = path;
+
+  while (*src == '/')
+    {
+      size_t len = strcspn(src + 1, "/?");
+      bool last = src[len + 1] != '/';
+
+      if (len == 1 && src[1] == '.')
+        {
+          /* Skip it */
+        }
+      else if (len == 2 && src[1] == '.' && src[2] == '.')
+        {
+          /* Also remove the segment before it */
+
+          while (dest > path && *--dest != '/')
+            {
+            }
+        }
+      else
+        {
+          memmove(dest, src, len + 1);
+          dest += len + 1;
+          last = false;
+        }
+
+      src += len + 1;
+      if (last)
+        {
+          /* The result is a directory */
+
+          *dest++ = '/';
+        }
+    }
+
+  memmove(dest, src, strlen(src) + 1);
+}
+
+/****************************************************************************
+ * Name: parselocation
+ *
+ * Description:
+ *   Parse the value of a Location header.  It is a URI reference (RFC 9110
+ *   section 10.2.2), so it can be relative to the URL of the request, which
+ *   is in 'targ'.  The result replaces it.
+ *
+ ****************************************************************************/
+
+static int parselocation(FAR char *location, FAR struct wget_target_s *targ)
+{
+  size_t baselen;
+  size_t len;
+
+  /* The fragment is only for the user, and not a part of the request */
+
+  location[strcspn(location, "#")] = '\0';
+
+  if (location[strcspn(location, ":/?")] == ':')
+    {
+      /* It begins with a scheme, so it is a complete URL */
+
+      return parseurl(location, targ, false);
+    }
+
+  if (location[0] == '/' && location[1] == '/')
+    {
+      /* Only the scheme is the same */
+
+      FAR char *url;
+      int ret;
+
+      if (asprintf(&url, "%s:%s", targ->scheme, location) < 0)
+        {
+          return -ENOMEM;
+        }
+
+      ret = parseurl(url, targ, false);
+      free(url);
+      return ret;
+    }
+
+  /* The server is the same.  How much of the path is? */
+
+  if (location[0] == '/')
+    {
+      baselen = 0;
+    }
+  else if (location[0] == '\0')
+    {
+      baselen = strlen(targ->filename);
+    }
+  else
+    {
+      baselen = strcspn(targ->filename, "?");
+      if (location[0] != '?')
+        {
+          while (baselen > 0 && targ->filename[baselen - 1] != '/')
+            {
+              baselen--;
+            }
+        }
+    }
+
+  len = strlen(location);
+  if (baselen + len >= sizeof(targ->filename))
+    {
+      return -E2BIG;
+    }
+
+  memcpy(&targ->filename[baselen], location, len + 1);
+  remove_dot_segments(targ->filename);
+  return 0;
+}
+
+/****************************************************************************
  * Name: wget_parseheaders
  ****************************************************************************/
 
@@ -712,8 +838,8 @@ static inline int wget_parseheaders(struct webclient_context *ctx,
 
                   ninfo("Redirect to location: '%s'\n",
                         ws->line + strlen(g_httplocation));
-                  ret = parseurl(ws->line + strlen(g_httplocation),
-                                 &ws->target, false);
+                  ret = parselocation(ws->line + strlen(g_httplocation),
+                                      &ws->target);
                   if (ret != 0)
                     {
                       goto exit;
