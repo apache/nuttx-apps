@@ -62,10 +62,6 @@ ifeq ($(CONFIG_FRAME_POINTER),y)
   endif
 endif
 
-ifeq ($(CONFIG_ARCH_SIM),y)
-  CFLAGS += -O0
-endif
-
 CSRCS = $(wildcard $(MBEDTLS_UNPACKLIBDIR)$(DELIM)*.c)
 
 $(MBEDTLS_ZIP):
