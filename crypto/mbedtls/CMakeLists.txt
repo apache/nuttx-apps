@@ -161,10 +161,6 @@ if(CONFIG_CRYPTO_MBEDTLS)
     ${NUTTX_APPS_BINDIR}/include/mbedtls/mbedtls/mbedtls_config.h)
   target_compile_definitions(mbedtls PRIVATE unix)
 
-  if(CONFIG_ARCH_SIM)
-    target_compile_options(mbedtls PRIVATE -O0)
-  endif()
-
   # ############################################################################
   # Applications Configuration
   # ############################################################################
