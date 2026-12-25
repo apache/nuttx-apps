@@ -711,6 +711,13 @@ static int user_main(int argc, char *argv[])
       signest_test();
       check_test_memory_usage();
 
+#if defined(CONFIG_SIG_SIGKILL_ACTION) && \
+    (!defined(CONFIG_BUILD_KERNEL) || defined(CONFIG_ARCH_HAVE_FORK))
+      printf("\nuser_main: SIGKILL in a signal handler test\n");
+      sigkill_test();
+      check_test_memory_usage();
+#endif
+
 #ifndef CONFIG_DISABLE_POSIX_TIMERS
       /* Verify posix timers (with SIGEV_SIGNAL) */
 

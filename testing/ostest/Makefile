@@ -57,6 +57,10 @@ CSRCS += suspend.c
 endif
 endif
 
+ifeq ($(CONFIG_SIG_SIGKILL_ACTION),y)
+CSRCS += sigkill.c
+endif
+
 ifeq ($(CONFIG_ARCH_FPU),y)
 ifneq ($(CONFIG_TESTING_OSTEST_FPUTESTDISABLE),y)
 CSRCS += fpu.c

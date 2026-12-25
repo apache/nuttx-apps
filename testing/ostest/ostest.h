@@ -249,6 +249,10 @@ void sighand_test(void);
 
 void signest_test(void);
 
+/* sigkill.c ****************************************************************/
+
+void sigkill_test(void);
+
 /* suspend.c ****************************************************************/
 
 void suspend_test(void);
