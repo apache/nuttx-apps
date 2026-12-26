@@ -206,8 +206,11 @@ A: Here are three:
       file provides the set of directories to be built; these directories must
       also contain a `Makefile`. That `Makefile` must be able to build the
       sources and add the objects to the `apps/libapps.a` archive. (see other
-      `Makefile`s for examples). It should support the all, install, context,
-      and depend targets.
+      `Makefile`s for examples). Include `Application.mk`, or add the objects
+      with `$(call ARLOCK, $(BIN), <objects>)`. Do not call the archiver on
+      `libapps.a` directly: on most hosts the archive is assembled from the
+      objects these two record, and others are dropped. It should support the all, install,
+      context, and depend targets.
 
       `apps/Makefile` does not depend on any hardcoded lists of directories.
       Instead, it does a wildcard search to find all appropriate directories.
