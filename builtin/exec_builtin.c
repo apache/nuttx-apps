@@ -209,6 +209,34 @@ int exec_builtin(FAR const char *appname, FAR char * const *argv,
             }
         }
 #endif
+
+      /* Is the error output being redirected? */
+
+      if (param->file_err)
+        {
+          /* Set up to close open redirfile and set to stderr (2) */
+
+          ret = posix_spawn_file_actions_addopen(&file_actions, 2,
+                                                 param->file_err,
+                                                 param->oflags_err, 0644);
+          if (ret != 0)
+            {
+              serr("ERROR: posix_spawn_file_actions_addopen failed: %d\n",
+                   ret);
+              goto errout_with_actions;
+            }
+        }
+      else if (param->fd_err != -1)
+        {
+          ret = posix_spawn_file_actions_adddup2(&file_actions,
+                                                 param->fd_err, 2);
+          if (ret != 0)
+            {
+              serr("ERROR: posix_spawn_file_actions_adddup2 failed: %d\n",
+                   ret);
+              goto errout_with_actions;
+            }
+        }
     }
 
 #ifdef CONFIG_LIBC_EXECFUNCS
