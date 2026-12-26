@@ -1,0 +1,55 @@
+############################################################################
+# apps/testing/sched/rusage/Kconfig
+#
+# SPDX-License-Identifier: Apache-2.0
+#
+# Licensed to the Apache Software Foundation (ASF) under one or more
+# contributor license agreements.  See the NOTICE file distributed with
+# this work for additional information regarding copyright ownership.  The
+# ASF licenses this file to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance with the
+# License.  You may obtain a copy of the License at
+#
+#   http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS, WITHOUT
+# WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.  See the
+# License for the specific language governing permissions and limitations
+# under the License.
+#
+############################################################################
+#
+# For a description of the syntax of this configuration file,
+# see the file kconfig-language.txt in the NuttX tools repository.
+#
+
+config TESTING_RUSAGE
+	tristate "getrusage() and wait4() test"
+	default n
+	depends on SCHED_CHILD_STATUS && SCHED_WAITPID && LIBC_EXECFUNCS
+	---help---
+		Test the resource use that getrusage(), wait4() and wait3() give:
+		the CPU time of a waited-for child and of its waited-for
+		children, RUSAGE_CHILDREN before and after the wait, RUSAGE_SELF
+		over a thread that ended and over the work of the main thread,
+		and ru_maxrss of a child that wrote 512 KiB.  The time cases need
+		CPU-time clocks that advance (SCHED_CRITMONITOR_MAXTIME_THREAD
+		>= 0 and a running perf counter), the ru_maxrss case needs
+		ARCH_ADDRENV: else they are skipped.  The children are started
+		with posix_spawn(), so the test runs without fork().
+
+if TESTING_RUSAGE
+
+config TESTING_RUSAGE_PRIORITY
+	int "Task priority"
+	default 100
+
+config TESTING_RUSAGE_STACKSIZE
+	int "Stack size"
+	default 8192
+	---help---
+		The test keeps several struct rusage on the stack and calls
+		printf().
+
+endif
