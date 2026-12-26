@@ -28,29 +28,33 @@
 #include <stdlib.h>
 #include <stdbool.h>
 #include <stdint.h>
+#include <pthread.h>
 #include <semaphore.h>
 #include <sys/param.h>
 #include <sys/types.h>
 #include <iconv.h>
 
 #include "wasm_native.h"
-
-#ifdef CONFIG_INTERPRETERS_WAMR_EXTERNAL_MODULE_REGISTRY
 #include "wamr_external_module_proto.h"
-#endif
+
+typedef bool (*module_register_t)(void);
+
+static const module_register_t g_wamr_modules[] =
+{
+#include "wamr_external_module_list.h"
+};
 
 /****************************************************************************
  * Private Data
  ****************************************************************************/
 
-typedef bool (*module_register_t)(void);
+/* All iwasm tasks share one runtime, and registering a module sorts its
+ * symbol table in place while other tasks may be resolving imports from
+ * it, so only the first user registers the modules.
+ */
 
-#ifdef CONFIG_INTERPRETERS_WAMR_EXTERNAL_MODULE_REGISTRY
-static const module_register_t g_wamr_modules[] =
-{
-#include "wamr_external_module_list.h"
-};
-#endif
+static pthread_mutex_t g_wamr_init_lock = PTHREAD_MUTEX_INITIALIZER;
+static int g_wamr_init_users;
 
 /****************************************************************************
  * Public Functions
@@ -58,25 +62,42 @@ static const module_register_t g_wamr_modules[] =
 
 bool wamr_custom_init(RuntimeInitArgs *init_args)
 {
-  bool ret = wasm_runtime_full_init(init_args);
+  bool ret;
 
+  pthread_mutex_lock(&g_wamr_init_lock);
+
+  ret = wasm_runtime_full_init(init_args);
   if (!ret)
     {
-      return ret;
+      goto out;
     }
 
-  /* Add extra init hook here */
-
-#ifdef CONFIG_INTERPRETERS_WAMR_EXTERNAL_MODULE_REGISTRY
-  for (int i = 0; i < nitems(g_wamr_modules); i++)
+  if (g_wamr_init_users == 0)
     {
-      ret = g_wamr_modules[i]();
-      if (!ret)
+      /* Add extra init hook here */
+
+      for (int i = 0; i < nitems(g_wamr_modules); i++)
         {
-          return ret;
+          ret = g_wamr_modules[i]();
+          if (!ret)
+            {
+              wasm_runtime_destroy();
+              goto out;
+            }
         }
     }
-#endif
 
+  g_wamr_init_users++;
+
+out:
+  pthread_mutex_unlock(&g_wamr_init_lock);
   return ret;
+}
+
+void wamr_custom_destroy(void)
+{
+  pthread_mutex_lock(&g_wamr_init_lock);
+  wasm_runtime_destroy();
+  g_wamr_init_users--;
+  pthread_mutex_unlock(&g_wamr_init_lock);
 }

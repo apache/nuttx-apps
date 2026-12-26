@@ -102,6 +102,9 @@ if(CONFIG_INTERPRETERS_WAMR)
     nuttx_append_source_file_properties(
       ${WAMR_DIR}/product-mini/platforms/nuttx/main.c COMPILE_FLAGS
       -Dwasm_runtime_full_init=wamr_custom_init)
+    nuttx_append_source_file_properties(
+      ${WAMR_DIR}/product-mini/platforms/nuttx/main.c COMPILE_FLAGS
+      -Dwasm_runtime_destroy=wamr_custom_destroy)
     target_sources(wamr PRIVATE wamr_custom_init.c)
   endif()
 

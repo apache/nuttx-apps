@@ -60,8 +60,8 @@ endif
 # If we need custom init code, add it to the build
 ifeq ($(WAMR_NEED_CUSTOM_INIT),y)
 # When the loadable module configuration is enabled,we need to use CELFFLAGS
-$(WAMR_UNPACK)/product-mini/platforms/nuttx/main.c_CFLAGS = -Dwasm_runtime_full_init=wamr_custom_init
-$(WAMR_UNPACK)/product-mini/platforms/nuttx/main.c_CELFFLAGS = -Dwasm_runtime_full_init=wamr_custom_init
+$(WAMR_UNPACK)/product-mini/platforms/nuttx/main.c_CFLAGS = -Dwasm_runtime_full_init=wamr_custom_init -Dwasm_runtime_destroy=wamr_custom_destroy
+$(WAMR_UNPACK)/product-mini/platforms/nuttx/main.c_CELFFLAGS = -Dwasm_runtime_full_init=wamr_custom_init -Dwasm_runtime_destroy=wamr_custom_destroy
 CSRCS += wamr_custom_init.c
 endif
 
