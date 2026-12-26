@@ -31,8 +31,10 @@
 if(CONFIG_APPS_DIR)
   # add apps cmake modules
   list(APPEND CMAKE_MODULE_PATH ${CMAKE_CURRENT_LIST_DIR}/cmake)
+  include(nuttx_add_makefile)
   include(nuttx_add_luamod)
   include(nuttx_add_wamrmod)
+  include(nuttx_add_prebuilt)
   include(nuttx_add_rust)
   include(nuttx_wasm_interface)
   nuttx_add_library(apps)
