@@ -333,6 +333,12 @@ static int dhcpc_sendmsg(FAR struct dhcpc_state_s *pdhcpc,
         pend     = dhcpc_addhostname(hostname, pend);
         pend     = dhcpc_addserverid(&pdhcpc->serverid, pend);
         pend     = dhcpc_addreqipaddr(&pdhcpc->ipaddr, pend);
+
+        /* RFC 2131, section 3.5: the parameter request list sent in the
+         * DISCOVER must also be in the REQUEST.
+         */
+
+        pend     = dhcpc_addreqoptions(pend);
         pend     = dhcpc_addclientid(pdhcpc->macaddr, pdhcpc->maclen, pend);
         break;
 
