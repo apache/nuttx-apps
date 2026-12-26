@@ -30,8 +30,8 @@ config TESTING_KFENCE
 	depends on BUILD_FLAT
 	---help---
 		Build the kfence command for an isolated debug system. With
-		MM_KFENCE disabled, only help, version and the perf baseline
-		are available. With MM_KFENCE enabled, the regression tests
+		MM_KFENCE disabled, only help, version, bench and the perf
+		baseline are available. With MM_KFENCE enabled, the regression tests
 		include intentional faults on tracked blocks.
 		Run them without other heap users. Use full tracking for all
 		demos with the default scores. The inject command also works
@@ -64,6 +64,11 @@ config TESTING_KFENCE
 		Use full tracking, the default table and quarantine limits,
 		and default scoring. Run ostest separately. Add repeat to
 		run three rounds and json to emit machine-readable results.
+		The additional workload, ownership and review examples use
+		the application to supply counts, capacities and receipts.
+		They leave the kernel warning policy unchanged. Enable
+		growth scans for these examples and allow extra space for
+		the sample tables in the test application.
 		Use help for the commands available in this configuration.
 		Run a single instance at a time on a quiet test system.
 

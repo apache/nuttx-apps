@@ -31,6 +31,7 @@ MODULE = $(CONFIG_TESTING_KFENCE)
 
 # Files
 
+CSRCS = kfence_review.c
 MAINSRC = kfence_main.c
 
 include $(APPDIR)/Application.mk

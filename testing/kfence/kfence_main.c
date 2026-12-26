@@ -42,6 +42,8 @@
 #include <nuttx/compiler.h>
 #include <nuttx/mm/kfence.h>
 
+#include "kfence_review.h"
+
 static int kfence_help(void)
 {
   int count = 0;
@@ -117,13 +119,37 @@ static int kfence_help(void)
 #endif
 #endif
 
+#ifdef CONFIG_MM_KFENCE
+  printf("KFENCE HELP   legal-fail   resize ownership and cleanup\n");
+  printf("KFENCE HELP   soak-long [rounds] [seconds]  cycle worker count\n");
+  count += 2;
+#ifdef CONFIG_MM_KFENCE_LEAK
+  printf("KFENCE HELP   legal-matrix   12 workloads, five scans\n");
+  printf("KFENCE HELP   branch-matrix  43 checks with positive controls\n");
+  count += 2;
+#endif
+#endif
+
+#ifdef CONFIG_MM_KFENCE_LEAK
+  printf("KFENCE HELP   leak-attr    match by representative block\n");
+  printf("KFENCE HELP   leak-blind   labeled growth examples\n");
+  printf("KFENCE HELP   scope        local ownership ledger\n");
+  printf("KFENCE HELP   leak-follow  follow groups after a warning\n");
+  printf("KFENCE HELP   blind2 [spec...|clear|add spec...|run]\n");
+  count += 5;
+  printf("KFENCE HELP   enhanced [cap counts]   live cache review\n");
+  printf("KFENCE HELP   enhanced-demo   delayed ownership receipt\n");
+  printf("KFENCE HELP   review run|long|life   follow-up evidence\n");
+  count += 3;
+#endif
+
   printf("KFENCE HELP DONE commands=%d verdict=INFO\n", count);
   return EXIT_SUCCESS;
 }
 
 static int kfence_version(void)
 {
-  printf("KFENCE VERSION kit=hash61 arch=%s", CONFIG_ARCH);
+  printf("KFENCE VERSION kit=community arch=%s", CONFIG_ARCH);
 #ifdef CONFIG_FRAME_POINTER
   printf(" frame_pointer=y");
 #else
@@ -140,7 +166,7 @@ static int kfence_version(void)
   printf("KFENCE VERSION compiler=%s\n", __VERSION__);
 #endif
 #if defined(CONFIG_MM_KFENCE_LEAK) && !defined(CONFIG_DISABLE_PTHREAD)
-  printf("KFENCE VERSION commands=43 kfence_all_items=36 quick_items=6\n");
+  printf("KFENCE VERSION commands=55 kfence_all_items=36 quick_items=6\n");
 #endif
   printf("KFENCE VERSION DONE verdict=INFO\n");
   return EXIT_SUCCESS;
@@ -4039,6 +4065,85 @@ out:
   return leak_verdict("GDEMO", total, 379, ok);
 }
 
+static int leak_fdemo_score(int feats, FAR const int *weights)
+{
+  int score = 0;
+  int i;
+
+  for (i = 0; i < 5; i++)
+    {
+      if ((feats & (1 << i)) != 0)
+        {
+          score += weights[i];
+        }
+    }
+
+  return score;
+}
+
+static bool leak_fdemo_observe(int scan, int expected)
+{
+  struct mm_kfence_leak_observation_s obs;
+  unsigned long long bytes;
+  unsigned int count;
+  unsigned int first;
+  unsigned int epoch;
+  int weights[5];
+  int groups;
+  int pid;
+  int score;
+  int feats;
+  int different = 0;
+  int i;
+
+  groups = mm_kfence_leak_observe_group(0, &obs);
+  if (groups < FDEMO_SITES || mm_kfence_leak_get_weights(weights) != 1 ||
+      mm_kfence_leak_observe_group(-1, &obs) != -EINVAL ||
+      mm_kfence_leak_observe_group(0, NULL) != -EINVAL)
+    {
+      return false;
+    }
+
+  epoch = obs.epoch;
+  for (i = 0; i < groups; i++)
+    {
+      if (mm_kfence_leak_observe_group(i, &obs) != groups ||
+          obs.epoch != epoch || obs.scan_seq != (unsigned int)scan ||
+          mm_kfence_leak_last_group(i, &pid, &count, &bytes, &score,
+                                    &feats, &first) != groups ||
+          obs.pid != pid || obs.count != count || obs.bytes != bytes ||
+          obs.retained_score != score || obs.retained_feats != feats ||
+          obs.first_over_seq != first ||
+          obs.current_score != leak_fdemo_score(obs.current_feats,
+                                                weights) ||
+          obs.retained_score != leak_fdemo_score(obs.retained_feats,
+                                                 weights))
+        {
+          return false;
+        }
+
+      if (obs.current_score != obs.retained_score)
+        {
+          if (obs.current_feats != 1 || obs.current_score != weights[0] ||
+              obs.retained_feats != 7 ||
+              obs.retained_score != weights[0] + weights[1] + weights[2] ||
+              first == 0 || first >= (unsigned int)scan)
+            {
+              return false;
+            }
+
+          different++;
+        }
+    }
+
+  printf("KFENCE LEAK FDEMO observation scan%d groups=%d "
+         "different=%d expected=%d current=%d retained=%d\n",
+         scan, groups, different, expected, weights[0],
+         weights[0] + weights[1] + weights[2]);
+  return different == expected &&
+         mm_kfence_leak_observe_group(groups, &obs) == -EINVAL;
+}
+
 static bool leak_fdemo_scan(FAR int *total, int scan, int warnings,
                             int old, int fresh, int pending)
 {
@@ -4058,7 +4163,8 @@ static bool leak_fdemo_scan(FAR int *total, int scan, int warnings,
          "deferred=%d max_pending_wait=%d\n",
          scan, shown_old, shown_new, deferred, wait);
   return shown_old == old && shown_new == fresh && deferred == pending &&
-         (scan != 3 || wait >= 1);
+         (scan != 3 || wait >= 1) &&
+         leak_fdemo_observe(scan, scan < 3 ? 0 : scan < 5 ? 7 : 2);
 }
 
 /* Five fresh groups grow after seven older warnings were deferred.
@@ -4073,6 +4179,7 @@ static int kfence_leak_fdemo(void)
   };
 
   FAR void **growth = blocks + FDEMO_SITES;
+  struct mm_kfence_leak_observation_s obs;
   int total = 0;
   bool ok;
 
@@ -4090,6 +4197,7 @@ static int kfence_leak_fdemo(void)
        leak_fdemo_scan(&total, 4, 7, 5, 0, 2) &&
        leak_fdemo_scan(&total, 5, 2, 2, 0, 0);
   ok = mm_kfence_leak_stop() == 0 && ok;
+  ok = mm_kfence_leak_observe_group(0, &obs) == -EINVAL && ok;
   leak_cleanup(blocks, 2 * FDEMO_SITES);
   return leak_verdict("FDEMO", total, 33, ok);
 }
@@ -7025,6 +7133,1296 @@ static int kfence_all(int argc, FAR char *argv[])
 #endif
 #endif
 
+#ifdef CONFIG_MM_KFENCE
+
+/* Track the one surviving allocation.  A failed resize leaves the old
+ * block live.  A successful resize transfers ownership to its result.
+ */
+
+static bool matrix_resize(size_t size, bool expect_fail, bool check,
+                          FAR int *cleanups, FAR const char *name)
+{
+  FAR unsigned char *p = malloc(64);
+  FAR unsigned char *q;
+  bool success;
+  bool valid;
+  bool failed;
+
+  if (p == NULL)
+    {
+      return false;
+    }
+
+  memset(p, 0x61, 64);
+  q = realloc(p, size);
+  failed = q == NULL;
+  if (!failed)
+    {
+      p = q;
+    }
+
+  valid = fill_ok(p, 64);
+  success = !failed && valid && check;
+  free(p);
+  (*cleanups)++;
+  printf("KFENCE LEGALFAIL %s q_null=%d cleanups=%d case_reported=%s\n",
+         name, failed, *cleanups, success ? "pass" : "fail");
+  return failed == expect_fail && valid &&
+         success == (!expect_fail && check);
+}
+
+static int kfence_legal_fail(void)
+{
+  unsigned int before = report_total();
+  unsigned int delta;
+  int cleanups = 0;
+  bool ok;
+
+  ok = matrix_resize((size_t)256 * 1024 * 1024, true, true, &cleanups,
+                     "realloc-fail");
+  ok = matrix_resize(4096, false, false, &cleanups, "check-fail") && ok;
+  ok = matrix_resize(65, false, true, &cleanups, "success") && ok;
+  ok = churn(128, 1) && ok;
+  delta = report_total() - before;
+  ok = ok && cleanups == 3 && delta == 0;
+  printf("KFENCE LEGALFAIL DONE cleanups=%d reports_delta=%u verdict=%s\n",
+         cleanups, delta, ok ? "PASS" : "FAIL");
+  return ok ? EXIT_SUCCESS : EXIT_FAILURE;
+}
+
+/* Repeat the normal soak with a new task count on each pass. */
+
+static int kfence_soak_long(int rounds, int seconds)
+{
+  static const int cycle[] =
+  {
+    1, 3, 6, 9, 12
+  };
+
+  unsigned int initial;
+  unsigned int tracked;
+  unsigned int dropped;
+  unsigned int sampled;
+  unsigned int before = report_total();
+  unsigned long long total = 0;
+  int errors = 0;
+  int r;
+
+  if (!mm_kfence_perf_stats(&tracked, &dropped, &sampled, NULL, NULL))
+    {
+      return EXIT_FAILURE;
+    }
+
+  initial = tracked;
+  printf("KFENCE SOAKLONG start rounds=%d seconds=%d "
+         "tasks_cycle=1,3,6,9,12 (expect zero reports)\n", rounds, seconds);
+
+  for (r = 0; r < rounds; r++)
+    {
+      unsigned int prev_tracked = tracked;
+      unsigned int prev_dropped = dropped;
+      unsigned int prev_sampled = sampled;
+      unsigned int delta;
+      unsigned long ops = 0;
+      size_t qbytes = 0;
+      int tasks = cycle[r % 5];
+      int ret;
+      int i;
+      bool ok;
+
+      ret = kfence_soak(seconds, tasks);
+      for (i = 0; i < tasks; i++)
+        {
+          ops += g_soak_workers[i].ops;
+        }
+
+      total += ops;
+      delta = report_total() - before;
+      ok = mm_kfence_perf_stats(&tracked, &dropped, &sampled, NULL,
+                                NULL) && mm_kfence_oom_stats(NULL, &qbytes);
+      ok = ok && ret == 0 && ops > 0 && delta == 0 &&
+           tracked >= prev_tracked && dropped >= prev_dropped &&
+           sampled >= prev_sampled &&
+           qbytes <= CONFIG_MM_KFENCE_QUARANTINE_BUDGET_BYTES;
+
+      printf("KFENCE SOAKLONG round=%d/%d tasks=%d ops=%lu "
+             "tracked_total=%u dropped=%u sampled_out=%u "
+             "qbytes=%zu reports_delta=%u verdict=%s\n",
+             r + 1, rounds, tasks, ops, tracked, dropped, sampled,
+             qbytes, delta, ok ? "PASS" : "FAIL");
+      if (!ok)
+        {
+          errors++;
+          break;
+        }
+    }
+
+  printf("KFENCE SOAKLONG SUMMARY rounds=%d seconds=%d total_ops=%llu "
+         "tracked_delta=%u errors=%d verdict=%s\n",
+         rounds, seconds, total, tracked - initial, errors,
+         errors == 0 ? "PASS" : "FAIL");
+  return errors == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
+}
+
+#ifdef CONFIG_MM_KFENCE_LEAK
+
+/* Exercise bounded growth and reuse under the default scan policy. */
+
+#define LM_CACHE_N    24
+#define LM_WARM_N     16
+#define LM_SAW_N      24
+#define LM_BURST_N    64
+#define LM_CHURN_N    16
+#define LM_VAR_N      12
+#define LM_SITES      16
+#define LM_SITE_N     4
+#define LM_BIG_N      4
+#define LM_POOL_N     32
+#define LM_MALIGN_N   12
+#define LM_CS_N       12
+
+static FAR void *g_lm_cache[LM_CACHE_N];
+static FAR void *g_lm_warm[LM_WARM_N];
+static FAR void *g_lm_saw[LM_SAW_N];
+static FAR void *g_lm_burst[LM_BURST_N];
+static FAR void *g_lm_churn[LM_CHURN_N];
+static FAR void *g_lm_var[LM_VAR_N];
+static FAR void *g_lm_sites[LM_SITES][LM_SITE_N];
+static FAR void *g_lm_big[LM_BIG_N];
+static FAR void *g_lm_pool[LM_POOL_N];
+static FAR void *g_lm_malign[LM_MALIGN_N];
+static FAR void *g_lm_calloc[LM_CS_N];
+static FAR void *g_lm_strdup[LM_CS_N];
+
+/* Distinct writes keep the allocation sites separate with optimization. */
+
+#define LM_ALLOC_FN(name, size, marker) \
+  static noinline_function FAR void *name(void) \
+  { \
+    FAR unsigned char *p = malloc(size); \
+    if (p != NULL) \
+      { \
+        p[0] = marker; \
+        p[1] = (marker) ^ 0x5a; \
+      } \
+    return p; \
+  }
+
+LM_ALLOC_FN(lm_cache_alloc, 256, 0x11)
+LM_ALLOC_FN(lm_warm_alloc, 128, 0x22)
+LM_ALLOC_FN(lm_saw_alloc, 96, 0x33)
+LM_ALLOC_FN(lm_burst_alloc, 64, 0x44)
+LM_ALLOC_FN(lm_churn_alloc, 160, 0x55)
+LM_ALLOC_FN(lm_var_alloc, 64, 0x66)
+LM_ALLOC_FN(lm_big_alloc, 32768, 0x77)
+LM_ALLOC_FN(lm_pool_alloc, 48, 0x18)
+LM_ALLOC_FN(lm_short_alloc, 48, 0x29)
+LM_ALLOC_FN(lm_site0, 80, 0x80)
+LM_ALLOC_FN(lm_site1, 80, 0x81)
+LM_ALLOC_FN(lm_site2, 80, 0x82)
+LM_ALLOC_FN(lm_site3, 80, 0x83)
+LM_ALLOC_FN(lm_site4, 80, 0x84)
+LM_ALLOC_FN(lm_site5, 80, 0x85)
+LM_ALLOC_FN(lm_site6, 80, 0x86)
+LM_ALLOC_FN(lm_site7, 80, 0x87)
+LM_ALLOC_FN(lm_site8, 80, 0x88)
+LM_ALLOC_FN(lm_site9, 80, 0x89)
+LM_ALLOC_FN(lm_site10, 80, 0x8a)
+LM_ALLOC_FN(lm_site11, 80, 0x8b)
+LM_ALLOC_FN(lm_site12, 80, 0x8c)
+LM_ALLOC_FN(lm_site13, 80, 0x8d)
+LM_ALLOC_FN(lm_site14, 80, 0x8e)
+LM_ALLOC_FN(lm_site15, 80, 0x8f)
+
+#undef LM_ALLOC_FN
+
+static FAR void *(* const g_lm_site_fns[LM_SITES])(void) =
+{
+  lm_site0, lm_site1, lm_site2, lm_site3,
+  lm_site4, lm_site5, lm_site6, lm_site7,
+  lm_site8, lm_site9, lm_site10, lm_site11,
+  lm_site12, lm_site13, lm_site14, lm_site15
+};
+
+static noinline_function FAR void *lm_malign_alloc(void)
+{
+  FAR unsigned char *p = memalign(64, 192);
+
+  if (p != NULL)
+    {
+      p[0] = 0x3a;
+      p[1] = 0x3b;
+    }
+
+  return p;
+}
+
+static noinline_function FAR void *lm_calloc_alloc(void)
+{
+  FAR unsigned char *p = calloc(8, 32);
+
+  if (p != NULL)
+    {
+      p[0] = 0x4a;
+    }
+
+  return p;
+}
+
+static noinline_function FAR void *lm_strdup_alloc(void)
+{
+  return strdup("kfence-legal-matrix-stable-string-0123456789");
+}
+
+static noinline_function FAR void *lm_var_realloc(FAR void *p, size_t n)
+{
+  FAR unsigned char *q = realloc(p, n);
+
+  if (q != NULL)
+    {
+      q[0] = 0x66;
+      q[1] = 0x3c;
+    }
+
+  return q;
+}
+
+static void lm_free_range(FAR void **arr, int first, int last)
+{
+  int i;
+
+  for (i = first; i < last; i++)
+    {
+      free(arr[i]);
+      arr[i] = NULL;
+    }
+}
+
+static void lm_cleanup(void)
+{
+  int i;
+
+  lm_free_range(g_lm_cache, 0, LM_CACHE_N);
+  lm_free_range(g_lm_warm, 0, LM_WARM_N);
+  lm_free_range(g_lm_saw, 0, LM_SAW_N);
+  lm_free_range(g_lm_burst, 0, LM_BURST_N);
+  lm_free_range(g_lm_churn, 0, LM_CHURN_N);
+  lm_free_range(g_lm_var, 0, LM_VAR_N);
+  lm_free_range(g_lm_big, 0, LM_BIG_N);
+  lm_free_range(g_lm_pool, 0, LM_POOL_N);
+  lm_free_range(g_lm_malign, 0, LM_MALIGN_N);
+  lm_free_range(g_lm_calloc, 0, LM_CS_N);
+  lm_free_range(g_lm_strdup, 0, LM_CS_N);
+
+  for (i = 0; i < LM_SITES; i++)
+    {
+      lm_free_range(g_lm_sites[i], 0, LM_SITE_N);
+    }
+}
+
+static bool lm_scan(int scan_no, FAR int *peak, FAR int *total)
+{
+  int warnings = mm_kfence_leak_scan();
+  int max_score = 0;
+  int groups = 0;
+  int idx;
+
+  for (idx = 0; ; idx++)
+    {
+      unsigned int count;
+      unsigned long long bytes;
+      int score;
+
+      if (mm_kfence_leak_last_group(idx, NULL, &count,
+                                    &bytes, &score,
+                                    NULL, NULL) < 0)
+        {
+          break;
+        }
+
+      groups++;
+
+      if (score > max_score)
+        {
+          max_score = score;
+        }
+    }
+
+  printf("KFENCE LEGALMATRIX scan=%d groups=%d warnings=%d "
+         "max_score=%d threshold=60 verdict=%s\n",
+         scan_no, groups, warnings, max_score,
+         (warnings == 0 && max_score <= 60 &&
+          (scan_no == 5 || groups > 0)) ?
+         "PASS" : "FAIL");
+  if (warnings < 0 || (scan_no < 5 && groups == 0))
+    {
+      return false;
+    }
+
+  *peak = max_score > *peak ? max_score : *peak;
+  *total += warnings;
+  return true;
+}
+
+static bool lm_turnover(int phase)
+{
+  int i;
+
+  for (i = 0; i < LM_CHURN_N / 2; i++)
+    {
+      int slot = (phase * (LM_CHURN_N / 2) + i) % LM_CHURN_N;
+
+      free(g_lm_churn[slot]);
+      g_lm_churn[slot] = lm_churn_alloc();
+      if (g_lm_churn[slot] == NULL)
+        {
+          return false;
+        }
+    }
+
+  for (i = 0; i < 200; i++)
+    {
+      FAR void *p = lm_short_alloc();
+
+      if (p == NULL)
+        {
+          return false;
+        }
+
+      free(p);
+    }
+
+  return true;
+}
+
+static bool lm_resize(size_t size)
+{
+  int i;
+
+  for (i = 0; i < LM_VAR_N; i++)
+    {
+      FAR void *tmp = lm_var_realloc(g_lm_var[i], size);
+
+      if (tmp == NULL)
+        {
+          return false;
+        }
+
+      g_lm_var[i] = tmp;
+    }
+
+  return true;
+}
+
+static bool lm_fill(FAR void **arr, int n, FAR void *(*allocfn)(void))
+{
+  int i;
+
+  for (i = 0; i < n; i++)
+    {
+      arr[i] = allocfn();
+      if (arr[i] == NULL)
+        {
+          return false;
+        }
+    }
+
+  return true;
+}
+
+static int kfence_legal_matrix(void)
+{
+  unsigned int before[NFAULTS];
+  unsigned int after[NFAULTS];
+  int total_warnings = 0;
+  int peak_score = 0;
+  int errors = 0;
+  int verbose;
+  int i;
+
+  reports(before);
+  if (CONFIG_MM_KFENCE_SAMPLE_N != 1 ||
+      CONFIG_MM_KFENCE_LEAK_THRESHOLD != 60 ||
+      mm_kfence_leak_try_start(-1) < 0)
+    {
+      printf("KFENCE LEGALMATRIX ABORT check sampling, threshold, epoch\n");
+      return EXIT_FAILURE;
+    }
+
+  verbose = mm_kfence_leak_set_verbose(0);
+  if (verbose < 0)
+    {
+      mm_kfence_leak_stop();
+      return EXIT_FAILURE;
+    }
+
+  /* Populate the baseline, including a short allocation at each site. */
+
+  if (!lm_fill(g_lm_cache, LM_CACHE_N, lm_cache_alloc) ||
+      !lm_fill(g_lm_warm, 4, lm_warm_alloc) ||
+      !lm_fill(g_lm_saw, 8, lm_saw_alloc) ||
+      !lm_fill(g_lm_burst, LM_BURST_N, lm_burst_alloc) ||
+      !lm_fill(g_lm_churn, LM_CHURN_N, lm_churn_alloc) ||
+      !lm_fill(g_lm_var, LM_VAR_N, lm_var_alloc) ||
+      !lm_fill(g_lm_big, LM_BIG_N, lm_big_alloc) ||
+      !lm_fill(g_lm_pool, LM_POOL_N, lm_pool_alloc) ||
+      !lm_fill(g_lm_malign, LM_MALIGN_N, lm_malign_alloc) ||
+      !lm_fill(g_lm_calloc, LM_CS_N, lm_calloc_alloc) ||
+      !lm_fill(g_lm_strdup, LM_CS_N, lm_strdup_alloc))
+    {
+      goto abort;
+    }
+
+  for (i = 0; i < LM_SITES; i++)
+    {
+      if (!lm_fill(g_lm_sites[i], LM_SITE_N, g_lm_site_fns[i]))
+        {
+          goto abort;
+        }
+    }
+
+  printf("KFENCE LEGALMATRIX start shapes=12 scans=5 "
+         "(expect warnings=0 max_score<=60)\n");
+  if (!lm_scan(1, &peak_score, &total_warnings))
+    {
+      goto abort;
+    }
+
+  /* Age the baseline past the 2 s age feature, then the
+   * first mutation interval: warmup grows, sawtooth grows,
+   * burst released, varsize grows by realloc, churn turns
+   * over half its ring, short-lived traffic in between.
+   */
+
+  usleep(2200000);
+
+  if (!lm_fill(&g_lm_warm[4], LM_WARM_N - 4, lm_warm_alloc) ||
+      !lm_fill(&g_lm_saw[8], LM_SAW_N - 8, lm_saw_alloc))
+    {
+      goto abort;
+    }
+
+  lm_free_range(g_lm_burst, 0, LM_BURST_N);
+  if (!lm_turnover(0) || !lm_resize(512))
+    {
+      goto abort;
+    }
+
+  if (!lm_scan(2, &peak_score, &total_warnings))
+    {
+      goto abort;
+    }
+
+  /* Second interval: warmup stable, sawtooth falls back,
+   * pool releases half, churn turns over the other half.
+   */
+
+  lm_free_range(g_lm_saw, 8, LM_SAW_N);
+  lm_free_range(g_lm_pool, LM_POOL_N / 2, LM_POOL_N);
+  if (!lm_turnover(1))
+    {
+      goto abort;
+    }
+
+  if (!lm_scan(3, &peak_score, &total_warnings))
+    {
+      goto abort;
+    }
+
+  /* Third interval: sawtooth grows again (isolated growth
+   * interval -- streak must not reach 2), pool empties,
+   * varsize shrinks back.
+   */
+
+  if (!lm_fill(&g_lm_saw[8], LM_SAW_N - 8, lm_saw_alloc))
+    {
+      goto abort;
+    }
+
+  lm_free_range(g_lm_pool, 0, LM_POOL_N / 2);
+  if (!lm_turnover(2) || !lm_resize(64))
+    {
+      goto abort;
+    }
+
+  if (!lm_scan(4, &peak_score, &total_warnings))
+    {
+      goto abort;
+    }
+
+  /* Cleanup inside the epoch, final scan on empty shapes. */
+
+  lm_cleanup();
+  if (!lm_scan(5, &peak_score, &total_warnings))
+    {
+      goto abort;
+    }
+
+  mm_kfence_leak_stop();
+  mm_kfence_leak_set_verbose(verbose);
+
+  fuzz_flush_quarantine();
+  reports(after);
+
+  if (total_warnings != 0 || peak_score > 60 ||
+      memcmp(before, after, sizeof(before)) != 0)
+    {
+      errors++;
+    }
+
+  printf("KFENCE LEGALMATRIX SUMMARY shapes=12 scans=5 "
+         "warnings=%d peak_score=%d threshold=60 "
+         "overflow_delta=%u uaf_delta=%u "
+         "doublefree_delta=%u verdict=%s\n",
+         total_warnings, peak_score,
+         after[OVERFLOW] - before[OVERFLOW], after[UAF] - before[UAF],
+         after[DOUBLE_FREE] - before[DOUBLE_FREE],
+         errors == 0 ? "PASS" : "FAIL");
+  return errors == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
+
+abort:
+  lm_cleanup();
+  mm_kfence_leak_stop();
+  mm_kfence_leak_set_verbose(verbose);
+  printf("KFENCE LEGALMATRIX ABORT incomplete workload\n");
+  return EXIT_FAILURE;
+}
+
+static int g_bm_pass;
+static int g_bm_total;
+
+static void bm_case(FAR const char *name, int ok)
+{
+  g_bm_total++;
+  if (ok)
+    {
+      g_bm_pass++;
+    }
+
+  printf("KFENCE BRANCHMATRIX %s %s\n", name,
+         ok ? "PASS" : "FAIL");
+}
+
+static noinline_function FAR void *bm_realloc(FAR void *p, size_t n)
+{
+  return realloc(p, n);
+}
+
+static noinline_function FAR void *bm_grow_alloc(size_t n)
+{
+  FAR unsigned char *p = malloc(n);
+
+  if (p != NULL)
+    {
+      p[0] = 0x5b;
+      p[n - 1] = 0x5c;
+    }
+
+  return p;
+}
+
+static int kfence_branch_matrix(void)
+{
+  unsigned int ov0;
+  unsigned int uaf0;
+  unsigned int df0;
+  unsigned int ov1;
+  unsigned int uaf1;
+  unsigned int df1;
+  unsigned int ov2;
+  unsigned int uaf2;
+  unsigned int df2;
+  int prev_override;
+  int prev_verbose;
+  int orig_w[5];
+  int w[5];
+  int i;
+  int ok;
+  FAR unsigned char *p;
+  FAR unsigned char *q;
+
+  if (!oom_config() || CONFIG_MM_KFENCE_LEAK_THRESHOLD != 60 ||
+      mm_kfence_leak_is_active() != 0 ||
+      !mm_kfence_counters(NULL, &ov0, &uaf0, &df0) ||
+      mm_kfence_leak_get_weights(orig_w) != 1)
+    {
+      printf("KFENCE BRANCHMATRIX ABORT check config and epoch\n");
+      return EXIT_FAILURE;
+    }
+
+  prev_verbose = mm_kfence_leak_set_verbose(0);
+  if (prev_verbose < 0)
+    {
+      return EXIT_FAILURE;
+    }
+
+  g_bm_pass = 0;
+  g_bm_total = 0;
+  prev_override = mm_kfence_perf_set_sample_override(1);
+  printf("KFENCE BRANCHMATRIX start (expect legal delta=0, "
+         "positive overflow=1 uaf=2 doublefree=1)\n");
+
+  /* Allocation sizes. */
+
+  p = malloc(0);
+  q = malloc(0);
+
+  /* NULL or a unique tracked pointer are both legal; two
+   * live zero-size allocations must not alias.
+   */
+
+  ok = (p == NULL || mm_kfence_is_tracked(p)) &&
+       (q == NULL || mm_kfence_is_tracked(q)) &&
+       (p == NULL || q == NULL || p != q);
+  bm_case("malloc-zero", ok);
+  free(p);
+  free(q);
+
+  {
+    unsigned int fov;
+    unsigned int fuaf;
+    unsigned int fdf;
+
+    mm_kfence_counters(NULL, &fov, &fuaf, &fdf);
+    free(NULL);
+    p = malloc(64);
+    ok = p != NULL && mm_kfence_is_tracked(p);
+    if (p != NULL)
+      {
+        p[0] = 0x60;
+        free(p);
+      }
+
+    mm_kfence_counters(NULL, &ov1, &uaf1, &df1);
+    ok = ok && ov1 == fov && uaf1 == fuaf && df1 == fdf;
+    bm_case("free-null", ok);
+  }
+
+  {
+    static const size_t sizes[] =
+    {
+      1, 16, 16383, 16384, 16385, 32768
+    };
+
+    size_t j;
+
+    ok = 1;
+    for (j = 0; j < sizeof(sizes) / sizeof(sizes[0]); j++)
+      {
+        p = malloc(sizes[j]);
+        if (p == NULL)
+          {
+            ok = 0;
+            break;
+          }
+
+        p[0] = 0x61;
+        p[sizes[j] - 1] = 0x62;
+        if (mm_kfence_is_tracked(p) && malloc_size(p) != sizes[j])
+          {
+            ok = 0;
+          }
+
+        free(p);
+      }
+
+    bm_case("malloc-size-edges", ok);
+  }
+
+  p = malloc((size_t)256 * 1024 * 1024);
+  bm_case("malloc-huge-fails", p == NULL);
+  free(p);
+
+  {
+    volatile size_t huge = (size_t)-1 - 16;
+
+    p = malloc(huge);
+    bm_case("malloc-overflow-size-fails", p == NULL);
+    free(p);
+  }
+
+  p = calloc(0, 32);
+  q = calloc(32, 0);
+  ok = (p == NULL || mm_kfence_is_tracked(p)) &&
+       (q == NULL || mm_kfence_is_tracked(q)) &&
+       (p == NULL || q == NULL || p != q);
+  bm_case("calloc-zero-sides", ok);
+  free(p);
+  free(q);
+
+  {
+    volatile size_t huge_n = (size_t)-1 / 4 + 1;
+
+    p = calloc(huge_n, 4);
+    bm_case("calloc-overflow-fails", p == NULL);
+    free(p);
+  }
+
+  p = calloc(16, 16);
+  ok = p != NULL;
+  if (ok)
+    {
+      for (i = 0; i < 256; i++)
+        {
+          if (p[i] != 0)
+            {
+              ok = 0;
+            }
+        }
+    }
+
+  bm_case("calloc-zero-filled", ok);
+  free(p);
+
+  {
+    FAR char *empty = strdup("");
+    FAR char *zero = strndup("branch-matrix", 0);
+    FAR char *shortstr;
+
+    ok = empty != NULL && empty[0] == '\0' &&
+         zero != NULL && zero[0] == '\0';
+    bm_case("strdup-empty-strndup-zero", ok);
+    free(empty);
+    free(zero);
+    shortstr = strndup("branch-matrix", 6);
+    ok = shortstr != NULL && strcmp(shortstr, "branch") == 0;
+    bm_case("strndup-truncates", ok);
+    free(shortstr);
+  }
+
+  /* Memalign edges. */
+
+  {
+    static const size_t aligns[] =
+    {
+      1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 4096
+    };
+
+    size_t j;
+
+    ok = 1;
+    for (j = 0; j < sizeof(aligns) / sizeof(aligns[0]); j++)
+      {
+        p = memalign(aligns[j], 100);
+        if (p == NULL || (uintptr_t)p % aligns[j] != 0)
+          {
+            ok = 0;
+          }
+
+        if (p != NULL)
+          {
+            memset(p, 0x63, 100);
+            free(p);
+          }
+      }
+
+    bm_case("memalign-alignments", ok);
+  }
+
+  p = memalign(3, 64);
+  bm_case("memalign-non-pow2-fails", p == NULL);
+  free(p);
+  p = memalign((size_t)-1 / 2, 64);
+  bm_case("memalign-huge-align-fails", p == NULL);
+  free(p);
+  p = memalign(64, 0);
+  ok = p == NULL ||
+       ((uintptr_t)p % 64 == 0 && mm_kfence_is_tracked(p));
+  bm_case("memalign-zero-size", ok);
+  free(p);
+  p = memalign(64, 16385);
+  ok = p != NULL && (uintptr_t)p % 64 == 0;
+  if (p != NULL)
+    {
+      p[0] = 0x64;
+      p[16384] = 0x65;
+      free(p);
+    }
+
+  bm_case("memalign-big-size", ok);
+  p = memalign(64, (size_t)256 * 1024 * 1024);
+  bm_case("memalign-huge-size-fails", p == NULL);
+  free(p);
+
+  /* Realloc edges. */
+
+  p = bm_realloc(NULL, 0);
+
+  /* No byte write here: a tracked zero-size block's canary
+   * sits at offset 0, so writing p[0] is a real overflow
+   * report (measured), not a legal touch.
+   */
+
+  ok = p == NULL || mm_kfence_is_tracked(p);
+  bm_case("realloc-null-zero", ok);
+  free(p);
+
+  p = malloc(64);
+  ok = p != NULL;
+  if (ok)
+    {
+      memset(p, 0x66, 64);
+      q = bm_realloc(p, 64);           /* same size */
+      ok = q != NULL && pressure_check(q, 64, 0x66);
+      p = q != NULL ? q : p;
+      q = bm_realloc(p, 1);            /* shrink to minimum */
+      ok = ok && q != NULL && q[0] == 0x66;
+      p = q != NULL ? q : p;
+      q = bm_realloc(p, 16385);        /* grow past quarantine cap */
+      ok = ok && q != NULL;
+      p = q != NULL ? q : p;
+      if (q != NULL)
+        {
+          p[16384] = 0x67;
+        }
+
+      q = bm_realloc(p, (size_t)256 * 1024 * 1024);
+      ok = ok && q == NULL;
+      free(q != NULL ? q : p);
+    }
+
+  bm_case("realloc-same-shrink-grow-fail", ok);
+
+  /* Untracked lifecycle: bypass-allocated block reallocs and
+   * frees through the untracked sides.
+   */
+
+  mm_kfence_perf_set_sample_override(-1);
+  p = malloc(64);
+  ok = p != NULL && !mm_kfence_is_tracked(p);
+  if (p != NULL)
+    {
+      memset(p, 0x68, 64);
+      q = bm_realloc(p, 512);
+      ok = ok && q != NULL && pressure_check(q, 64, 0x68);
+      p = q != NULL ? q : p;
+      q = bm_realloc(p, 32);
+      ok = ok && q != NULL;
+      p = q != NULL ? q : p;
+      free(p);
+    }
+
+  bm_case("realloc-untracked", ok);
+  mm_kfence_perf_set_sample_override(1);
+
+  /* Sampling decisions. */
+
+  mm_kfence_perf_set_sample_override(-1);
+  p = malloc(64);
+  ok = p != NULL && !mm_kfence_is_tracked(p) &&
+       mm_kfence_perf_decide_once() == 0;
+  free(p);
+  bm_case("sample-bypass", ok);
+
+  mm_kfence_perf_set_sample_override(1);
+  p = malloc(64);
+  ok = p != NULL && mm_kfence_is_tracked(p) &&
+       mm_kfence_perf_decide_once() == 1;
+  free(p);
+  bm_case("sample-full", ok);
+
+  /* Align to a whole sample block before counting decisions. */
+
+  mm_kfence_perf_set_sample_override(2);
+
+  {
+    int hits = 0;
+
+    if (mm_kfence_sample_tick() % 2 != 0)
+      {
+        mm_kfence_perf_decide_once();
+      }
+
+    for (i = 0; i < 200; i++)
+      {
+        hits += mm_kfence_perf_decide_once();
+      }
+
+    printf("KFENCE BRANCHMATRIX sample-cadence2 hits=%d/200\n",
+           hits);
+    bm_case("sample-cadence2", hits == 100);
+  }
+
+  /* A large interval bypasses the cached sampling position. */
+
+  mm_kfence_perf_set_sample_override(100000);
+
+  {
+    int hits = 0;
+    unsigned int tick;
+    unsigned int expect;
+
+    for (i = 0; i < 100000 && mm_kfence_sample_tick() % 100000; i++)
+      {
+        mm_kfence_perf_decide_once();
+      }
+
+    tick = mm_kfence_sample_tick();
+    expect = mm_kfence_sample_offset(tick / 100000, 100000) < 10
+             ? 1 : 0;
+    for (i = 0; i < 10; i++)
+      {
+        hits += mm_kfence_perf_decide_once();
+      }
+
+    bm_case("sample-cadence-cache-skip",
+            tick % 100000 == 0 && hits == (int)expect);
+  }
+
+  mm_kfence_perf_set_sample_override(1);
+  ok = mm_kfence_sample_offset(7, 1) == 0 &&
+       mm_kfence_sample_offset(7, 2) < 2 &&
+       mm_kfence_sample_offset(123, 1000) < 1000 &&
+       mm_kfence_sample_offset(123, 1000) ==
+         mm_kfence_sample_offset(123, 1000) &&
+       mm_kfence_sample_offset(9, 100000) < 100000;
+  bm_case("sample-offset-rule", ok);
+
+  /* Fill the quarantine at full tracking, then retry one sparse request.
+   * Retry must reuse the sampling decision of the initial allocation.
+   */
+
+  {
+    FAR void *qblk[OOM_BLOCKS];
+    FAR void *big = NULL;
+    FAR void *retry = NULL;
+    struct mallinfo mi;
+    unsigned int drained0 = 0;
+    unsigned int drained1 = 0;
+    unsigned int tick0;
+    unsigned int tick1;
+    int filled = 1;
+
+    memset(qblk, 0, sizeof(qblk));
+    mm_kfence_perf_set_sample_override(1);
+    for (i = 0; i < OOM_BLOCKS; i++)
+      {
+        qblk[i] = malloc(OOM_SIZE);
+        if (qblk[i] == NULL || !mm_kfence_is_tracked(qblk[i]))
+          {
+            filled = 0;
+            break;
+          }
+
+        memset(qblk[i], 0x40 + i, OOM_SIZE);
+      }
+
+    for (i = 0; i < OOM_BLOCKS; i++)
+      {
+        if (qblk[i] != NULL)
+          {
+            free(qblk[i]);
+          }
+      }
+
+    mi = mallinfo();
+    ok = filled && mi.mxordblk >= 1024 * 1024;
+    if (ok)
+      {
+        big = malloc((size_t)mi.mxordblk - 256 * 1024);
+        ok = big != NULL;
+      }
+
+    if (ok)
+      {
+        memset(big, 0x5a, 4096);
+        mm_kfence_oom_stats(&drained0, NULL);
+        mm_kfence_perf_set_sample_override(1000);
+        tick0 = mm_kfence_sample_tick();
+        retry = malloc(OOM_RETRY);
+        tick1 = mm_kfence_sample_tick();
+        mm_kfence_oom_stats(&drained1, NULL);
+        printf("KFENCE BRANCHMATRIX oom-retry tick_delta=%u "
+               "drained_delta=%u retry=%s\n",
+               tick1 - tick0, drained1 - drained0,
+               retry != NULL ? "ok" : "null");
+        ok = retry != NULL && drained1 > drained0 &&
+             tick1 - tick0 == 1;
+      }
+
+    free(retry);
+    free(big);
+    mm_kfence_perf_set_sample_override(1);
+    bm_case("sample-oom-retry-single-tick", ok);
+  }
+
+  /* Weight limits and restoration. */
+
+  bm_case("weights-get-null", mm_kfence_leak_get_weights(NULL) == -EINVAL);
+  ok = mm_kfence_leak_get_weights(w) == 1 &&
+       w[0] == orig_w[0] && w[4] == orig_w[4];
+  bm_case("weights-get", ok);
+  ok = mm_kfence_leak_set_weights(-1, 30, 20, 30, 20) == -EINVAL &&
+       mm_kfence_leak_set_weights(20, 101, 20, 30, 20) == -EINVAL &&
+       mm_kfence_leak_set_weights(20, 30, -1, 30, 20) == -EINVAL &&
+       mm_kfence_leak_set_weights(20, 30, 20, 101, 20) == -EINVAL &&
+       mm_kfence_leak_set_weights(20, 30, 20, 30, -1) == -EINVAL;
+  mm_kfence_leak_get_weights(w);
+  ok = ok && w[0] == orig_w[0] && w[1] == orig_w[1] &&
+       w[2] == orig_w[2] && w[3] == orig_w[3] &&
+       w[4] == orig_w[4];
+  bm_case("weights-invalid-rejected-unchanged", ok);
+  ok = mm_kfence_leak_set_weights(0, 0, 0, 0, 0) == 1 &&
+       mm_kfence_leak_get_weights(w) == 1 &&
+       w[0] == 0 && w[1] == 0 && w[2] == 0 && w[3] == 0 &&
+       w[4] == 0 &&
+       mm_kfence_leak_set_weights(100, 100, 100, 100, 100) == 1 &&
+       mm_kfence_leak_get_weights(w) == 1 &&
+       w[0] == 100 && w[1] == 100 && w[2] == 100 &&
+       w[3] == 100 && w[4] == 100 &&
+       mm_kfence_leak_set_weights(orig_w[0], orig_w[1], orig_w[2],
+                                  orig_w[3], orig_w[4]) == 1 &&
+       mm_kfence_leak_get_weights(w) == 1 &&
+       w[0] == orig_w[0] && w[1] == orig_w[1] &&
+       w[2] == orig_w[2] && w[3] == orig_w[3] &&
+       w[4] == orig_w[4];
+  bm_case("weights-boundaries-restored", ok);
+
+  /* Inactive scan, log level and task filter. */
+
+  mm_kfence_leak_stop();
+  bm_case("leak-scan-inactive",
+          mm_kfence_leak_is_active() == 0 &&
+          mm_kfence_leak_scan() == -ENOENT);
+
+  {
+    int prev_v = mm_kfence_leak_set_verbose(1);
+    int back_v = mm_kfence_leak_set_verbose(0);
+
+    bm_case("leak-verbose-toggle", back_v == 1 &&
+            mm_kfence_leak_set_verbose(prev_v) == 0);
+  }
+
+  /* Large objects are counted before applying the PID filter. */
+
+  mm_kfence_leak_start(999999);
+  p = malloc(64);
+  q = malloc(32768);
+  if (p != NULL && q != NULL)
+    {
+      /* Touch both blocks: an unused malloc/free pair is
+       * elided at O2 and the epoch would see nothing.
+       */
+
+      p[0] = 0x6d;
+      q[0] = 0x6e;
+      q[32767] = 0x6f;
+    }
+
+  ok = p != NULL && q != NULL && p[0] == 0x6d &&
+       q[32767] == 0x6f &&
+       mm_kfence_leak_is_active() == 1 &&
+       mm_kfence_leak_scan() == 0;
+
+  {
+    int big_n = -1;
+    unsigned long long big_b = 0;
+
+    mm_kfence_leak_last_big(&big_n, &big_b);
+    ok = ok && big_n == 1 && big_b == 32768;
+    ok = ok && mm_kfence_leak_last_group(0, NULL, NULL, NULL,
+                                         NULL, NULL, NULL) == -EINVAL;
+    ok = ok && mm_kfence_leak_last_group(-1, NULL, NULL, NULL,
+                                         NULL, NULL, NULL) == -EINVAL;
+  }
+
+  bm_case("leak-pid-exclude-big-hint", ok);
+  free(p);
+  free(q);
+  mm_kfence_leak_stop();
+
+  /* Grow twice in the same epoch to test repeat suppression. */
+
+  {
+    FAR void *grow[24];
+    int warn1;
+    int warn2;
+    int suppressed;
+
+    mm_kfence_leak_set_verbose(0);
+    mm_kfence_leak_start((int)getpid());
+    for (i = 0; i < 4; i++)
+      {
+        grow[i] = bm_grow_alloc(64);
+      }
+
+    ok = mm_kfence_leak_scan() == 0;
+    usleep(2200000);
+    for (i = 4; i < 16; i++)
+      {
+        grow[i] = bm_grow_alloc(256);
+      }
+
+    warn1 = mm_kfence_leak_scan();
+
+    {
+      int pid = -1;
+      unsigned int count = 0;
+      unsigned long long bytes = 0;
+      int score = 0;
+      int feats = 0;
+      unsigned int first_over = 0;
+      int groups = mm_kfence_leak_last_group(0, &pid, &count,
+                                             &bytes, &score,
+                                             &feats, &first_over);
+
+      ok = ok && groups >= 1 && pid == (int)getpid() &&
+           count == 16 && bytes == 3328 && score > 60 && feats != 0 &&
+           first_over == 2;
+      ok = ok && mm_kfence_leak_last_group(9999, NULL, NULL,
+                                           NULL, NULL, NULL,
+                                           NULL) == -EINVAL;
+    }
+
+    for (i = 16; i < 24; i++)
+      {
+        grow[i] = bm_grow_alloc(256);
+        ok = ok && grow[i] != NULL;
+      }
+
+    warn2 = mm_kfence_leak_scan();
+    suppressed = mm_kfence_leak_last_suppressed();
+    printf("KFENCE BRANCHMATRIX leak-warn warn1=%d warn2=%d "
+           "suppressed=%d\n", warn1, warn2, suppressed);
+    bm_case("leak-warn-group-readback", ok && warn1 >= 1);
+    bm_case("leak-warn-suppressed-repeat",
+            ok && warn2 >= 1 && suppressed >= 1);
+    for (i = 0; i < 24; i++)
+      {
+        free(grow[i]);
+      }
+
+    mm_kfence_leak_stop();
+  }
+
+  /* Optional outputs and report snapshots. */
+
+  {
+    unsigned int a = 0;
+    unsigned int b = 0;
+    unsigned int c = 0;
+    unsigned int d = 0;
+    size_t qb = 0;
+    int e = 0;
+    int f = 0;
+    int g = 0;
+    int h = 0;
+
+    ok = mm_kfence_counters(NULL, NULL, NULL, NULL) == 1 &&
+         mm_kfence_counters(&a, NULL, NULL, NULL) == 1 &&
+         mm_kfence_table_stats(NULL, NULL, NULL) == 1 &&
+         mm_kfence_table_stats(&a, &b, &c) == 1 &&
+         mm_kfence_oom_stats(NULL, NULL) == 1 &&
+         mm_kfence_oom_stats(&a, &qb) == 1 &&
+         mm_kfence_realloc_stats(NULL, NULL, NULL, NULL) == 1 &&
+         mm_kfence_realloc_stats(&a, &b, &c, &d) == 1 &&
+         mm_kfence_perf_stats(NULL, NULL, NULL, NULL, NULL) == 1 &&
+         mm_kfence_perf_stats(&a, &b, &c, &e, &f) == 1 &&
+         mm_kfence_leak_scan_stats(NULL, NULL, NULL, NULL) == 1 &&
+         mm_kfence_leak_scan_stats(&e, &f, &g, &h) == 1 &&
+         mm_kfence_leak_last_big(NULL, NULL) == 1 &&
+         mm_kfence_realloc_stats(&a, NULL, NULL, NULL) == 1;
+    bm_case("introspect-null-outputs", ok);
+  }
+
+  {
+    char stackbuf[32];
+    struct mm_kfence_last_s last;
+    unsigned int seq;
+    int ret;
+
+    p = malloc(64);
+    ok = p != NULL && mm_kfence_is_tracked(p) &&
+         !mm_kfence_is_tracked(NULL) &&
+         !mm_kfence_is_tracked(stackbuf) &&
+         mm_kfence_perf_probe_absent_once(NULL) == 1 &&
+         mm_kfence_perf_probe_absent_once(p) == 0 &&
+         mm_kfence_perf_counter_once() == 1 &&
+         mm_kfence_perf_capture_bt_once() >= 0;
+    free(p);
+    bm_case("introspect-tracked-probe", ok);
+
+    /* A snapshot may be absent on the first call after boot. */
+
+    seq = mm_kfence_report_seq();
+    ret = mm_kfence_report_last(&last);
+    ok = (ret == 0 || (ret == 1 && last.seq == seq)) &&
+         mm_kfence_report_last(NULL) == -EINVAL &&
+         mm_kfence_report_match(NULL, 1, seq) == 0 &&
+         mm_kfence_report_match(stackbuf, 99, seq) == 0 &&
+         mm_kfence_report_match(stackbuf, 1, seq + 1) == -EOVERFLOW;
+    bm_case("introspect-report-args", ok);
+  }
+
+  {
+    unsigned int tov;
+    unsigned int tuaf;
+    unsigned int tdf;
+
+    mm_kfence_counters(NULL, &tov, &tuaf, &tdf);
+    mm_kfence_stats();
+    mm_kfence_objects();
+    mm_kfence_counters(NULL, &ov1, &uaf1, &df1);
+    bm_case("introspect-stats-objects",
+            ov1 == tov && uaf1 == tuaf && df1 == tdf);
+  }
+
+  /* Include delayed reports in the legal workload delta. */
+
+  fuzz_flush_quarantine();
+  mm_kfence_counters(NULL, &ov1, &uaf1, &df1);
+  bm_case("legal-zero-report-delta",
+          ov1 == ov0 && uaf1 == uaf0 && df1 == df0);
+
+  /* Reuse the same positive controls and report accounting as inject. */
+
+  mm_kfence_counters(NULL, &ov1, &uaf1, &df1);
+  p = malloc(32);
+  ok = p != NULL && mm_kfence_is_tracked(p);
+  if (ok)
+    {
+      memset(p, 0x69, 32);
+      test_write(p, 32);
+    }
+
+  free(p);
+  bm_case("positive-overflow-canary", ok);
+  bm_case("positive-uaf-exact-region", kfence_report() == EXIT_SUCCESS);
+
+  p = malloc(64);
+  ok = p != NULL && mm_kfence_is_tracked(p);
+  if (ok)
+    {
+      memset(p, 0x6c, 64);
+      test_release(p);
+    }
+
+  test_release(p);
+  bm_case("positive-doublefree", ok);
+
+  fuzz_flush_quarantine();
+  fuzz_flush_quarantine();
+  mm_kfence_counters(NULL, &ov2, &uaf2, &df2);
+  ok = ov2 - ov1 == 1 && uaf2 - uaf1 == 2 && df2 - df1 == 1;
+  printf("KFENCE BRANCHMATRIX positive-delta overflow=%u "
+         "uaf=%u doublefree=%u (expect 1/2/1)\n",
+         ov2 - ov1, uaf2 - uaf1, df2 - df1);
+  bm_case("positive-exact-deltas", ok);
+
+  mm_kfence_perf_set_sample_override(prev_override);
+  ok = mm_kfence_leak_set_verbose(prev_verbose) >= 0;
+  ok = mm_kfence_leak_set_weights(orig_w[0], orig_w[1], orig_w[2],
+                                  orig_w[3], orig_w[4]) == 1 && ok;
+  ok = ok && g_bm_total == 43 && g_bm_pass == g_bm_total;
+  printf("KFENCE BRANCHMATRIX SUMMARY pass=%d/%d verdict=%s\n",
+         g_bm_pass, g_bm_total,
+         ok ? "PASS" : "FAIL");
+  return ok ? EXIT_SUCCESS : EXIT_FAILURE;
+}
+
+#endif /* CONFIG_MM_KFENCE_LEAK */
+#endif /* CONFIG_MM_KFENCE */
+
 /****************************************************************************
  * Public Functions
  ****************************************************************************/
@@ -7045,6 +8443,56 @@ int main(int argc, FAR char *argv[])
 
   int seconds = 10;
   int workers = 6;
+#endif
+
+#ifdef CONFIG_MM_KFENCE
+  if (argc == 2 && strcmp(argv[1], "legal-fail") == 0)
+    {
+      return kfence_legal_fail();
+    }
+
+  if (argc >= 2 && argc <= 4 && strcmp(argv[1], "soak-long") == 0)
+    {
+      int rounds = 6;
+      int duration = 5;
+
+      if ((argc > 2 && !parse_number(argv[2], 1, 60, &rounds)) ||
+          (argc > 3 && !parse_number(argv[3], 1, 600, &duration)))
+        {
+          return EXIT_FAILURE;
+        }
+
+      return kfence_soak_long(rounds, duration);
+    }
+
+#ifdef CONFIG_MM_KFENCE_LEAK
+  if (argc == 2 && strcmp(argv[1], "legal-matrix") == 0)
+    {
+      return kfence_legal_matrix();
+    }
+
+  if (argc == 2 && strcmp(argv[1], "branch-matrix") == 0)
+    {
+      return kfence_branch_matrix();
+    }
+#endif
+#endif
+
+#ifdef CONFIG_MM_KFENCE_LEAK
+  if (argc >= 2)
+    {
+      int status = kfence_review_command(argc, argv);
+
+      if (status == -ENODATA)
+        {
+          return kfence_leak_demo(false);
+        }
+
+      if (status != -ENOENT)
+        {
+          return status;
+        }
+    }
 #endif
 
   if (argc == 2 && strcmp(argv[1], "help") == 0)

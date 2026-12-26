@@ -31,6 +31,7 @@ if(CONFIG_TESTING_KFENCE)
     PRIORITY
     ${CONFIG_TESTING_KFENCE_PRIORITY}
     SRCS
-    kfence_main.c)
+    kfence_main.c
+    kfence_review.c)
 
 endif()
