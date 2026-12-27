@@ -28,9 +28,11 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <signal.h>
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
+#include <sys/wait.h>
 
 #include <nuttx/lib/lib.h>
 #include <nuttx/version.h>
@@ -164,6 +166,43 @@ int nsh_saveresult(FAR struct nsh_vtbl_s *vtbl, int status)
 }
 
 /****************************************************************************
+ * Name: nsh_waitpid
+ *
+ * Description:
+ *   Wait for a program in the foreground.  NSH has no command that continues
+ *   a stopped program.  So if Ctrl-Z stops the program, continue its process
+ *   group and wait again.  SIGSTOP still stops it.
+ *
+ ****************************************************************************/
+
+#if defined(CONFIG_SCHED_PROCESS_GROUPS) && defined(CONFIG_SCHED_WAITPID)
+int nsh_waitpid(pid_t pid, FAR int *status)
+{
+  pid_t pgrp;
+  int ret;
+
+  for (; ; )
+    {
+      ret = waitpid(pid, status, WUNTRACED);
+      if (ret > 0 && WIFSTOPPED(*status) && WSTOPSIG(*status) != SIGSTOP)
+        {
+          pgrp = getpgid(pid);
+          if (pgrp > 0)
+            {
+              kill(-pgrp, SIGCONT);
+            }
+        }
+      else if (ret >= 0 || errno != EINTR)
+        {
+          /* EINTR: Ctrl-Z also reached a shell that runs a script */
+
+          return ret;
+        }
+    }
+}
+#endif
+
+/****************************************************************************
  * Name: nsh_execute
  ****************************************************************************/
 
@@ -174,6 +213,22 @@ int nsh_execute(FAR struct nsh_vtbl_s *vtbl, int argc, FAR char *argv[],
   int fd_err = STDERR_FILENO;
   int fd_in = STDIN_FILENO;
   int ret;
+
+#ifdef CONFIG_SCHED_PROCESS_GROUPS
+  struct nsh_param_s newpgrp;
+
+  /* A shell with a terminal gives it to the program.  The terminal belongs
+   * to a process group, so a program that is not in a pipeline also gets a
+   * process group: then tcgetpgrp() is getpgrp() in the program.
+   */
+
+  if (vtbl->isctty && param->pgrp == 0)
+    {
+      newpgrp      = *param;
+      newpgrp.pgrp = -1;
+      param        = &newpgrp;
+    }
+#endif
 
 #ifndef CONFIG_NSH_DISABLESCRIPT
   if ((vtbl->np.np_flags & NSH_PFLAG_SILENT) == 0)

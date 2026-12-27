@@ -46,14 +46,16 @@ static int nsh_system_(int argc, FAR char *argv[], int isctty)
 
 #ifdef CONFIG_SCHED_PROCESS_GROUPS
   /* The parent put this shell into a process group of its own, or the
-   * process group is in the foreground: the shell is a part of a pipeline.
-   * If it is not interactive, it leaves the terminal and the process group
-   * as they are, so that Ctrl-C ends the whole pipeline.
+   * process group is in the foreground, or the shell cannot reach the
+   * terminal (nsh_ioctl() uses stdout): another shell takes care of the
+   * terminal.  If this shell is not interactive, it leaves the terminal and
+   * the process group as they are, so that Ctrl-C ends all the programs.
    */
 
   if (isctty && (argc > 1 || !isatty(STDIN_FILENO)) &&
       (getpgrp() != getpgid(getppid()) ||
-       getpgrp() == tcgetpgrp(STDOUT_FILENO)))
+       getpgrp() == tcgetpgrp(STDOUT_FILENO) ||
+       !isatty(STDOUT_FILENO)))
     {
       isctty = false;
     }
