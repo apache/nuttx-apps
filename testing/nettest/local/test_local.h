@@ -64,6 +64,13 @@ void test_local_accept_rcvtimeo(FAR void **state);
 void test_local_listen_connected(FAR void **state);
 
 /****************************************************************************
+ * Name: test_local_pollhup_*
+ ****************************************************************************/
+
+void test_local_pollhup_close(FAR void **state);
+void test_local_pollhup_shutdown(FAR void **state);
+
+/****************************************************************************
  * Name: test_local_peercred_*
  ****************************************************************************/
 
