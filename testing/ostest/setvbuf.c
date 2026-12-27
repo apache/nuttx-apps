@@ -28,6 +28,7 @@
 
 #include <assert.h>
 #include <stdio.h>
+#include <stdio_ext.h>
 #include <stdbool.h>
 
 #ifndef CONFIG_STDIO_DISABLE_BUFFERING
@@ -204,6 +205,19 @@ int setvbuf_test(void)
           "setvbuf_test: Using FULL buffering, pre-allocated buffer\r\n");
 
   fclose(stream);
+
+  /* Nobody changed the buffering of stderr yet */
+
+  printf("setvbuf_test: Test that stderr is not buffered\n");
+
+  if (__fbufsize(stderr) != 0)
+    {
+      printf("setvbuf_test ERROR: stderr has a buffer of %zu bytes\n",
+             __fbufsize(stderr));
+      ASSERT(false);
+      return ERROR;
+    }
+
   return 0;
 }
 
