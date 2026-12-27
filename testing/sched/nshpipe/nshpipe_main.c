@@ -20,12 +20,12 @@
  *
  ****************************************************************************/
 
-/* A test of Ctrl-C and Ctrl-Z for the pipelines of NSH.  The test starts
- * "sh" on the slave of a pseudo-terminal, types commands on the master and
- * reads what the programs print.  The programs of the pipelines are this
- * program again.  The test waits for the text of a program and for the
- * foreground process group of the terminal, and not for a time: except for
- * STOP_TIME, the time limits below are for a failure only.
+/* A test of Ctrl-C and Ctrl-Z for the commands and pipelines of NSH.  The
+ * test starts "sh" on the slave of a pseudo-terminal, types commands on the
+ * master and reads what the programs print.  The programs are this program
+ * again.  The test waits for the text of a program and for the foreground
+ * process group of the terminal, and not for a time: except for STOP_TIME,
+ * the time limits below are for a failure only.
  */
 
 /****************************************************************************
@@ -75,6 +75,7 @@
                               * starts
                               */
 #define STOP_FIRST    0x04   /* Type Ctrl-Z before Ctrl-C */
+#define NESTED        0x08   /* Type the command in a third shell */
 
 /****************************************************************************
  * Private Types
@@ -105,6 +106,52 @@ struct nshpipe_case_s
 
 static const struct nshpipe_case_s g_cases[] =
 {
+  {
+    "a", "@ hold", 1, 0
+  },
+  {
+    "a >f", "@ hold >/dev/null", 1, 0
+  },
+  {
+    "a (b)", "@ child", 1, 0
+  },
+  {
+    "sh a", "sh -c \"@ hold\"", 1, 0
+  },
+  {
+    "sh a >f", "sh -c \"@ hold\" >/dev/null", 1, 0
+  },
+  {
+    "sh (sh a)", "sh -c \"sh -c '@ hold >/dev/null' >/dev/null\"", 1, 0
+  },
+#ifndef CONFIG_NSH_DISABLE_TIME
+  {
+    "time a", "time \"@ hold\"", 1, 0
+  },
+#endif
+#ifdef CONFIG_NSH_CMDPARMS
+  {
+    "`a`", "@ mark `@ hold`", 1, 0
+  },
+#endif
+#ifdef CONFIG_TTY_SIGTSTP
+  {
+    "^Z a", "@ hold", 1, STOP_FIRST
+  },
+  {
+    "^Z a (b)", "@ child", 1, STOP_FIRST
+  },
+  {
+    "^Z sh a", "sh -c \"@ hold\"", 1, STOP_FIRST
+  },
+#endif
+  {
+    "nested a", "@ hold", 1, NESTED
+  },
+  {
+    "a &", "@ hold &", 1, BACKGROUND
+  },
+#ifdef CONFIG_NSH_PIPELINE
   {
     "a | b", "@ hold | @ hold", 2, 0
   },
@@ -143,8 +190,12 @@ static const struct nshpipe_case_s g_cases[] =
   },
 #endif
   {
+    "nested a|b", "@ hold | @ hold", 2, NESTED
+  },
+  {
     "a | b &", "@ hold | @ hold &", 2, BACKGROUND
   },
+#endif
 };
 
 /****************************************************************************
@@ -161,8 +212,10 @@ static void hold_sigint(int signo)
   _exit(0);
 }
 
-static int program_main(FAR const char *cmd)
+static int program_main(FAR char *self, FAR const char *cmd)
 {
+  FAR char *argv[3];
+  pid_t pid;
   char c;
 
   if (strcmp(cmd, "hold") == 0)
@@ -174,6 +227,20 @@ static int program_main(FAR const char *cmd)
       for (; ; )
         {
           pause();
+        }
+    }
+  else if (strcmp(cmd, "child") == 0)
+    {
+      /* Run "hold" in a child, in the process group of this program */
+
+      argv[0] = self;
+      argv[1] = "hold";
+      argv[2] = NULL;
+      if (posix_spawnp(&pid, self, NULL, NULL, argv, environ) == 0)
+        {
+          while (waitpid(pid, NULL, 0) < 0 && errno == EINTR)
+            {
+            }
         }
     }
   else if (strcmp(cmd, "quit") == 0)
@@ -378,6 +445,15 @@ static void case_start(FAR struct nshpipe_s *t,
     }
 }
 
+/* Return true if the shell runs the next command */
+
+static bool term_next(FAR struct nshpipe_s *t)
+{
+  term_command(t, "@ mark");
+  return term_wait(t, "[mark ", 1, LIMIT_START) >= 0 &&
+         term_prompt(t, LIMIT_START);
+}
+
 /* Run a case.  Return false if the shell does not answer after it. */
 
 static bool case_run(FAR struct nshpipe_s *t,
@@ -386,6 +462,7 @@ static bool case_run(FAR struct nshpipe_s *t,
   pid_t pid[MAXPROGS];
   pid_t pgrp;
   bool background = (c->flags & BACKGROUND) != 0;
+  bool group = true;
   bool idle;
   bool next;
   bool ok;
@@ -393,7 +470,20 @@ static bool case_run(FAR struct nshpipe_s *t,
   int nint = 0;
   int i;
 
+  for (i = 0; i < 2 && (c->flags & NESTED) != 0; i++)
+    {
+      term_command(t, "sh");
+      term_prompt(t, LIMIT_START);
+    }
+
   case_start(t, c, pid);
+  if (!background)
+    {
+      /* The program sees that its process group is in the foreground */
+
+      group = tcgetpgrp(t->slave) == getpgid(pid[c->nprogs - 1]);
+    }
+
   if ((c->flags & STOP_FIRST) != 0)
     {
       term_type(t, CTRL_Z);
@@ -439,9 +529,7 @@ static bool case_run(FAR struct nshpipe_s *t,
    */
 
   idle = tcgetpgrp(t->slave) < 0;
-  term_command(t, "@ mark");
-  next = term_wait(t, "[mark ", 1, LIMIT_START) >= 0 &&
-         term_prompt(t, LIMIT_START);
+  next = term_next(t);
 
   if (background)
     {
@@ -461,12 +549,18 @@ static bool case_run(FAR struct nshpipe_s *t,
     }
   else
     {
-      ok = nint == c->nprogs && idle && next;
+      for (i = 0; i < 2 && (c->flags & NESTED) != 0 && next; i++)
+        {
+          term_command(t, "exit");
+          next = term_prompt(t, LIMIT_START) && term_next(t);
+        }
+
+      ok = nint == c->nprogs && group && idle && next;
     }
 
-  printf(NAME ": %-10s Ctrl-C ended %d of %d, terminal free %d, "
-         "next command %d %s\n", c->name, nint, c->nprogs, idle, next,
-         ok ? "PASS" : "FAIL");
+  printf(NAME ": %-10s Ctrl-C ended %d of %d, foreground group %d, "
+         "terminal free %d, next command %d %s\n", c->name, nint,
+         c->nprogs, group, idle, next, ok ? "PASS" : "FAIL");
   t->fails += !ok;
   return next;
 }
@@ -516,7 +610,7 @@ int main(int argc, FAR char *argv[])
 
   if (argc > 1 && strcmp(argv[1], "-v") != 0)
     {
-      return program_main(argv[1]);
+      return program_main(argv[0], argv[1]);
     }
 
   t = calloc(1, sizeof(*t));
