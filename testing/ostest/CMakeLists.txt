@@ -22,7 +22,8 @@
 
 if(CONFIG_TESTING_OSTEST)
 
-  set(SRCS getopt.c libc_memmem.c libc_strto.c restart.c sighelper.c)
+  set(SRCS getopt.c libc_memmem.c libc_posix_memalign.c libc_strto.c restart.c
+           sighelper.c)
 
   if(CONFIG_TESTING_OSTEST_POLL_CLOSE)
     list(APPEND SRCS poll_close.c)

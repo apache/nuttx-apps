@@ -94,6 +94,10 @@ int getopt_test(void);
 
 int memmem_test(void);
 
+/* libc_posix_memalign.c ****************************************************/
+
+int posix_memalign_test(void);
+
 /* libc_strto.c *************************************************************/
 
 int strto_test(void);

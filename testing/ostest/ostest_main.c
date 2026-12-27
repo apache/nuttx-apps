@@ -359,6 +359,7 @@ static int user_main(int argc, char *argv[])
 
   printf("\nuser_main: libc tests\n");
   memmem_test();
+  posix_memalign_test();
   strto_test();
   check_test_memory_usage();
 

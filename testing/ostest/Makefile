@@ -31,7 +31,8 @@ MODULE = $(CONFIG_TESTING_OSTEST)
 
 # NuttX OS Test
 
-CSRCS  = getopt.c libc_memmem.c libc_strto.c restart.c sighelper.c
+CSRCS  = getopt.c libc_memmem.c libc_posix_memalign.c libc_strto.c restart.c
+CSRCS += sighelper.c
 
 ifeq ($(CONFIG_TESTING_OSTEST_POLL_CLOSE),y)
 CSRCS += poll_close.c
