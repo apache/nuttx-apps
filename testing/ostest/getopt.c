@@ -79,6 +79,13 @@
     results[n].arg  = NULL; \
  }
 
+#define SHORT_RESULT_MISSING(n) \
+ { \
+    results[n].ret  = ':'; \
+    results[n].flag = 0; \
+    results[n].arg  = NULL; \
+ }
+
 #define LONG_OPTION_A(n) \
   { \
     long_options[n].name    = "OptionA"; \
@@ -719,6 +726,30 @@ int getopt_test(void)
   getopt_short_test(1, 4, argv, g_optstring, results);
   getopt_optind_test(2);
 
+  printf("getopt():  \"+\" at the start of the option string\n");
+
+  /* It is not an option, and a ':' after it still selects the result for a
+   * missing argument.
+   */
+
+  argv[0] = NULL;
+  argv[1] = "-a";
+  argv[2] = "-+";
+  argv[3] = "-d";
+  argv[4] = NULL;
+
+  SHORT_RESULT_A(0);
+  SHORT_RESULT_X(1);
+  SHORT_RESULT_MISSING(2);
+
+  getopt_short_test(3, 4, argv, "+:ad:", results);
+  getopt_optind_test(4);
+
+  argv[2] = "NoOption";
+
+  getopt_short_test(1, 4, argv, "+:ad:", results);
+  getopt_optind_test(2);
+
   printf("getopt_long():  \"--\" ends the options\n");
 
   argv[0] = NULL;
@@ -744,6 +775,20 @@ int getopt_test(void)
   getopt_long_test(1, 4, argv, g_optstring, long_options, NULL,
                    results);
   getopt_optind_test(2);
+
+  printf("getopt_long():  \"+\" at the start of the option string\n");
+
+  argv[0] = NULL;
+  argv[1] = "--OptionA";
+  argv[2] = "-+";
+  argv[3] = "-d";
+  argv[4] = NULL;
+
+  SHORT_RESULT_X(1);
+  SHORT_RESULT_MISSING(2);
+
+  getopt_long_test(3, 4, argv, "+:ad:", long_options, NULL, results);
+  getopt_optind_test(4);
 
   printf("getopt_long_only():  \"--\" ends the options\n");
 
