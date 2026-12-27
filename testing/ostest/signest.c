@@ -81,6 +81,11 @@ static DEFINE_PER_CPU_BSS_BMP(volatile int, g_odd_nested);
 static DEFINE_PER_CPU_BSS_BMP(volatile int, g_nest_level);
 #define g_nest_level this_cpu_var_bmp(g_nest_level)
 
+static DEFINE_PER_CPU_BSS_BMP(volatile int, g_first_handled);
+#define g_first_handled this_cpu_var_bmp(g_first_handled)
+static DEFINE_PER_CPU_BSS_BMP(volatile int, g_second_handled);
+#define g_second_handled this_cpu_var_bmp(g_second_handled)
+
 /****************************************************************************
  * Private Functions
  ****************************************************************************/
@@ -276,6 +281,49 @@ static void wait_finish(int pid, int sig)
     }
 }
 
+static void second_action(int signo)
+{
+  g_second_handled++;
+}
+
+static void first_action(int signo)
+{
+  /* Interrupts and context switches come between the start of this handler
+   * and the second signal.
+   */
+
+  usleep(20 * 1000);
+  raise(SIGUSR2);
+  usleep(20 * 1000);
+  g_first_handled++;
+}
+
+/* A signal handler sends a second signal to its own thread */
+
+static void signest_raise_in_handler(void)
+{
+  g_first_handled  = 0;
+  g_second_handled = 0;
+
+  signal(SIGUSR1, first_action);
+  signal(SIGUSR2, second_action);
+
+  raise(SIGUSR1);
+
+  signal(SIGUSR1, SIG_DFL);
+  signal(SIGUSR2, SIG_DFL);
+
+  if (g_first_handled != 1 || g_second_handled != 1)
+    {
+      printf("signest_test: ERROR raise() in a signal handler: "
+             "%d and %d handlers ran, expected 1 and 1\n",
+             g_first_handled, g_second_handled);
+      ASSERT(false);
+    }
+
+  printf("signest_test: raise() in a signal handler: PASS\n");
+}
+
 /****************************************************************************
  * Public Functions
  ****************************************************************************/
@@ -292,6 +340,8 @@ void signest_test(void)
   int ret;
   int i;
   int j;
+
+  signest_raise_in_handler();
 
   sem_init(&g_waiter_sem, 0, 0);
   sem_init(&g_interferer_sem, 0, 0);
