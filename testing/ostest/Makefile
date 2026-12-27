@@ -223,4 +223,12 @@ ifeq ($(CONFIG_BUILD_FLAT),y)
 CSRCS += wdog.c spinlock.c hrtimer.c
 endif
 
+# The test sees the memory of the kernel, which works only in a flat build
+
+ifeq ($(CONFIG_BUILD_FLAT)$(CONFIG_MM_TASK_HEAP)$(CONFIG_PIPES),yyy)
+ifneq ($(CONFIG_DEV_FIFO_SIZE),0)
+CSRCS += task_heap.c
+endif
+endif
+
 include $(APPDIR)/Application.mk
