@@ -48,6 +48,8 @@ int main(int argc, FAR char *argv[])
 #endif
 #ifdef CONFIG_NET_LOCAL_STREAM
       cmocka_unit_test(test_local_listen_connected),
+      cmocka_unit_test(test_local_pollhup_close),
+      cmocka_unit_test(test_local_pollhup_shutdown),
 #endif
 #ifdef CONFIG_TESTING_NET_LOCAL_PEERCRED
       cmocka_unit_test(test_local_peercred_pair),
