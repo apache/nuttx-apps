@@ -98,6 +98,11 @@ int main(int argc, FAR char *argv[])
       cmocka_unit_test_setup_teardown(test_tun_tcp_partack,
                                       test_tun_tcp_setup,
                                       test_tun_tcp_teardown),
+#ifdef CONFIG_NET_TCP_WRITE_BUFFERS
+      cmocka_unit_test_setup_teardown(test_tun_tcp_rexmit_noiob,
+                                      test_tun_tcp_client_setup,
+                                      test_tun_tcp_teardown),
+#endif
       cmocka_unit_test_setup_teardown(test_tun_signal_read,
                                       test_tun_signal_setup,
                                       test_tun_signal_teardown),

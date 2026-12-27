@@ -101,6 +101,11 @@
 
 #define TUN_WAIT_MS    3000        /* For a segment or an event */
 #define TUN_INTR_MS    500         /* Before the signal to connect() */
+#define TUN_NDGRAMS    4096        /* Limit of the datagrams nobody reads */
+
+/* Data of a datagram: each datagram takes one I/O buffer */
+
+#define TUN_DGRAM      (CONFIG_IOB_BUFSIZE / 2)
 
 /****************************************************************************
  * Private Types
@@ -1103,6 +1108,91 @@ void test_tun_tcp_close_closing(FAR void **state)
   assert_int_equal(seg.flags & (TCP_RST | TCP_FIN), 0);
   assert_int_equal(seg.seq, st->isn + 2);
   assert_int_equal(seg.ack, st->pseq);
+}
+
+/****************************************************************************
+ * Name: test_tun_tcp_rexmit_noiob
+ *
+ * Description:
+ *   The peer does not acknowledge a segment, and the retransmission timer
+ *   expires while datagrams of the peer that nobody reads hold all the I/O
+ *   buffers.  When the datagrams are read, the segment must come again.
+ *   The case is skipped if the datagrams do not take all the buffers.
+ *   Without write buffers, send() waits for the ACK: there is no case.
+ *
+ ****************************************************************************/
+
+void test_tun_tcp_rexmit_noiob(FAR void **state)
+{
+  FAR struct tun_state_s *st = *state;
+  uint8_t pkt[28 + TUN_DGRAM];
+  uint8_t data = tun_pattern(0);
+  struct sockaddr_in addr;
+  struct tun_seg_s seg;
+  uint32_t end;
+  bool again = false;
+  ssize_t ret = 0;
+  int udp;
+  int fd;
+  int i;
+
+  st->pmss = TUN_MSS;
+  fd = tun_client_open(st);
+  st->synack = true;
+
+  udp = socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0);
+  assert_true(udp >= 0);
+  memset(&addr, 0, sizeof(addr));
+  addr.sin_family      = AF_INET;
+  addr.sin_port        = htons(TUN_PORT_A);
+  addr.sin_addr.s_addr = htonl(TUN_ADDR_A);
+  assert_return_code(bind(udp, (FAR struct sockaddr *)&addr, sizeof(addr)),
+                     errno);
+
+  assert_int_equal(send(fd, &data, 1, 0), 1);
+  assert_int_equal(tun_recv_seg(st, &seg, TUN_WAIT_MS, &again), 1);
+  assert_int_equal(seg.len, 1);
+
+  /* A UDP datagram of the peer, without a UDP checksum */
+
+  memset(pkt, 0, sizeof(pkt));
+  pkt[0] = 0x45;
+  tun_put16(pkt + 2, sizeof(pkt));
+  pkt[8] = 64;
+  pkt[9] = IPPROTO_UDP;
+  tun_put32(pkt + 12, TUN_ADDR_P);
+  tun_put32(pkt + 16, TUN_ADDR_A);
+  tun_put16(pkt + 10, tun_csum(pkt, 20, 0));
+  tun_put16(pkt + 20, TUN_PORT_A);
+  tun_put16(pkt + 22, TUN_PORT_A);
+  tun_put16(pkt + 24, sizeof(pkt) - 20);
+
+  /* The write fails when there is no buffer for the packet */
+
+  assert_return_code(fcntl(st->fd, F_SETFL, O_RDWR | O_NONBLOCK), errno);
+  for (i = 0; i < TUN_NDGRAMS && ret >= 0; i++)
+    {
+      ret = write(st->fd, pkt, sizeof(pkt));
+    }
+
+  usleep(2 * TUN_RTO_MS * 1000);
+  while (recv(udp, &data, 1, MSG_DONTWAIT) >= 0)
+    {
+    }
+
+  close(udp);
+  if (ret >= 0)
+    {
+      skip();
+    }
+
+  end = tun_now_ms() + TUN_WAIT_MS;
+  while (!again && (int32_t)(end - tun_now_ms()) > 0)
+    {
+      tun_recv_seg(st, &seg, TUN_QUIET_MS, &again);
+    }
+
+  assert_true(again);
 }
 
 /****************************************************************************

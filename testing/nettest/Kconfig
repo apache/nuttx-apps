@@ -181,6 +181,8 @@ config TESTING_NET_TUN
 		the whole stream with each byte at its own sequence number, and
 		must not reset the connection.  The two cases take about one
 		minute.
+		Another case checks that a segment without an ACK comes again
+		after a time without free I/O buffers.
 		Two more cases check that a signal ends a read() and a write()
 		that wait on the TUN device (EINTR).
 		Two cases check the end of a connection when an old segment of
