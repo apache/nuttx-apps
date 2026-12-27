@@ -47,6 +47,18 @@
 #ifdef CONFIG_NSH_FILE_APPS
 
 /****************************************************************************
+ * Pre-processor Definitions
+ ****************************************************************************/
+
+/* Does something need the attributes of posix_spawnp()? */
+
+#undef HAVE_SPAWNATTR
+#if !defined(CONFIG_NSH_DISABLE_PRLIMIT) || \
+    defined(CONFIG_SCHED_PROCESS_GROUPS)
+#  define HAVE_SPAWNATTR 1
+#endif
+
+/****************************************************************************
  * Public Functions
  ****************************************************************************/
 
@@ -76,12 +88,15 @@ int nsh_fileapp(FAR struct nsh_vtbl_s *vtbl, FAR const char *cmd,
 {
   posix_spawn_file_actions_t file_actions;
   FAR posix_spawnattr_t *attr = NULL;
-#ifndef CONFIG_NSH_DISABLE_PRLIMIT
+#ifdef HAVE_SPAWNATTR
   posix_spawnattr_t tmp;
 #endif
   pid_t pid;
   int rc = 0;
   int ret;
+#ifdef CONFIG_SCHED_PROCESS_GROUPS
+  pid_t pgrp = param ? param->pgrp : 0;
+#endif
 
   /* Initialize the attributes file actions structure */
 
@@ -258,11 +273,50 @@ int nsh_fileapp(FAR struct nsh_vtbl_s *vtbl, FAR const char *cmd,
         }
     }
 
+#ifdef CONFIG_SCHED_PROCESS_GROUPS
+  if (pgrp != 0)
+    {
+      short flags;
+
+      if (attr == NULL)
+        {
+          ret = posix_spawnattr_init(&tmp);
+          if (ret != 0)
+            {
+              nsh_error(vtbl, g_fmtcmdfailed, cmd, "posix_spawnattr_init",
+                        NSH_ERRNO);
+              goto errout_with_actions;
+            }
+
+#ifdef CONFIG_MM_TASK_HEAP
+          /* The program keeps the heap size of its own */
+
+          posix_spawnattr_setheapsize(&tmp, 0);
+#endif
+          attr = &tmp;
+        }
+
+      posix_spawnattr_getflags(attr, &flags);
+      posix_spawnattr_setflags(attr, flags | POSIX_SPAWN_SETPGROUP);
+      posix_spawnattr_setpgroup(attr, pgrp > 0 ? pgrp : 0);
+    }
+#endif
+
   /* Execute the program. posix_spawnp returns a positive errno value on
    * failure.
    */
 
   ret = posix_spawnp(&pid, cmd, &file_actions, attr, argv, environ);
+#ifdef CONFIG_SCHED_PROCESS_GROUPS
+  if (ret == EPERM && pgrp > 0)
+    {
+      /* The process group has just ended: make a new one */
+
+      posix_spawnattr_setpgroup(attr, 0);
+      ret = posix_spawnp(&pid, cmd, &file_actions, attr, argv, environ);
+    }
+#endif
+
   if (ret == EACCES)
     {
       nsh_error(vtbl, "nsh: %s: Permission denied\n", cmd);
@@ -305,7 +359,7 @@ int nsh_fileapp(FAR struct nsh_vtbl_s *vtbl, FAR const char *cmd,
             {
               /* Setup up to receive SIGINT if control-C entered. */
 
-              tc = nsh_ioctl(vtbl, TIOCSCTTY, pid);
+              tc = nsh_ioctl(vtbl, TIOCSCTTY, nsh_foreground(param, pid));
             }
 
           /* Wait for the application to exit.  We did lock the scheduler
@@ -401,7 +455,7 @@ int nsh_fileapp(FAR struct nsh_vtbl_s *vtbl, FAR const char *cmd,
    */
 
 errout_with_attrs:
-#ifndef CONFIG_NSH_DISABLE_PRLIMIT
+#ifdef HAVE_SPAWNATTR
   if (attr != NULL)
     {
       posix_spawnattr_destroy(attr);

@@ -860,6 +860,17 @@ int nsh_fileapp(FAR struct nsh_vtbl_s *vtbl, FAR const char *cmd,
                 FAR char **argv, FAR const struct nsh_param_s *param);
 #endif
 
+/* The ID that the terminal gets for a program: the process group of a
+ * pipeline, or the process.
+ */
+
+#ifdef CONFIG_SCHED_PROCESS_GROUPS
+#  define nsh_foreground(param, pid) \
+     ((param) != NULL && (param)->pgrp != 0 ? getpgid(pid) : (pid))
+#else
+#  define nsh_foreground(param, pid) (pid)
+#endif
+
 /* Working directory support */
 
 FAR const char *nsh_getcwd(FAR struct nsh_vtbl_s *vtbl);

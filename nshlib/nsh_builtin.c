@@ -122,7 +122,7 @@ int nsh_builtin(FAR struct nsh_vtbl_s *vtbl, FAR const char *cmd,
             {
               /* Setup up to receive SIGINT if control-C entered. */
 
-              tc = nsh_ioctl(vtbl, TIOCSCTTY, ret);
+              tc = nsh_ioctl(vtbl, TIOCSCTTY, nsh_foreground(param, ret));
             }
 
           /* Wait for the application to exit.  We did lock the scheduler

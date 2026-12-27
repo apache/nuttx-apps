@@ -29,6 +29,7 @@
 
 #include <nuttx/config.h>
 
+#include <sys/types.h>
 #include <arpa/inet.h>
 #include <stdbool.h>
 
@@ -101,6 +102,14 @@ struct nsh_param_s
 
 #ifndef CONFIG_NSH_DISABLE_PRLIMIT
   struct nsh_prlimit_s prlimit;
+#endif
+
+#ifdef CONFIG_SCHED_PROCESS_GROUPS
+  /* The process group of the program: 0 is the process group of the caller,
+   * -1 a new process group, and else the program joins this process group.
+   */
+
+  pid_t pgrp;
 #endif
 };
 

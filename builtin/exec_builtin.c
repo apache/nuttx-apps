@@ -66,6 +66,9 @@ int exec_builtin(FAR const char *appname, FAR char * const *argv,
   pid_t pid;
   int index;
   int ret;
+#ifdef CONFIG_SCHED_PROCESS_GROUPS
+  pid_t pgrp = param ? param->pgrp : 0;
+#endif
 
   /* Verify that an application with this name exists */
 
@@ -146,6 +149,17 @@ int exec_builtin(FAR const char *appname, FAR char * const *argv,
       goto errout_with_actions;
     }
 
+#endif
+
+#ifdef CONFIG_SCHED_PROCESS_GROUPS
+  if (pgrp != 0)
+    {
+      short flags;
+
+      posix_spawnattr_getflags(&attr, &flags);
+      posix_spawnattr_setflags(&attr, flags | POSIX_SPAWN_SETPGROUP);
+      posix_spawnattr_setpgroup(&attr, pgrp > 0 ? pgrp : 0);
+    }
 #endif
 
   if (param)
@@ -277,6 +291,10 @@ int exec_builtin(FAR const char *appname, FAR char * const *argv,
         }
     }
 
+#ifdef CONFIG_SCHED_PROCESS_GROUPS
+again:
+#endif
+
 #ifdef CONFIG_LIBC_EXECFUNCS
   /* Load and execute the application. */
 
@@ -295,6 +313,17 @@ int exec_builtin(FAR const char *appname, FAR char * const *argv,
                        &attr, argv ? &argv[1] : NULL, NULL);
       ret = pid < 0 ? -pid : 0;
     }
+
+#ifdef CONFIG_SCHED_PROCESS_GROUPS
+  if (ret == EPERM && pgrp > 0)
+    {
+      /* The process group has just ended: make a new one */
+
+      pgrp = 0;
+      posix_spawnattr_setpgroup(&attr, 0);
+      goto again;
+    }
+#endif
 
   if (ret != 0)
     {
