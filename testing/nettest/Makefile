@@ -58,6 +58,9 @@ endif
 
 ifeq ($(CONFIG_NET_IPv4)$(CONFIG_NET_TCP_WRITE_BUFFERS),yy)
 CSRCS    += tcp/test_tcp_sndtimeo.c
+ifeq ($(CONFIG_NET_UDP),y)
+CSRCS    += tcp/test_tcp_pollout.c
+endif
 endif
 
 endif

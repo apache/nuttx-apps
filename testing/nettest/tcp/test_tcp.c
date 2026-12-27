@@ -106,6 +106,17 @@ int main(int argc, FAR char *argv[])
       cmocka_unit_test_setup_teardown(test_tcp_sndtimeo_iob,
                                       test_tcp_sndtimeo_setup,
                                       test_tcp_sndtimeo_teardown),
+#    ifdef CONFIG_NET_UDP
+      cmocka_unit_test_setup_teardown(test_tcp_pollout_poll,
+                                      test_tcp_pollout_setup,
+                                      test_tcp_pollout_teardown),
+      cmocka_unit_test_setup_teardown(test_tcp_pollout_select,
+                                      test_tcp_pollout_setup,
+                                      test_tcp_pollout_teardown),
+      cmocka_unit_test_setup_teardown(test_tcp_pollout_epollet,
+                                      test_tcp_pollout_setup,
+                                      test_tcp_pollout_teardown),
+#    endif
 #  endif
       cmocka_unit_test_setup_teardown(test_tcp_listen_again,
                                       test_tcp_bind_listen_setup,
