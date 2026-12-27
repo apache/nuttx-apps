@@ -34,6 +34,7 @@
 #include <signal.h>
 #include <errno.h>
 #include <string.h>
+#include <time.h>
 
 #include <stdarg.h>
 #include <stddef.h>
@@ -52,6 +53,10 @@
 #define TIMER_DEFAULT_NSAMPLES 20
 #define TIMER_DEFAULT_SIGNO 31
 #define TIMER_DEFAULT_RANGE 1000
+
+/* Leave a margin of several ticks for the sleeps in the timing checks */
+
+#define TIMER_MIN_INTERVAL (50 * CONFIG_USEC_PER_TICK)
 
 #define OPTARG_TO_VALUE(value, type, base)                            \
   do                                                                  \
@@ -82,9 +87,98 @@ struct timer_state_s
  * Private Data
  ****************************************************************************/
 
+static volatile sig_atomic_t g_nexpiries;
+
 /****************************************************************************
  * Private Functions
  ****************************************************************************/
+
+/****************************************************************************
+ * Name: expiry_handler
+ ****************************************************************************/
+
+static void expiry_handler(int signo, FAR siginfo_t *info,
+                           FAR void *ucontext)
+{
+  g_nexpiries++;
+}
+
+/****************************************************************************
+ * Name: wait_us
+ *
+ * Description:
+ *   Sleep for the given time, even if signals arrive.
+ *
+ ****************************************************************************/
+
+static void wait_us(uint32_t us)
+{
+  struct timespec ts;
+  int ret;
+
+  clock_gettime(CLOCK_MONOTONIC, &ts);
+  ts.tv_sec  += us / 1000000;
+  ts.tv_nsec += (us % 1000000) * 1000;
+  if (ts.tv_nsec >= 1000000000)
+    {
+      ts.tv_sec++;
+      ts.tv_nsec -= 1000000000;
+    }
+
+  do
+    {
+      ret = clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &ts, NULL);
+    }
+  while (ret == EINTR);
+
+  assert_int_equal(ret, 0);
+}
+
+/****************************************************************************
+ * Name: open_counting
+ *
+ * Description:
+ *   Open the timer and count its expiries in g_nexpiries.
+ *
+ ****************************************************************************/
+
+static int open_counting(FAR struct timer_state_s *timer_state,
+                         bool periodic)
+{
+  struct timer_notify_s notify;
+  struct sigaction act;
+  int fd;
+  int ret;
+
+  if (timer_state->interval < TIMER_MIN_INTERVAL)
+    {
+      skip();
+    }
+
+  memset(&act, 0, sizeof(act));
+  act.sa_sigaction = expiry_handler;
+  act.sa_flags     = SA_SIGINFO;
+  sigemptyset(&act.sa_mask);
+  ret = sigaction(timer_state->signo, &act, NULL);
+  assert_return_code(ret, errno);
+
+  fd = open(timer_state->devpath, O_RDONLY);
+  assert_true(fd >= 0);
+
+  /* Stop the timer if a failed test left it running */
+
+  ioctl(fd, TCIOC_STOP, 0);
+
+  memset(&notify, 0, sizeof(notify));
+  notify.pid                = getpid();
+  notify.periodic           = periodic;
+  notify.event.sigev_notify = SIGEV_SIGNAL;
+  notify.event.sigev_signo  = timer_state->signo;
+  ret = ioctl(fd, TCIOC_NOTIFICATION, (unsigned long)((uintptr_t)&notify));
+  assert_return_code(ret, errno);
+
+  return fd;
+}
 
 /****************************************************************************
  * Name: get_timestamp
@@ -94,6 +188,7 @@ static uint32_t get_timestamp(void)
 {
   struct timespec ts;
   uint32_t ms;
+
   clock_gettime(CLOCK_MONOTONIC, &ts);
   ms = ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
   return ms;
@@ -296,6 +391,91 @@ static void drivertest_timer(FAR void **state)
 }
 
 /****************************************************************************
+ * Name: drivertest_timer_restart
+ *
+ * Description:
+ *   A one-shot timer must expire once per start, not right after the start.
+ *
+ ****************************************************************************/
+
+static void drivertest_timer_restart(FAR void **state)
+{
+  FAR struct timer_state_s *timer_state = *state;
+  int ret;
+  int fd;
+  int i;
+
+  fd  = open_counting(timer_state, false);
+  ret = ioctl(fd, TCIOC_SETTIMEOUT, timer_state->interval);
+  assert_return_code(ret, errno);
+
+  for (i = 0; i < 3; i++)
+    {
+      g_nexpiries = 0;
+      ret = ioctl(fd, TCIOC_START, 0);
+      assert_return_code(ret, errno);
+
+      wait_us(timer_state->interval / 2);
+      assert_int_equal(g_nexpiries, 0);
+
+      wait_us(timer_state->interval);
+      assert_int_equal(g_nexpiries, 1);
+    }
+
+  close(fd);
+}
+
+/****************************************************************************
+ * Name: drivertest_timer_change
+ *
+ * Description:
+ *   Changing the timeout of a running timer must reset the timer and apply
+ *   the new timeout at once.
+ *
+ ****************************************************************************/
+
+static void drivertest_timer_change(FAR void **state)
+{
+  FAR struct timer_state_s *timer_state = *state;
+  int ret;
+  int fd;
+
+  fd  = open_counting(timer_state, true);
+  ret = ioctl(fd, TCIOC_SETTIMEOUT, timer_state->interval);
+  assert_return_code(ret, errno);
+  ret = ioctl(fd, TCIOC_START, 0);
+  assert_return_code(ret, errno);
+
+  wait_us(timer_state->interval / 3);
+
+  g_nexpiries = 0;
+  ret = ioctl(fd, TCIOC_SETTIMEOUT, timer_state->interval / 3);
+  if (ret < 0 && (errno == EPERM || errno == EBUSY))
+    {
+      /* Some drivers refuse the change while the timer is running */
+
+      ret = ioctl(fd, TCIOC_STOP, 0);
+      assert_return_code(ret, errno);
+      close(fd);
+      skip();
+    }
+
+  assert_return_code(ret, errno);
+
+  wait_us(timer_state->interval / 6);
+  assert_int_equal(g_nexpiries, 0);
+
+  /* The old timeout has not expired yet */
+
+  wait_us(timer_state->interval / 3);
+  assert_int_equal(g_nexpiries, 1);
+
+  ret = ioctl(fd, TCIOC_STOP, 0);
+  assert_return_code(ret, errno);
+  close(fd);
+}
+
+/****************************************************************************
  * Public Functions
  ****************************************************************************/
 
@@ -318,7 +498,9 @@ int main(int argc, FAR char *argv[])
 
   const struct CMUnitTest tests[] =
   {
-    cmocka_unit_test_prestate(drivertest_timer, &timer_state)
+    cmocka_unit_test_prestate(drivertest_timer, &timer_state),
+    cmocka_unit_test_prestate(drivertest_timer_restart, &timer_state),
+    cmocka_unit_test_prestate(drivertest_timer_change, &timer_state)
   };
 
   return cmocka_run_group_tests(tests, NULL, NULL);
