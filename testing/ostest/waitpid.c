@@ -28,10 +28,12 @@
 
 #include <assert.h>
 #include <errno.h>
+#include <pthread.h>
 #include <sched.h>
 #include <signal.h>
 #include <stdbool.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -50,6 +52,11 @@
 #define RETURN_STATUS 14
 #define NCHILDREN     3
 #define PRIORITY      100
+
+#if defined(CONFIG_SCHED_HAVE_PARENT) && defined(CONFIG_SCHED_CHILD_STATUS) && \
+    defined(CONFIG_ENABLE_ALL_SIGNALS)
+#  define WAITPID_RETAIN_STATUS 1
+#endif
 
 /****************************************************************************
  * Private Data
@@ -169,6 +176,83 @@ static void waitpid_last(void)
     }
 }
 
+#ifndef CONFIG_DISABLE_PTHREAD
+static FAR void *waitpid_exit_thread(FAR void *arg)
+{
+  usleep(10 * 1000);
+  exit(RETURN_STATUS);
+  return NULL;
+}
+
+/* The main thread waits for the thread that calls exit() */
+
+static int waitpid_join_main(int argc, FAR char *argv[])
+{
+  pthread_t thread;
+
+  if (pthread_create(&thread, NULL, waitpid_exit_thread, NULL) == 0)
+    {
+      pthread_join(thread, NULL);
+    }
+
+  return EXIT_SUCCESS;
+}
+
+/* The main thread ends before the thread that calls exit() */
+
+static int waitpid_first_main(int argc, FAR char *argv[])
+{
+  pthread_t thread;
+
+  if (pthread_create(&thread, NULL, waitpid_exit_thread, NULL) == 0)
+    {
+      pthread_exit(NULL);
+    }
+
+  return EXIT_SUCCESS;
+}
+
+/* The exit status of a task is the one of the thread that calls exit() */
+
+static void waitpid_thread_exit(FAR const char *name, main_t entry)
+{
+  int stat_loc = 0;
+  int ret;
+
+  printf("\nTest waitpid() after exit() in a thread, %s\n", name);
+
+  ret = task_create("waitpid", PRIORITY, STACKSIZE, entry, NULL);
+  if (ret < 0)
+    {
+      printf("waitpid_test: ERROR: task_create failed: %d\n", errno);
+      ASSERT(false);
+      return;
+    }
+
+  ret = waitpid(ret, &stat_loc, 0);
+#ifndef WAITPID_RETAIN_STATUS
+  if (ret < 0 && errno == ECHILD)
+    {
+      printf("waitpid_test: PASS: waitpid failed with ECHILD: "
+             "no child status\n");
+      return;
+    }
+
+#endif
+  if (ret < 0 || !WIFEXITED(stat_loc) ||
+      WEXITSTATUS(stat_loc) != RETURN_STATUS)
+    {
+      printf("waitpid_test: ERROR: ret=%d stat_loc=%04x, "
+             "expected exit status %d\n", ret, stat_loc, RETURN_STATUS);
+      ASSERT(false);
+    }
+  else
+    {
+      printf("waitpid_test: PASS: PID %d stat_loc=%04x\n", ret, stat_loc);
+    }
+}
+#endif
+
 /****************************************************************************
  * Public Functions
  ****************************************************************************/
@@ -177,6 +261,10 @@ int waitpid_test(void)
 {
 #ifdef CONFIG_SCHED_HAVE_PARENT
   siginfo_t info;
+#endif
+#if defined(WAITPID_RETAIN_STATUS) && !defined(CONFIG_DISABLE_PTHREAD)
+  struct sigaction oldsa;
+  struct sigaction sa;
 #endif
   int stat_loc;
   int ret;
@@ -393,6 +481,26 @@ int waitpid_test(void)
 
   waitpid_last();
   usleep(10 * 1000);
+#endif
+
+#ifndef CONFIG_DISABLE_PTHREAD
+#ifdef WAITPID_RETAIN_STATUS
+  /* ostest_main() switched off the retention of the child status.  These
+   * cases must see it.
+   */
+
+  sa.sa_handler = SIG_DFL;
+  sa.sa_flags   = 0;
+  sigemptyset(&sa.sa_mask);
+  sigaction(SIGCHLD, &sa, &oldsa);
+#endif
+
+  waitpid_thread_exit("the main thread waits", waitpid_join_main);
+  waitpid_thread_exit("the main thread ended first", waitpid_first_main);
+
+#ifdef WAITPID_RETAIN_STATUS
+  sigaction(SIGCHLD, &oldsa, NULL);
+#endif
 #endif
 
   return 0;
