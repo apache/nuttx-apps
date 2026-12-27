@@ -30,7 +30,9 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
+#include <errno.h>
 #include <fcntl.h>
+#include <unistd.h>
 #include <nuttx/ioexpander/gpio.h>
 
 #include <stdarg.h>
@@ -43,14 +45,52 @@
  * Private Types
  ****************************************************************************/
 
-#define GPIOTEST_MAXVALUE 5
+#define GPIOTEST_MAXVALUE  5
+#define GPIOTEST_FIXED_PIN "gpio_fixed"
 
 struct pre_build_s
 {
   FAR char *gpio_a;
   FAR char *gpio_b;
   bool loop;
+  int fd;
 };
+
+/****************************************************************************
+ * Private Function Prototypes
+ ****************************************************************************/
+
+#ifdef CONFIG_BUILD_FLAT
+static int fixed_read(FAR struct gpio_dev_s *dev, FAR bool *value);
+static int fixed_attach(FAR struct gpio_dev_s *dev,
+                        pin_interrupt_t callback);
+static int fixed_enable(FAR struct gpio_dev_s *dev, bool enable);
+#endif
+
+/****************************************************************************
+ * Private Data
+ ****************************************************************************/
+
+#ifdef CONFIG_BUILD_FLAT
+/* A simulated interrupt pin without the optional methods, like the pins that
+ * many boards register.
+ */
+
+static const struct gpio_operations_s g_fixed_ops =
+{
+  .go_read   = fixed_read,
+  .go_attach = fixed_attach,
+  .go_enable = fixed_enable,
+};
+
+static struct gpio_dev_s g_fixed_pin =
+{
+  .gp_pintype = GPIO_INTERRUPT_PIN,
+  .gp_ops     = &g_fixed_ops,
+};
+
+static bool g_fixed_enabled;
+#endif
 
 /****************************************************************************
  * Private Functions
@@ -108,6 +148,7 @@ static void parse_commandline(int argc, FAR char **argv,
 static inline bool gpiotest_randbin(void)
 {
   int value = rand() % 18;
+
   if (value > 9)
     {
       return true;
@@ -121,6 +162,19 @@ static inline bool gpiotest_randbin(void)
 }
 
 /****************************************************************************
+ * Name: gpiotest_ioctl
+ *
+ * Description:
+ *   Do an ioctl, and return zero or a negated errno value.
+ *
+ ****************************************************************************/
+
+static inline int gpiotest_ioctl(int fd, int cmd, unsigned long arg)
+{
+  return ioctl(fd, cmd, arg) < 0 ? -errno : 0;
+}
+
+/****************************************************************************
  * Name: setup
  ****************************************************************************/
 
@@ -128,6 +182,7 @@ static int setup(FAR void **state)
 {
   FAR struct pre_build_s *pre_build;
   time_t t;
+
   pre_build = (FAR struct pre_build_s *)*state;
 
   /* Seed the random number generated */
@@ -178,7 +233,7 @@ static void drivertest_gpio_one(FAR void **state)
           assert_int_equal(invalue, outvalue);
         }
 
-        close(fd[i]);
+      close(fd[i]);
     }
 }
 
@@ -273,6 +328,92 @@ static int teardown(FAR void **state)
   return 0;
 }
 
+#ifdef CONFIG_BUILD_FLAT
+/****************************************************************************
+ * Name: fixed_read, fixed_attach and fixed_enable
+ *
+ * Description:
+ *   The methods of the simulated pin.
+ *
+ ****************************************************************************/
+
+static int fixed_read(FAR struct gpio_dev_s *dev, FAR bool *value)
+{
+  *value = false;
+  return OK;
+}
+
+static int fixed_attach(FAR struct gpio_dev_s *dev, pin_interrupt_t callback)
+{
+  return OK;
+}
+
+static int fixed_enable(FAR struct gpio_dev_s *dev, bool enable)
+{
+  g_fixed_enabled = enable;
+  return OK;
+}
+
+/****************************************************************************
+ * Name: setup_optional
+ ****************************************************************************/
+
+static int setup_optional(FAR void **state)
+{
+  FAR struct pre_build_s *pre_build = (FAR struct pre_build_s *)*state;
+
+  if (gpio_pin_register_byname(&g_fixed_pin, GPIOTEST_FIXED_PIN) < 0)
+    {
+      return -1;
+    }
+
+  pre_build->fd = open("/dev/" GPIOTEST_FIXED_PIN, O_RDWR);
+  return pre_build->fd < 0 ? -1 : 0;
+}
+
+/****************************************************************************
+ * Name: drivertest_gpio_optional
+ *
+ * Description:
+ *   The commands that need an optional method fail with ENOSYS if the pin
+ *   does not have the method.
+ *
+ ****************************************************************************/
+
+static void drivertest_gpio_optional(FAR void **state)
+{
+  FAR struct pre_build_s *pre_build = (FAR struct pre_build_s *)*state;
+  int fd = pre_build->fd;
+
+  assert_int_equal(gpiotest_ioctl(fd, GPIOC_SETDEBOUNCE, 1000), -ENOSYS);
+  assert_int_equal(gpiotest_ioctl(fd, GPIOC_IRQ_SETMASK, true), -ENOSYS);
+
+  /* The type that the pin has already is not a change */
+
+  assert_int_equal(gpiotest_ioctl(fd, GPIOC_SETPINTYPE, GPIO_INTERRUPT_PIN),
+                   0);
+
+  /* Another type fails, and does not disable the interrupt */
+
+  g_fixed_enabled = true;
+  assert_int_equal(gpiotest_ioctl(fd, GPIOC_SETPINTYPE, GPIO_INPUT_PIN),
+                   -ENOSYS);
+  assert_true(g_fixed_enabled);
+}
+
+/****************************************************************************
+ * Name: teardown_optional
+ ****************************************************************************/
+
+static int teardown_optional(FAR void **state)
+{
+  FAR struct pre_build_s *pre_build = (FAR struct pre_build_s *)*state;
+
+  close(pre_build->fd);
+  return gpio_pin_unregister_byname(&g_fixed_pin, GPIOTEST_FIXED_PIN);
+}
+#endif
+
 /****************************************************************************
  * Public Functions
  ****************************************************************************/
@@ -306,6 +447,12 @@ int main(int argc, FAR char *argv[])
     {
       cmocka_unit_test_prestate_setup_teardown(drivertest_gpio, setup,
                                                teardown, &pre_build),
+#ifdef CONFIG_BUILD_FLAT
+      cmocka_unit_test_prestate_setup_teardown(drivertest_gpio_optional,
+                                               setup_optional,
+                                               teardown_optional,
+                                               &pre_build),
+#endif
     };
 
   return cmocka_run_group_tests(tests, NULL, NULL);
