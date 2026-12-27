@@ -77,6 +77,35 @@ void test_tun_tcp_lossy(FAR void **state);
 void test_tun_tcp_partack(FAR void **state);
 
 /****************************************************************************
+ * Name: test_tun_fin_setup
+ ****************************************************************************/
+
+int test_tun_fin_setup(FAR void **state);
+
+/****************************************************************************
+ * Name: test_tun_fin_teardown
+ ****************************************************************************/
+
+int test_tun_fin_teardown(FAR void **state);
+
+/****************************************************************************
+ * Name: test_tun_fin_*
+ ****************************************************************************/
+
+void test_tun_fin_data(FAR void **state);
+void test_tun_fin_waitall(FAR void **state);
+void test_tun_fin_noiob(FAR void **state);
+void test_tun_fin_noiob_halfclose(FAR void **state);
+void test_tun_fin_noiob_wait(FAR void **state);
+void test_tun_fin_wait1(FAR void **state);
+void test_tun_fin_wait1_ack(FAR void **state);
+void test_tun_fin_wait2(FAR void **state);
+void test_tun_fin_closed1(FAR void **state);
+void test_tun_fin_closed2(FAR void **state);
+void test_tun_fin_gap(FAR void **state);
+void test_tun_fin_overlap(FAR void **state);
+
+/****************************************************************************
  * Name: test_tun_signal_setup
  ****************************************************************************/
 

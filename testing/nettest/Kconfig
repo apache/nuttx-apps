@@ -185,6 +185,10 @@ config TESTING_NET_TUN
 		that wait on the TUN device (EINTR).
 		Two cases check the end of a connection when an old segment of
 		the peer acknowledges the FIN (LAST_ACK and CLOSING).
+		Twelve cases check a segment of the peer that has data and a
+		FIN: the program gets the data and then the end of file, also
+		after a shutdown(SHUT_WR), and also when the network has no
+		I/O buffers for the data at first (IOB_THROTTLE > 0).
 
 config TESTING_NET_IGMPRAW
 	bool "Enable cmocka net raw IGMP socket test"
