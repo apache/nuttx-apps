@@ -45,6 +45,7 @@
 #define TEST_FLAG_PAUSE_USRSOCK_HANDLING (1 << 0)
 #define TEST_FLAG_DAEMON_ABORT           (1 << 1)
 #define TEST_FLAG_MULTI_THREAD           (1 << 2)
+#define TEST_FLAG_CANCEL                 (1 << 3)
 
 #define MAX_THREADS                      4
 
@@ -590,6 +591,8 @@ static void do_wake_test(enum e_test_type type, int flags)
   int tidx;
   bool test_abort = !!(flags & TEST_FLAG_DAEMON_ABORT);
   bool test_hang = !!(flags & TEST_FLAG_PAUSE_USRSOCK_HANDLING);
+  bool test_cancel = !!(flags & TEST_FLAG_CANCEL);
+  FAR void *result;
 #ifdef CONFIG_ENABLE_ALL_SIGNALS
   struct sigaction sa;
 #endif
@@ -655,16 +658,23 @@ static void do_wake_test(enum e_test_type type, int flags)
 
       for (tidx = 0; tidx < nthreads; tidx++)
         {
-#ifdef CONFIG_DISABLE_ALL_SIGNALS
-          pthread_cancel(tid[tidx]);
-#else
-          pthread_kill(tid[tidx], SIGUSR1);
+#ifdef CONFIG_ENABLE_ALL_SIGNALS
+          if (!test_cancel)
+            {
+              pthread_kill(tid[tidx], SIGUSR1);
+            }
+          else
 #endif
+            {
+              pthread_cancel(tid[tidx]);
+            }
+
           /* Wait threads to complete work. */
 
-          ret = pthread_join(tid[tidx], NULL);
+          ret = pthread_join(tid[tidx], &result);
           TEST_ASSERT_EQUAL(OK, ret);
           tid[tidx] = -1;
+          TEST_ASSERT_TRUE(!test_cancel || result == PTHREAD_CANCELED);
         }
 
       TEST_ASSERT_FALSE(usrsocktest_test_failed);
@@ -1755,6 +1765,66 @@ TEST(wake_with_signal, pending_request_blocking_getsockopt_multithread)
                TEST_FLAG_MULTI_THREAD);
 }
 
+#ifdef CONFIG_CANCELLATION_POINTS
+/****************************************************************************
+ * Name: cancel_blocking_recv
+ *
+ * Description:
+ *   Cancel a thread that waits in recv
+ *
+ * Input Parameters:
+ *   None
+ *
+ * Returned Value:
+ *   None
+ *
+ * Assumptions/Limitations:
+ *   None
+ *
+ ****************************************************************************/
+
+TEST(wake_with_signal, cancel_blocking_recv)
+{
+  /* Configure test daemon. */
+
+  usrsocktest_daemon_config = usrsocktest_daemon_defconf;
+  usrsocktest_daemon_config.endpoint_recv_avail = 0;
+
+  /* Run test. */
+
+  do_wake_test(TEST_TYPE_RECV, TEST_FLAG_CANCEL);
+}
+
+/****************************************************************************
+ * Name: cancel_blocking_send
+ *
+ * Description:
+ *   Cancel a thread that waits in send
+ *
+ * Input Parameters:
+ *   None
+ *
+ * Returned Value:
+ *   None
+ *
+ * Assumptions/Limitations:
+ *   None
+ *
+ ****************************************************************************/
+
+TEST(wake_with_signal, cancel_blocking_send)
+{
+  /* Configure test daemon. */
+
+  usrsocktest_daemon_config = usrsocktest_daemon_defconf;
+  usrsocktest_daemon_config.endpoint_block_send = true;
+
+  /* Run test. */
+
+  do_wake_test(TEST_TYPE_SEND, TEST_FLAG_CANCEL);
+}
+#endif
+
 /****************************************************************************
  * Public Functions
  ****************************************************************************/
@@ -1797,4 +1867,8 @@ TEST_GROUP(wake_with_signal)
   RUN_TEST_CASE(wake_with_signal, pending_request_blocking_getsockopt);
   RUN_TEST_CASE(wake_with_signal,
                 pending_request_blocking_getsockopt_multithread);
+#ifdef CONFIG_CANCELLATION_POINTS
+  RUN_TEST_CASE(wake_with_signal, cancel_blocking_recv);
+  RUN_TEST_CASE(wake_with_signal, cancel_blocking_send);
+#endif
 }
