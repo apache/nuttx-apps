@@ -25,16 +25,16 @@
 #
 
 config TESTING_NSHPIPE
-	tristate "NSH pipeline and Ctrl-C test"
+	tristate "NSH command, pipeline and Ctrl-C test"
 	default n
 	depends on SCHED_PROCESS_GROUPS && SCHED_WAITPID && LIBC_EXECFUNCS
-	depends on NSH_PIPELINE && SYSTEM_NSH
-	depends on PSEUDOTERM_SUSV1 && TTY_SIGINT
+	depends on SYSTEM_NSH && PSEUDOTERM_SUSV1 && TTY_SIGINT
 	---help---
-		Start NSH on a pseudo-terminal and check that Ctrl-C ends each
-		program of a pipeline, that Ctrl-Z does not stop a part of it,
-		that a background pipeline does not get Ctrl-C, and that NSH runs
-		the next command after that.
+		Start NSH on a pseudo-terminal and check that the process group of
+		a command or of a pipeline is in the foreground, that Ctrl-C ends
+		each of its programs, that Ctrl-Z does not leave one stopped, that
+		a background command does not get Ctrl-C, and that NSH runs the
+		next command after that.
 
 if TESTING_NSHPIPE
 
