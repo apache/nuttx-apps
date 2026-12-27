@@ -350,6 +350,29 @@ if(CONFIG_TESTING_NET_TEST)
       ${SRCS})
   endif()
 
+  if(CONFIG_TESTING_NET_BINDTODEV)
+    set(SRCS
+        ${CMAKE_CURRENT_LIST_DIR}/bindtodev/test_bindtodev.c
+        ${CMAKE_CURRENT_LIST_DIR}/bindtodev/test_bindtodev_common.c
+        ${CMAKE_CURRENT_LIST_DIR}/bindtodev/test_bindtodev_connect.c
+        ${CMAKE_CURRENT_LIST_DIR}/bindtodev/test_bindtodev_tcp.c
+        ${CMAKE_CURRENT_LIST_DIR}/bindtodev/test_bindtodev_udp.c)
+
+    nuttx_add_application(
+      NAME
+      cmocka_net_bindtodev
+      PRIORITY
+      ${CONFIG_TESTING_NET_TEST_PRIORITY}
+      STACKSIZE
+      ${CONFIG_TESTING_NET_TEST_STACKSIZE}
+      MODULE
+      ${CONFIG_TESTING_NET_TEST}
+      DEPENDS
+      cmocka
+      SRCS
+      ${SRCS})
+  endif()
+
   if(CONFIG_TESTING_NET_IGMPRAW)
     set(SRCS
         ${CMAKE_CURRENT_LIST_DIR}/igmpraw/test_igmpraw.c
