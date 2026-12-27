@@ -164,7 +164,7 @@ endif
 ifeq ($(CONFIG_TESTING_NET_TUN),y)
 MAINSRC  += tun/test_tun.c
 PROGNAME += cmocka_net_tun
-CSRCS    += tun/test_tun_tcp.c tun/test_tun_signal.c
+CSRCS    += tun/test_tun_tcp.c tun/test_tun_signal.c tun/test_tun_fin.c
 endif
 
 ifeq ($(CONFIG_TESTING_NET_IGMPRAW),y)
