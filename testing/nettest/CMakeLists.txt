@@ -58,6 +58,9 @@ if(CONFIG_TESTING_NET_TEST)
 
     if(CONFIG_NET_IPv4 AND CONFIG_NET_TCP_WRITE_BUFFERS)
       list(APPEND SRCS ${CMAKE_CURRENT_LIST_DIR}/tcp/test_tcp_sndtimeo.c)
+      if(CONFIG_NET_UDP)
+        list(APPEND SRCS ${CMAKE_CURRENT_LIST_DIR}/tcp/test_tcp_pollout.c)
+      endif()
     endif()
 
     nuttx_add_application(
