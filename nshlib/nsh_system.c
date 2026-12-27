@@ -28,6 +28,7 @@
 
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 #include <sys/ioctl.h>
 #include <assert.h>
 
@@ -40,9 +41,25 @@
 
 static int nsh_system_(int argc, FAR char *argv[], int isctty)
 {
-  FAR struct console_stdio_s *pstate = nsh_newconsole(isctty);
+  FAR struct console_stdio_s *pstate;
   int ret;
 
+#ifdef CONFIG_SCHED_PROCESS_GROUPS
+  /* The parent put this shell into a process group of its own, or the
+   * process group is in the foreground: the shell is a part of a pipeline.
+   * If it is not interactive, it leaves the terminal and the process group
+   * as they are, so that Ctrl-C ends the whole pipeline.
+   */
+
+  if (isctty && (argc > 1 || !isatty(STDIN_FILENO)) &&
+      (getpgrp() != getpgid(getppid()) ||
+       getpgrp() == tcgetpgrp(STDOUT_FILENO)))
+    {
+      isctty = false;
+    }
+#endif
+
+  pstate = nsh_newconsole(isctty);
   DEBUGASSERT(pstate != NULL);
 
   /* At its prompt an interactive shell is not the foreground process, so

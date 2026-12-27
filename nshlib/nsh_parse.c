@@ -34,7 +34,9 @@
 #include <errno.h>
 #include <nuttx/debug.h>
 #include <sched.h>
+#include <signal.h>
 #include <unistd.h>
+#include <sys/ioctl.h>
 #include <sys/wait.h>
 
 #ifdef CONFIG_NSH_CMDPARMS
@@ -109,6 +111,13 @@
 #  define NSH_MEMLIST_INIT(m)   do { (m) = 0; } while (0)
 #  define NSH_MEMLIST_ADD(m,a)
 #  define NSH_MEMLIST_FREE(m)
+#endif
+
+/* With process groups, a pipeline is one process group */
+
+#undef HAVE_PIPELINE_PGRP
+#if defined(CONFIG_NSH_PIPELINE) && defined(CONFIG_SCHED_PROCESS_GROUPS)
+#  define HAVE_PIPELINE_PGRP 1
 #endif
 
 /* Do we need g_nullstring[]? */
@@ -254,6 +263,13 @@ static int nsh_prlimit(FAR struct nsh_vtbl_s *vtbl, FAR char **ppcmd,
 #ifdef CONFIG_NSH_CMDPARMS
 static int nsh_parse_cmdparm(FAR struct nsh_vtbl_s *vtbl, FAR char *cmdline,
                FAR const struct nsh_param_s *param);
+#endif
+
+#ifdef HAVE_PIPELINE_PGRP
+static int nsh_execute_pgrp(FAR struct nsh_vtbl_s *vtbl, int argc,
+               FAR char *argv[], FAR struct nsh_param_s *param);
+#else
+#  define nsh_execute_pgrp(v,c,a,p) nsh_execute(v,c,a,p)
 #endif
 
 static int nsh_parse_command(FAR struct nsh_vtbl_s *vtbl, FAR char *cmdline,
@@ -2249,6 +2265,75 @@ exit:
 #endif
 
 /****************************************************************************
+ * Name: nsh_execute_pgrp
+ *
+ * Description:
+ *   Execute a command, which can be a part of a pipeline.  All processes of
+ *   a pipeline are in the process group param->pgrp.  It is the foreground
+ *   process group of the terminal while NSH waits for the last command, also
+ *   if NSH runs that command itself, so that Ctrl-C ends the pipeline.
+ *
+ ****************************************************************************/
+
+#ifdef HAVE_PIPELINE_PGRP
+static int nsh_execute_pgrp(FAR struct nsh_vtbl_s *vtbl, int argc,
+                            FAR char *argv[], FAR struct nsh_param_s *param)
+{
+  pid_t lastpid = vtbl->np.np_lastpid;
+  sigset_t oldmask;
+  sigset_t mask;
+  pid_t pgrp;
+  int tc = ERROR;
+  int ret;
+
+  if (param->pgrp == 0)
+    {
+      return nsh_execute(vtbl, argc, argv, param);
+    }
+
+  /* A process group ends with its last process.  Then make a new one. */
+
+  if (param->pgrp > 0 && kill(-param->pgrp, 0) < 0)
+    {
+      param->pgrp = -1;
+    }
+
+  if (param->pgrp > 0 && !vtbl->np.np_bg)
+    {
+      tc = nsh_ioctl(vtbl, TIOCSCTTY, param->pgrp);
+    }
+
+  /* NSH cannot continue a stopped pipeline: its programs inherit a signal
+   * mask that blocks SIGTSTP.
+   */
+
+  sigemptyset(&mask);
+  sigaddset(&mask, SIGTSTP);
+  sigprocmask(SIG_BLOCK, &mask, &oldmask);
+  ret = nsh_execute(vtbl, argc, argv, param);
+  sigprocmask(SIG_SETMASK, &oldmask, NULL);
+
+  if (tc == 0)
+    {
+      nsh_ioctl(vtbl, TIOCNOTTY, 0);
+    }
+
+  /* The next program joins the process group of this one */
+
+  if (vtbl->np.np_lastpid != lastpid)
+    {
+      pgrp = getpgid(vtbl->np.np_lastpid);
+      if (pgrp > 0)
+        {
+          param->pgrp = pgrp;
+        }
+    }
+
+  return ret;
+}
+#endif
+
+/****************************************************************************
  * Name: nsh_parse_command
  *
  * Description:
@@ -2655,7 +2740,16 @@ static int nsh_parse_command(FAR struct nsh_vtbl_s *vtbl, FAR char *cmdline,
           bg_save = vtbl->np.np_bg;
           vtbl->np.np_bg = true;
 
-          ret = nsh_execute(vtbl, 4, sh_argv, param);
+#ifdef HAVE_PIPELINE_PGRP
+          /* A shell with a terminal starts the pipeline in a new group */
+
+          if (vtbl->isctty && param->pgrp == 0)
+            {
+              param->pgrp = -1;
+            }
+#endif
+
+          ret = nsh_execute_pgrp(vtbl, 4, sh_argv, param);
           lib_put_tempbuffer(sh_arg2);
 
           vtbl->np.np_bg = bg_save;
@@ -2740,7 +2834,7 @@ static int nsh_parse_command(FAR struct nsh_vtbl_s *vtbl, FAR char *cmdline,
 
   /* Then execute the command */
 
-  ret = nsh_execute(vtbl, argc, argv, param);
+  ret = nsh_execute_pgrp(vtbl, argc, argv, param);
 
 dynlist_free:
 
