@@ -860,14 +860,16 @@ int nsh_fileapp(FAR struct nsh_vtbl_s *vtbl, FAR const char *cmd,
                 FAR char **argv, FAR const struct nsh_param_s *param);
 #endif
 
-/* The ID that the terminal gets for a program: the process group of a
- * pipeline, or the process.
+/* The ID that the terminal gets for a program (its process group), and the
+ * wait for a program in the foreground.
  */
 
 #ifdef CONFIG_SCHED_PROCESS_GROUPS
+int nsh_waitpid(pid_t pid, FAR int *status);
 #  define nsh_foreground(param, pid) \
      ((param) != NULL && (param)->pgrp != 0 ? getpgid(pid) : (pid))
 #else
+#  define nsh_waitpid(pid, status) waitpid(pid, status, WUNTRACED)
 #  define nsh_foreground(param, pid) (pid)
 #endif
 

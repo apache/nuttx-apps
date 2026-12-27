@@ -375,7 +375,7 @@ int nsh_fileapp(FAR struct nsh_vtbl_s *vtbl, FAR const char *cmd,
            * waitpid() to return with ECHILD.
            */
 
-          ret = waitpid(pid, &rc, WUNTRACED);
+          ret = nsh_waitpid(pid, &rc);
           if (ret < 0)
             {
               /* If the child thread doesn't exist, waitpid() will return the
