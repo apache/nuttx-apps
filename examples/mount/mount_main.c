@@ -28,6 +28,7 @@
 #include <sys/stat.h>
 #include <sys/statfs.h>
 
+#include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <unistd.h>
@@ -136,7 +137,7 @@ static void show_stat(const char *path, struct stat *ps)
     }
 
   printf("\tsize        : %jd (bytes)\n", (intmax_t)ps->st_size);
-  printf("\tblock size  : %d (bytes)\n",  ps->st_blksize);
+  printf("\tblock size  : %" PRIu32 " (bytes)\n", ps->st_blksize);
   printf("\tsize        : %ju (blocks)\n", (uintmax_t)ps->st_blocks);
   printf("\taccess time : %ju\n", (uintmax_t)ps->st_atime);
   printf("\tmodify time : %ju\n", (uintmax_t)ps->st_mtime);
@@ -213,6 +214,7 @@ static void show_directories(const char *path, int indent)
       if (DIRENT_ISDIRECTORY(direntry->d_type))
         {
           char *subdir;
+
           printf("%s/\n", direntry->d_name);
           snprintf(g_namebuffer, sizeof(g_namebuffer),
                    "%s/%s", path, direntry->d_name);
@@ -329,6 +331,7 @@ static void write_test_file(const char *path)
   else
     {
       int nbytes = write(fd, g_testmsg, strlen(g_testmsg));
+
       if (nbytes < 0)
         {
           printf("write_test_file: ERROR failed to write to %s, errno=%d\n",
