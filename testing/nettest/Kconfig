@@ -186,6 +186,23 @@ config TESTING_NET_TUN
 		Two cases check the end of a connection when an old segment of
 		the peer acknowledges the FIN (LAST_ACK and CLOSING).
 
+config TESTING_NET_BINDTODEV
+	bool "Enable cmocka net SO_BINDTODEVICE test"
+	depends on NET_BINDTODEVICE && NET_TUN && TUN_NINTERFACES > 1
+	depends on NET_TCP && NET_TCPBACKLOG && NET_UDP && NET_LOOPBACK
+	depends on !DISABLE_PTHREAD
+	default y
+	---help---
+		Test sockets that are bound to a device with SO_BINDTODEVICE
+		(cmocka_net_bindtodev), with IPv4 and IPv6.  The program plays
+		the peers on two TUN devices, so it selects the device on which
+		each packet arrives.  A listening TCP socket gets only the
+		connections of its device, and listeners on one port can be bound
+		to different devices.  A TCP socket connects over its device,
+		also if the route is on another one.  A UDP socket gets only the
+		datagrams of its device, also broadcast and multicast.  No host
+		network setup is needed.
+
 config TESTING_NET_IGMPRAW
 	bool "Enable cmocka net raw IGMP socket test"
 	depends on NET_IGMP_SOCKET && NET_TUN && NET_UDP && NET_SOCKOPTS

@@ -167,6 +167,14 @@ PROGNAME += cmocka_net_tun
 CSRCS    += tun/test_tun_tcp.c tun/test_tun_signal.c
 endif
 
+ifeq ($(CONFIG_TESTING_NET_BINDTODEV),y)
+MAINSRC  += bindtodev/test_bindtodev.c
+PROGNAME += cmocka_net_bindtodev
+CSRCS    += bindtodev/test_bindtodev_common.c
+CSRCS    += bindtodev/test_bindtodev_connect.c
+CSRCS    += bindtodev/test_bindtodev_tcp.c bindtodev/test_bindtodev_udp.c
+endif
+
 ifeq ($(CONFIG_TESTING_NET_IGMPRAW),y)
 MAINSRC  += igmpraw/test_igmpraw.c
 PROGNAME += cmocka_net_igmpraw
