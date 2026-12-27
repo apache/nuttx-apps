@@ -30,8 +30,105 @@
 #include <stdio.h>
 #include <stdio_ext.h>
 #include <stdbool.h>
+#include <string.h>
 
 #ifndef CONFIG_STDIO_DISABLE_BUFFERING
+
+/****************************************************************************
+ * Private Data
+ ****************************************************************************/
+
+static char g_output[128];
+static size_t g_noutput;
+
+/****************************************************************************
+ * Private Functions
+ ****************************************************************************/
+
+/****************************************************************************
+ * bufsize_write
+ ****************************************************************************/
+
+static ssize_t bufsize_write(FAR void *cookie, FAR const char *buf,
+                             size_t len)
+{
+  size_t nleft = sizeof(g_output) - g_noutput;
+
+  memcpy(&g_output[g_noutput], buf, len < nleft ? len : nleft);
+  g_noutput += len < nleft ? len : nleft;
+  return len;
+}
+
+/****************************************************************************
+ * bufsize_test
+ *
+ * Description:
+ *   Give a stream a buffer of 'size' bytes and write 'first' and then
+ *   'second' bytes.  fwrite() must stay inside the buffer and keep the
+ *   order of the data, also if 'size' is not CONFIG_STDIO_BUFFER_SIZE.
+ *
+ ****************************************************************************/
+
+static int bufsize_test(size_t size, size_t first, size_t second)
+{
+  static char area[192];
+  static char data[128];
+  cookie_io_functions_t io;
+  FAR FILE *stream;
+  size_t i;
+
+  printf("setvbuf_test: Test FULL buffering, buffer size %zu\n", size);
+
+  memset(&io, 0, sizeof(io));
+  io.write  = bufsize_write;
+  g_noutput = 0;
+
+  for (i = 0; i < sizeof(data); i++)
+    {
+      data[i] = ' ' + i % 95;
+    }
+
+  stream = fopencookie(NULL, "w", io);
+  if (stream == NULL)
+    {
+      printf("setvbuf_test ERROR: fopencookie() failed\n");
+      ASSERT(false);
+      return ERROR;
+    }
+
+  /* The stream may only use the first 'size' bytes of area[] */
+
+  memset(area, 0xff, sizeof(area));
+  if (setvbuf(stream, area, _IOFBF, size) != 0)
+    {
+      printf("setvbuf_test ERROR: "
+             "setvbuf(stream, area, _IOFBF, %zu) failed\n", size);
+      ASSERT(false);
+    }
+
+  fwrite(data, 1, first, stream);
+  fwrite(&data[first], 1, second, stream);
+  fclose(stream);
+
+  for (i = size; i < sizeof(area); i++)
+    {
+      if ((unsigned char)area[i] != 0xff)
+        {
+          printf("setvbuf_test ERROR: fwrite() wrote after the buffer\n");
+          ASSERT(false);
+          return ERROR;
+        }
+    }
+
+  if (g_noutput != first + second || memcmp(g_output, data, g_noutput) != 0)
+    {
+      printf("setvbuf_test ERROR: wrong output, %zu bytes\n", g_noutput);
+      ASSERT(false);
+      return ERROR;
+    }
+
+  return OK;
+}
 
 /****************************************************************************
  * Public Functions
@@ -46,6 +143,11 @@ int setvbuf_test(void)
   FILE *stream;
   char buffer[64];
   int ret;
+
+  if (bufsize_test(8, 3, 37) < 0 || bufsize_test(128, 64, 64) < 0)
+    {
+      return ERROR;
+    }
 
   printf("setvbuf_test: Test NO buffering\n");
 
