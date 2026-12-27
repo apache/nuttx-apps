@@ -165,6 +165,18 @@ static void dropbear_setup(FAR const char *port)
   _dropbear_log = svr_dropbear_log;
 
   disallow_core();
+
+  /* In a flat build, the global variables keep the values of the previous
+   * run.  svr_getopts() does not reset the list of the key files, whose
+   * names load_all_hostkeys() freed.  A run that was killed in a session
+   * leaves the session and its malloc epoch.
+   */
+
+  svr_opts.num_hostkey_files = 0;
+  memset(&ses, 0, sizeof(ses));
+  memset(&svr_ses, 0, sizeof(svr_ses));
+  m_malloc_set_epoch(0);
+
   svr_getopts(6, argv);
   seedrandom();
   crypto_init();
