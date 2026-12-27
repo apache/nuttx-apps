@@ -214,6 +214,15 @@ if(CONFIG_TESTING_OSTEST)
     list(APPEND SRCS wdog.c spinlock.c hrtimer.c)
   endif()
 
+  # The test sees the memory of the kernel, which works only in a flat build
+
+  if(CONFIG_BUILD_FLAT
+     AND CONFIG_MM_TASK_HEAP
+     AND CONFIG_PIPES
+     AND NOT CONFIG_DEV_FIFO_SIZE EQUAL 0)
+    list(APPEND SRCS task_heap.c)
+  endif()
+
   set(OSTEST_SRCS ostest_main.c ${SRCS})
   nuttx_add_application(NAME ostest SRCS ${OSTEST_SRCS} STACKSIZE
                         ${CONFIG_DEFAULT_TASK_STACKSIZE})

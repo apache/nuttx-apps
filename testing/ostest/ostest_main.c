@@ -419,6 +419,15 @@ static int user_main(int argc, char *argv[])
   check_test_memory_usage();
 #endif
 
+#if defined(CONFIG_BUILD_FLAT) && defined(CONFIG_PIPES) && \
+    defined(CONFIG_MM_TASK_HEAP) && CONFIG_DEV_FIFO_SIZE > 0
+  /* Memory of the kernel must not be in the heap of a task */
+
+  printf("\nuser_main: task heap test\n");
+  task_heap_test();
+  check_test_memory_usage();
+#endif
+
   /* Top of test loop */
 
 #if CONFIG_TESTING_OSTEST_LOOPS > 1

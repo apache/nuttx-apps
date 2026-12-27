@@ -380,6 +380,13 @@ void idletask_test(void);
 
 void spinlock_test(void);
 
+/* task_heap.c **************************************************************/
+
+#if defined(CONFIG_BUILD_FLAT) && defined(CONFIG_PIPES) && \
+    defined(CONFIG_MM_TASK_HEAP) && CONFIG_DEV_FIFO_SIZE > 0
+void task_heap_test(void);
+#endif
+
 /* perf_gettime.c ***********************************************************/
 
 #if defined(CONFIG_ARCH_HAVE_PERF_EVENTS) && defined(CONFIG_BUILD_FLAT)
