@@ -209,6 +209,18 @@ config TESTING_NET_BINDTODEV
 		datagrams of its device, also broadcast and multicast.  No host
 		network setup is needed.
 
+config TESTING_NET_USRSOCK
+	bool "Enable cmocka net usrsock test"
+	depends on NET_USRSOCK_TCP && NET_IPv4 && !DISABLE_PTHREAD
+	default y
+	---help---
+		Test the TCP sockets of a usrsock daemon over the loopback of its
+		network (cmocka_net_usrsock): poll() of a listener without
+		clients and of a connection without data, and two poll()
+		waiters for one socket (needs NET_USRSOCK_NPOLLWAITERS >= 2).
+		With SIM_NETUSRSOCK, the daemon is the simulator, and no setup
+		of the host is needed.
+
 config TESTING_NET_IGMPRAW
 	bool "Enable cmocka net raw IGMP socket test"
 	depends on NET_IGMP_SOCKET && NET_TUN && NET_UDP && NET_SOCKOPTS

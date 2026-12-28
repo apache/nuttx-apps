@@ -178,6 +178,12 @@ CSRCS    += bindtodev/test_bindtodev_connect.c
 CSRCS    += bindtodev/test_bindtodev_tcp.c bindtodev/test_bindtodev_udp.c
 endif
 
+ifeq ($(CONFIG_TESTING_NET_USRSOCK),y)
+MAINSRC  += usrsock/test_usrsock.c
+PROGNAME += cmocka_net_usrsock
+CSRCS    += usrsock/test_usrsock_common.c usrsock/test_usrsock_poll.c
+endif
+
 ifeq ($(CONFIG_TESTING_NET_IGMPRAW),y)
 MAINSRC  += igmpraw/test_igmpraw.c
 PROGNAME += cmocka_net_igmpraw
