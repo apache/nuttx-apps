@@ -42,6 +42,46 @@ int main(int argc, FAR char *argv[])
 {
   const struct CMUnitTest tun_tests[] =
     {
+#if defined(CONFIG_NET_UDP) && defined(CONFIG_NET_LOOPBACK) && \
+    defined(CONFIG_NET_TCPBACKLOG)
+      cmocka_unit_test_setup_teardown(test_tun_unread_short,
+                                      test_tun_unread_setup,
+                                      test_tun_unread_teardown),
+      cmocka_unit_test_setup_teardown(test_tun_unread_long,
+                                      test_tun_unread_setup,
+                                      test_tun_unread_teardown),
+#endif
+#ifdef CONFIG_NET_ARP
+      cmocka_unit_test_setup_teardown(test_tun_neigh_dontwait4,
+                                      test_tun_neigh_setup,
+                                      test_tun_neigh_teardown),
+      cmocka_unit_test_setup_teardown(test_tun_neigh_nonblock4,
+                                      test_tun_neigh_setup,
+                                      test_tun_neigh_teardown),
+      cmocka_unit_test_setup_teardown(test_tun_neigh_wait4,
+                                      test_tun_neigh_setup,
+                                      test_tun_neigh_teardown),
+      cmocka_unit_test_setup_teardown(test_tun_neigh_flood4,
+                                      test_tun_neigh_setup,
+                                      test_tun_neigh_teardown),
+      cmocka_unit_test_setup_teardown(test_tun_neigh_full4,
+                                      test_tun_neigh_setup,
+                                      test_tun_neigh_teardown),
+#endif
+#ifdef CONFIG_NET_ICMPv6
+      cmocka_unit_test_setup_teardown(test_tun_neigh_dontwait6,
+                                      test_tun_neigh_setup,
+                                      test_tun_neigh_teardown),
+      cmocka_unit_test_setup_teardown(test_tun_neigh_nonblock6,
+                                      test_tun_neigh_setup,
+                                      test_tun_neigh_teardown),
+      cmocka_unit_test_setup_teardown(test_tun_neigh_wait6,
+                                      test_tun_neigh_setup,
+                                      test_tun_neigh_teardown),
+      cmocka_unit_test_setup_teardown(test_tun_neigh_flood6,
+                                      test_tun_neigh_setup,
+                                      test_tun_neigh_teardown),
+#endif
       cmocka_unit_test_setup_teardown(test_tun_tcp_connect_again,
                                       test_tun_tcp_client_setup,
                                       test_tun_tcp_teardown),

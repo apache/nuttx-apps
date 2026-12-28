@@ -337,7 +337,9 @@ if(CONFIG_TESTING_NET_TEST)
         ${CMAKE_CURRENT_LIST_DIR}/tun/test_tun.c
         ${CMAKE_CURRENT_LIST_DIR}/tun/test_tun_tcp.c
         ${CMAKE_CURRENT_LIST_DIR}/tun/test_tun_signal.c
-        ${CMAKE_CURRENT_LIST_DIR}/tun/test_tun_fin.c)
+        ${CMAKE_CURRENT_LIST_DIR}/tun/test_tun_fin.c
+        ${CMAKE_CURRENT_LIST_DIR}/tun/test_tun_neigh.c
+        ${CMAKE_CURRENT_LIST_DIR}/tun/test_tun_unread.c)
 
     nuttx_add_application(
       NAME
