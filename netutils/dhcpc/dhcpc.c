@@ -56,6 +56,11 @@
 #include <arpa/inet.h>
 #include <netinet/udp.h>
 #include <nuttx/net/ip.h>
+#include <nuttx/trace.h>
+
+#ifdef CONFIG_NETUTILS_WAPI
+#include "wireless/wapi.h"
+#endif
 
 #include "netutils/dhcpc.h"
 #include "netutils/netlib.h"
@@ -160,6 +165,7 @@ static const uint8_t magic_cookie[4] =
  ****************************************************************************/
 
 /****************************************************************************
+<<<<<<< HEAD
  * Name: dhcpc_since
  *
  * Description:
@@ -191,6 +197,72 @@ static long dhcpc_since(FAR const struct timespec *t0)
 static void dhcpc_wakeup(int signo)
 {
 }
+=======
+ * Name: dhcpc_report_fail
+ *
+ * Description:
+ *   Report DHCP failure via net_trace_diag with interface info.
+ *
+ ****************************************************************************/
+
+#ifdef CONFIG_TRACE_NET
+static void dhcpc_report_fail(FAR const char *ifname, int errcode)
+{
+  int rssi = 0;
+  int channel = 0;
+  uint8_t ifflags = 0;
+  FAR const char *type = "other";
+  char mac[18] = "00:00:00:00:00:00";
+  uint8_t macaddr[6];
+#ifdef CONFIG_NETUTILS_WAPI
+  double freq;
+  enum wapi_freq_flag_e freq_flag;
+  int sock;
+#endif
+
+  /* Get interface flags */
+
+  netlib_getifstatus(ifname, &ifflags);
+
+  /* Get MAC address */
+
+  if (netlib_getmacaddr(ifname, macaddr) >= 0)
+    {
+      snprintf(mac, sizeof(mac), "%02x:%02x:%02x:%02x:%02x:%02x",
+               macaddr[0], macaddr[1], macaddr[2],
+               macaddr[3], macaddr[4], macaddr[5]);
+      type = "eth";
+    }
+
+#ifdef CONFIG_NETUTILS_WAPI
+  sock = wapi_make_socket();
+  if (sock >= 0)
+    {
+      /* Get RSSI */
+
+      if (wapi_get_sensitivity(sock, ifname, &rssi) >= 0)
+        {
+          type = "wifi";
+        }
+
+      /* Get Channel */
+
+      if (wapi_get_freq(sock, ifname, &freq, &freq_flag) >= 0)
+        {
+          wapi_freq2chan(sock, ifname, freq, &channel);
+        }
+
+      close(sock);
+    }
+#endif
+
+  net_trace_diag(LOG_ERR, DIAG_NET_DHCP_FAIL,
+                 "ErrorCode:%d,InterfaceInfo:%s/%s/%s/%02x/%d/%d",
+                 errcode, ifname, type, mac, ifflags, rssi, channel);
+}
+#else
+#  define dhcpc_report_fail(ifname, errcode)
+>>>>>>> 13defbc3e3 (netutils/dhcpc: add DFX instrumentation for DHCP failures)
 #endif
 
 /****************************************************************************
@@ -884,6 +956,8 @@ int dhcpc_request(FAR void *handle, FAR struct dhcpc_state *presult)
       ninfo("Broadcast DISCOVER\n");
       if (dhcpc_sendmsg(pdhcpc, presult, DHCPDISCOVER) < 0)
         {
+          dhcpc_report_fail(pdhcpc->interface,
+                            DIAG_NET_DHCP_ERR_DISCOVER_SEND);
           return ERROR;
         }
 
@@ -922,6 +996,8 @@ int dhcpc_request(FAR void *handle, FAR struct dhcpc_state *presult)
             {
               /* An error other than a timeout was received -- error out */
 
+              dhcpc_report_fail(pdhcpc->interface,
+                                DIAG_NET_DHCP_ERR_DISCOVER_RECV);
               return ERROR;
             }
         }
@@ -935,6 +1011,7 @@ int dhcpc_request(FAR void *handle, FAR struct dhcpc_state *presult)
 
   if (state == STATE_INITIAL)
     {
+      dhcpc_report_fail(pdhcpc->interface, DIAG_NET_DHCP_ERR_NO_OFFER);
       return ERROR;
     }
 
@@ -962,6 +1039,8 @@ int dhcpc_request(FAR void *handle, FAR struct dhcpc_state *presult)
       ninfo("Send REQUEST\n");
       if (dhcpc_sendmsg(pdhcpc, presult, DHCPREQUEST) < 0)
         {
+          dhcpc_report_fail(pdhcpc->interface,
+                            DIAG_NET_DHCP_ERR_REQUEST_SEND);
           return ERROR;
         }
 
@@ -1004,6 +1083,8 @@ int dhcpc_request(FAR void *handle, FAR struct dhcpc_state *presult)
                   oldaddr.s_addr = INADDR_ANY;
                   netlib_set_ipv4addr(pdhcpc->interface, &oldaddr);
                   errno = ECONNREFUSED;
+                  dhcpc_report_fail(pdhcpc->interface,
+                                    DIAG_NET_DHCP_ERR_NAK);
                   return ERROR;
                 }
 
@@ -1038,6 +1119,8 @@ int dhcpc_request(FAR void *handle, FAR struct dhcpc_state *presult)
               /* An error other than a timeout was received */
 
               netlib_set_ipv4addr(pdhcpc->interface, &oldaddr);
+              dhcpc_report_fail(pdhcpc->interface,
+                                DIAG_NET_DHCP_ERR_REQUEST_RECV);
               return ERROR;
             }
         }
@@ -1053,7 +1136,11 @@ int dhcpc_request(FAR void *handle, FAR struct dhcpc_state *presult)
 
   if (state != STATE_HAVE_LEASE)
     {
+<<<<<<< HEAD
       netlib_set_ipv4addr(pdhcpc->interface, &oldaddr);
+=======
+      dhcpc_report_fail(pdhcpc->interface, DIAG_NET_DHCP_ERR_NO_ACK);
+>>>>>>> 13defbc3e3 (netutils/dhcpc: add DFX instrumentation for DHCP failures)
       return ERROR;
     }
 
