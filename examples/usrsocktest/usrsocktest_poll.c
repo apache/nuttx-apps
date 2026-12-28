@@ -275,10 +275,12 @@ static void connectreceive(struct usrsocktest_daemon_conf_s *dconf)
  * Name: connectsend
  *
  * Description:
- *   Non-blocking connect and receive
+ *   Non-blocking connect and send
  *
  * Input Parameters:
  *   dconf - socket daemon configuration
+ *   ready - the daemon reports that the new socket is ready to send, before
+ *           it is connected
  *
  * Returned Value:
  *   None
@@ -288,7 +290,8 @@ static void connectreceive(struct usrsocktest_daemon_conf_s *dconf)
  *
  ****************************************************************************/
 
-static void connectsend(struct usrsocktest_daemon_conf_s *dconf)
+static void connectsend(struct usrsocktest_daemon_conf_s *dconf,
+                        bool ready)
 {
   int flags;
   ssize_t ret;
@@ -303,7 +306,7 @@ static void connectsend(struct usrsocktest_daemon_conf_s *dconf)
   dconf->endpoint_port = 255;
   dconf->endpoint_recv_avail_from_start = true;
   dconf->endpoint_recv_avail = 3;
-  dconf->endpoint_block_send = false;
+  dconf->endpoint_block_send = ready;
   dconf->endpoint_block_connect = true;
   TEST_ASSERT_EQUAL(OK, usrsocktest_daemon_start(dconf));
   started = true;
@@ -342,6 +345,15 @@ static void connectsend(struct usrsocktest_daemon_conf_s *dconf)
   TEST_ASSERT_EQUAL(POLLIN, pfd.revents & POLLIN);
   TEST_ASSERT_EQUAL(0, pfd.revents & POLLOUT);
 
+  /* Let the daemon send the event, and wait until it is sent. */
+
+  if (ready)
+    {
+      TEST_ASSERT_TRUE(usrsocktest_send_delayed_command('W', 0));
+      ret = usrsocktest_daemon_pause_usrsock_handling(false);
+      TEST_ASSERT_EQUAL(OK, ret);
+    }
+
   /* Start non-blocking connect. */
 
   inet_pton(AF_INET, "127.0.0.1", &addr.sin_addr.s_addr);
@@ -353,6 +365,14 @@ static void connectsend(struct usrsocktest_daemon_conf_s *dconf)
   TEST_ASSERT_EQUAL(1, usrsocktest_daemon_get_num_active_sockets());
   TEST_ASSERT_EQUAL(0, usrsocktest_daemon_get_num_connected_sockets());
   TEST_ASSERT_EQUAL(1, usrsocktest_daemon_get_num_waiting_connect_sockets());
+
+  /* poll for output (instant timeout).  The socket still connects. */
+
+  memset(&pfd, 0, sizeof(pfd));
+  pfd.fd = sd;
+  pfd.events = POLLOUT;
+  ret = poll(&pfd, 1, 0);
+  TEST_ASSERT_EQUAL(0, ret);
 
   /* poll for input (no timeout).
    * As send is ready after established connection,
@@ -573,6 +593,7 @@ TEST_SETUP(poll)
 TEST_TEAR_DOWN(poll)
 {
   int unused_data ret;
+
   if (sd >= 0)
     {
       ret = close(sd);
@@ -602,14 +623,20 @@ TEST(poll, connectreceivedelay)
 TEST(poll, connectsend)
 {
   usrsocktest_daemon_config = usrsocktest_daemon_defconf;
-  connectsend(&usrsocktest_daemon_config);
+  connectsend(&usrsocktest_daemon_config, false);
 }
 
 TEST(poll, connectsenddelay)
 {
   usrsocktest_daemon_config = usrsocktest_daemon_defconf;
   usrsocktest_daemon_config.delay_all_responses = true;
-  connectsend(&usrsocktest_daemon_config);
+  connectsend(&usrsocktest_daemon_config, false);
+}
+
+TEST(poll, connectsendready)
+{
+  usrsocktest_daemon_config = usrsocktest_daemon_defconf;
+  connectsend(&usrsocktest_daemon_config, true);
 }
 
 TEST(poll, daemonabort)
@@ -635,6 +662,7 @@ TEST_GROUP(poll)
   RUN_TEST_CASE(poll, connectreceivedelay);
   RUN_TEST_CASE(poll, connectsend);
   RUN_TEST_CASE(poll, connectsenddelay);
+  RUN_TEST_CASE(poll, connectsendready);
   RUN_TEST_CASE(poll, daemonabort);
   RUN_TEST_CASE(poll, daemonabortdelay);
 }
