@@ -57,6 +57,7 @@ void test_nuttx_fs_readlink01(FAR void **state)
 {
   int ret;
   int fd;
+  int fd2;
   struct fs_testsuites_state_s *test_state;
 
   test_state = (struct fs_testsuites_state_s *)*state;
@@ -121,7 +122,7 @@ void test_nuttx_fs_readlink01(FAR void **state)
 
   /* verify symlink works by accessing target through it */
 
-  int fd2 = open(link_path, O_RDONLY);
+  fd2 = open(link_path, O_RDONLY);
   assert_true(fd2 >= 0);
   close(fd2);
 
