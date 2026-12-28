@@ -47,6 +47,8 @@
 
 #include <netinet/ether.h>
 
+#include <nuttx/trace.h>
+
 #include "netutils/netlib.h"
 
 #include "wireless/wapi.h"
@@ -795,6 +797,15 @@ static int wapi_scan_results_cmd(int sock, int argc, FAR char **argv)
         }
     }
   while (--sleeptries > 0 && ret > 0);
+
+  if (ret > 0)
+    {
+      /* Scan timeout - sleeptries exhausted while still in progress */
+
+      net_trace_diag(LOG_ERR, DIAG_NET_WIFI_SCAN_FAIL,
+                     "ErrorCode:%d,ErrorDetail:%s,InterfaceInfo:%s",
+                     DIAG_SCAN_ERR_TIMEOUT, strerror(ETIMEDOUT), argv[0]);
+    }
 
   if (ret < 0)
     {
