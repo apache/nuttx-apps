@@ -191,6 +191,11 @@ config TESTING_NET_TUN
 		FIN: the program gets the data and then the end of file, also
 		after a shutdown(SHUT_WR), and also when the network has no
 		I/O buffers for the data at first (IOB_THROTTLE > 0).
+		The cases of UDP check that packets that nobody takes leave I/O
+		buffers for others: datagrams for a socket that is not read, and
+		datagrams for a peer whose hardware address is not known.  With
+		NET_ARP_SEND_QUEUE and NET_NEIGHBOR_SEND_QUEUE, a send that must
+		not block does not wait for this address.
 
 config TESTING_NET_BINDTODEV
 	bool "Enable cmocka net SO_BINDTODEVICE test"
