@@ -84,6 +84,7 @@ void test_nuttx_fs_rmdir01(FAR void **state)
   };
 
   unsigned long long size;
+
   size = cm_get_partition_available_size();
   if (size == (unsigned long long)-1)
     {
@@ -366,6 +367,7 @@ void test_nuttx_fs_rmdir03(FAR void **state)
   struct dirent *ptr;
 
   unsigned long long size;
+
   size = cm_get_partition_available_size();
   if (size == (unsigned long long)-1)
     {

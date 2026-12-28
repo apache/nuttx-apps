@@ -94,7 +94,9 @@ void test_nuttx_fs_readdir01(FAR void **state)
   while ((dptr = readdir(test_dir)) != 0)
     {
       if (strcmp(dptr->d_name, ".") && strcmp(dptr->d_name, ".."))
-        continue;
+        {
+          continue;
+        }
     }
 
   /* close dir */
