@@ -106,12 +106,13 @@ begin_packed_struct struct fdmodattr
  * Pre-processor Definitions
  ****************************************************************************/
 
-#define RTCAN_RTA(r)  ((struct rtattr*)(((char*)(r)) + NLMSG_ALIGN(sizeof(struct rtcanmsg))))
-#define RTCAN_PAYLOAD(n) NLMSG_PAYLOAD(n,sizeof(struct rtcanmsg))
+#define RTCAN_RTA(r)  ((struct rtattr *)(((char *)(r)) + \
+                      NLMSG_ALIGN(sizeof(struct rtcanmsg))))
+#define RTCAN_PAYLOAD(n) NLMSG_PAYLOAD(n, sizeof(struct rtcanmsg))
 
 /* some netlink helpers stolen from iproute2 package */
 #define NLMSG_TAIL(nmsg) \
-        ((struct rtattr *)(((char *) (nmsg)) + NLMSG_ALIGN((nmsg)->nlmsg_len)))
+  ((struct rtattr *)(((char *)(nmsg)) + NLMSG_ALIGN((nmsg)->nlmsg_len)))
 
 /****************************************************************************
  * Private Function Prototypes
@@ -243,13 +244,19 @@ static void printmod(const char *type, const void *data)
   printf("-m %s:", type);
 
   if (mod.modtype & CGW_MOD_ID)
-    printf("I");
+    {
+      printf("I");
+    }
 
   if (mod.modtype & CGW_MOD_DLC)
-    printf("L");
+    {
+      printf("L");
+    }
 
   if (mod.modtype & CGW_MOD_DATA)
-    printf("D");
+    {
+      printf("D");
+    }
 
   printf(":%03" PRIX32 ".%X.", mod.cf.can_id, mod.cf.can_dlc);
 
@@ -296,16 +303,24 @@ static void printfdmod(const char *type, const void *data)
   printf("-M %s:", type);
 
   if (mod.modtype & CGW_MOD_ID)
-    printf("I");
+    {
+      printf("I");
+    }
 
   if (mod.modtype & CGW_MOD_FLAGS)
-    printf("F");
+    {
+      printf("F");
+    }
 
   if (mod.modtype & CGW_MOD_LEN)
-    printf("L");
+    {
+      printf("L");
+    }
 
   if (mod.modtype & CGW_MOD_DATA)
-    printf("D");
+    {
+      printf("D");
+    }
 
   printf(":%03" PRIX32 ".%X.%X.", mod.cf.can_id, mod.cf.flags, mod.cf.len);
 
@@ -372,22 +387,22 @@ static void print_cs_crc8_profile(struct cgw_csum_crc8 *cs_crc8)
 
   switch (cs_crc8->profile)
     {
-    case  CGW_CRC8PRF_1U8:
-      printf("%02X", cs_crc8->profile_data[0]);
-      break;
+      case CGW_CRC8PRF_1U8:
+        printf("%02X", cs_crc8->profile_data[0]);
+        break;
 
-    case  CGW_CRC8PRF_16U8:
-      for (i = 0; i < 16; i++)
-        {
-          printf("%02X", cs_crc8->profile_data[i]);
-        }
-      break;
+      case CGW_CRC8PRF_16U8:
+        for (i = 0; i < 16; i++)
+          {
+            printf("%02X", cs_crc8->profile_data[i]);
+          }
+        break;
 
-    case  CGW_CRC8PRF_SFFID_XOR:
-      break;
+      case CGW_CRC8PRF_SFFID_XOR:
+        break;
 
-    default:
-      printf("<unknown profile #%d>", cs_crc8->profile);
+      default:
+        printf("<unknown profile #%d>", cs_crc8->profile);
     }
 
   printf(" ");
@@ -398,17 +413,21 @@ static void print_cs_crc8(struct cgw_csum_crc8 *cs_crc8)
   int i;
 
   printf("-c %d:%d:%d:%02X:%02X:",
-        cs_crc8->from_idx, cs_crc8->to_idx,
-        cs_crc8->result_idx, cs_crc8->init_crc_val,
-        cs_crc8->final_xor_val);
+         cs_crc8->from_idx, cs_crc8->to_idx,
+         cs_crc8->result_idx, cs_crc8->init_crc_val,
+         cs_crc8->final_xor_val);
 
   for (i = 0; i < 256; i++)
-    printf("%02X", cs_crc8->crctab[i]);
+    {
+      printf("%02X", cs_crc8->crctab[i]);
+    }
 
   printf(" ");
 
   if (cs_crc8->profile != CGW_CRC8PRF_UNSPEC)
-    print_cs_crc8_profile(cs_crc8);
+    {
+      print_cs_crc8_profile(cs_crc8);
+    }
 }
 
 static void print_usage(char *prg)
@@ -545,37 +564,38 @@ static int parse_crc8_profile(char *argstr, struct cgw_csum_crc8 *crc8)
 
   switch (crc8->profile)
     {
-    case  CGW_CRC8PRF_1U8:
+      case CGW_CRC8PRF_1U8:
 
-      if (sscanf(argstr, "%hhu:%2hhx", &crc8->profile,
-                 &crc8->profile_data[0]) == 2)
-        {
-          ret = 0;
-        }
+        if (sscanf(argstr, "%hhu:%2hhx", &crc8->profile,
+                   &crc8->profile_data[0]) == 2)
+          {
+            ret = 0;
+          }
 
-      break;
+        break;
 
-    case  CGW_CRC8PRF_16U8:
+      case CGW_CRC8PRF_16U8:
 
-      ptr = strchr(argstr, ':');
+        ptr = strchr(argstr, ':');
 
-      /* check if length contains 16 base64 hex values */
+        /* check if length contains 16 base64 hex values */
 
-      if (ptr != NULL &&
-          strlen(ptr) == strlen(":00112233445566778899AABBCCDDEEFF") &&
-          b64hex(ptr + 1, (unsigned char *)&crc8->profile_data[0], 16) == 0)
-        {
-          ret = 0;
-        }
+        if (ptr != NULL &&
+            strlen(ptr) == strlen(":00112233445566778899AABBCCDDEEFF") &&
+            b64hex(ptr + 1,
+                   (unsigned char *)&crc8->profile_data[0], 16) == 0)
+          {
+            ret = 0;
+          }
 
-      break;
+        break;
 
-    case  CGW_CRC8PRF_SFFID_XOR:
+      case CGW_CRC8PRF_SFFID_XOR:
 
-      /* no additional parameters needed */
+        /* no additional parameters needed */
 
-      ret = 0;
-      break;
+        ret = 0;
+        break;
     }
 
   return ret;
@@ -635,20 +655,20 @@ static int parse_mod(char *argstr, struct modattr *modmsg)
     {
       switch (*ptr)
         {
-        case 'I':
-          modmsg->modtype |= CGW_MOD_ID;
-          break;
+          case 'I':
+            modmsg->modtype |= CGW_MOD_ID;
+            break;
 
-        case 'L':
-          modmsg->modtype |= CGW_MOD_DLC;
-          break;
+          case 'L':
+            modmsg->modtype |= CGW_MOD_DLC;
+            break;
 
-        case 'D':
-          modmsg->modtype |= CGW_MOD_DATA;
-          break;
+          case 'D':
+            modmsg->modtype |= CGW_MOD_DATA;
+            break;
 
-        default:
-          return 4;
+          default:
+            return 4;
         }
 
       ptr++;
@@ -729,24 +749,24 @@ static int parse_fdmod(char *argstr, struct fdmodattr *modmsg)
     {
       switch (*ptr)
         {
-        case 'I':
-          modmsg->modtype |= CGW_MOD_ID;
-          break;
+          case 'I':
+            modmsg->modtype |= CGW_MOD_ID;
+            break;
 
-        case 'F':
-          modmsg->modtype |= CGW_MOD_FLAGS;
-          break;
+          case 'F':
+            modmsg->modtype |= CGW_MOD_FLAGS;
+            break;
 
-        case 'L':
-          modmsg->modtype |= CGW_MOD_LEN;
-          break;
+          case 'L':
+            modmsg->modtype |= CGW_MOD_LEN;
+            break;
 
-        case 'D':
-          modmsg->modtype |= CGW_MOD_DATA;
-          break;
+          case 'D':
+            modmsg->modtype |= CGW_MOD_DATA;
+            break;
 
-        default:
-          return 4;
+          default:
+            return 4;
         }
 
       ptr++;
@@ -848,45 +868,45 @@ static int parse_rtlist(char *prgname, unsigned char *rxbuf, int len)
 
           switch (rta->rta_type)
             {
-            case CGW_FILTER:
-            case CGW_MOD_AND:
-            case CGW_MOD_OR:
-            case CGW_MOD_XOR:
-            case CGW_MOD_SET:
-            case CGW_FDMOD_AND:
-            case CGW_FDMOD_OR:
-            case CGW_FDMOD_XOR:
-            case CGW_FDMOD_SET:
-            case CGW_MOD_UID:
-            case CGW_LIM_HOPS:
-            case CGW_CS_XOR:
-            case CGW_CS_CRC8:
-              break;
+              case CGW_FILTER:
+              case CGW_MOD_AND:
+              case CGW_MOD_OR:
+              case CGW_MOD_XOR:
+              case CGW_MOD_SET:
+              case CGW_FDMOD_AND:
+              case CGW_FDMOD_OR:
+              case CGW_FDMOD_XOR:
+              case CGW_FDMOD_SET:
+              case CGW_MOD_UID:
+              case CGW_LIM_HOPS:
+              case CGW_CS_XOR:
+              case CGW_CS_CRC8:
+                break;
 
-            case CGW_SRC_IF:
-              src_ifindex = *(uint32_t *)RTA_DATA(rta);
-              break;
+              case CGW_SRC_IF:
+                src_ifindex = *(uint32_t *)RTA_DATA(rta);
+                break;
 
-            case CGW_DST_IF:
-              dst_ifindex = *(uint32_t *)RTA_DATA(rta);
-              break;
+              case CGW_DST_IF:
+                dst_ifindex = *(uint32_t *)RTA_DATA(rta);
+                break;
 
-            case CGW_HANDLED:
-              handled = *(uint32_t *)RTA_DATA(rta);
-              break;
+              case CGW_HANDLED:
+                handled = *(uint32_t *)RTA_DATA(rta);
+                break;
 
-            case CGW_DROPPED:
-              dropped = *(uint32_t *)RTA_DATA(rta);
-              break;
+              case CGW_DROPPED:
+                dropped = *(uint32_t *)RTA_DATA(rta);
+                break;
 
-            case CGW_DELETED:
-              deleted = *(uint32_t *)RTA_DATA(rta);
-              break;
+              case CGW_DELETED:
+                deleted = *(uint32_t *)RTA_DATA(rta);
+                break;
 
-            default:
-              printf("Unknown attribute %d!", rta->rta_type);
-              return -EINVAL;
-              break;
+              default:
+                printf("Unknown attribute %d!", rta->rta_type);
+                return -EINVAL;
+                break;
             }
         }
 
@@ -923,69 +943,69 @@ static int parse_rtlist(char *prgname, unsigned char *rxbuf, int len)
 
           switch (rta->rta_type)
             {
-            case CGW_FILTER:
-              printfilter(RTA_DATA(rta));
-              break;
+              case CGW_FILTER:
+                printfilter(RTA_DATA(rta));
+                break;
 
-            case CGW_MOD_AND:
-              printmod("AND", RTA_DATA(rta));
-              break;
+              case CGW_MOD_AND:
+                printmod("AND", RTA_DATA(rta));
+                break;
 
-            case CGW_MOD_OR:
-              printmod("OR", RTA_DATA(rta));
-              break;
+              case CGW_MOD_OR:
+                printmod("OR", RTA_DATA(rta));
+                break;
 
-            case CGW_MOD_XOR:
-              printmod("XOR", RTA_DATA(rta));
-              break;
+              case CGW_MOD_XOR:
+                printmod("XOR", RTA_DATA(rta));
+                break;
 
-            case CGW_MOD_SET:
-              printmod("SET", RTA_DATA(rta));
-              break;
+              case CGW_MOD_SET:
+                printmod("SET", RTA_DATA(rta));
+                break;
 
-            case CGW_FDMOD_AND:
-              printfdmod("AND", RTA_DATA(rta));
-              break;
+              case CGW_FDMOD_AND:
+                printfdmod("AND", RTA_DATA(rta));
+                break;
 
-            case CGW_FDMOD_OR:
-              printfdmod("OR", RTA_DATA(rta));
-              break;
+              case CGW_FDMOD_OR:
+                printfdmod("OR", RTA_DATA(rta));
+                break;
 
-            case CGW_FDMOD_XOR:
-              printfdmod("XOR", RTA_DATA(rta));
-              break;
+              case CGW_FDMOD_XOR:
+                printfdmod("XOR", RTA_DATA(rta));
+                break;
 
-            case CGW_FDMOD_SET:
-              printfdmod("SET", RTA_DATA(rta));
-              break;
+              case CGW_FDMOD_SET:
+                printfdmod("SET", RTA_DATA(rta));
+                break;
 
-            case CGW_MOD_UID:
-              printf("-u %" PRIX32 " ", *(uint32_t *)RTA_DATA(rta));
-              break;
+              case CGW_MOD_UID:
+                printf("-u %" PRIX32 " ", *(uint32_t *)RTA_DATA(rta));
+                break;
 
-            case CGW_LIM_HOPS:
-              printf("-l %d ", *(uint8_t *)RTA_DATA(rta));
-              break;
+              case CGW_LIM_HOPS:
+                printf("-l %d ", *(uint8_t *)RTA_DATA(rta));
+                break;
 
-            case CGW_CS_XOR:
-              print_cs_xor((struct cgw_csum_xor *)RTA_DATA(rta));
-              break;
+              case CGW_CS_XOR:
+                print_cs_xor((struct cgw_csum_xor *)RTA_DATA(rta));
+                break;
 
-            case CGW_CS_CRC8:
-              print_cs_crc8((struct cgw_csum_crc8 *)RTA_DATA(rta));
-              break;
+              case CGW_CS_CRC8:
+                print_cs_crc8((struct cgw_csum_crc8 *)RTA_DATA(rta));
+                break;
 
-            case CGW_SRC_IF:
-            case CGW_DST_IF:
-            case CGW_HANDLED:
-            case CGW_DROPPED:
-            case CGW_DELETED:
-              break;
+              case CGW_SRC_IF:
+              case CGW_DST_IF:
+              case CGW_HANDLED:
+              case CGW_DROPPED:
+              case CGW_DELETED:
+                break;
 
-            default:
-              printf("Unknown attribute %d!", rta->rta_type);
-              return -EINVAL;
-              break;
+              default:
+                printf("Unknown attribute %d!", rta->rta_type);
+                return -EINVAL;
+                break;
             }
         }
 
@@ -1067,202 +1087,203 @@ int main(int argc, char **argv)
     {
       switch (opt)
         {
-        case 'A':
-          if (cmd == UNSPEC)
-            {
-              cmd = ADD;
-            }
-          break;
+          case 'A':
+            if (cmd == UNSPEC)
+              {
+                cmd = ADD;
+              }
+            break;
 
-        case 'D':
-          if (cmd == UNSPEC)
-            {
-              cmd = DEL;
-            }
-          break;
+          case 'D':
+            if (cmd == UNSPEC)
+              {
+                cmd = DEL;
+              }
+            break;
 
-        case 'F':
-          if (cmd == UNSPEC)
-            {
-              cmd = FLUSH;
-            }
-          break;
+          case 'F':
+            if (cmd == UNSPEC)
+              {
+                cmd = FLUSH;
+              }
+            break;
 
-        case 'L':
-          if (cmd == UNSPEC)
-            {
-              cmd = LIST;
-            }
-          break;
+          case 'L':
+            if (cmd == UNSPEC)
+              {
+                cmd = LIST;
+              }
+            break;
 
-        case 'E':
-          if (cmd == UNSPEC)
-            {
-              cmd = ENABLE;
-            }
-          break;
+          case 'E':
+            if (cmd == UNSPEC)
+              {
+                cmd = ENABLE;
+              }
+            break;
 
-        case 'P':
-          if (cmd == UNSPEC)
-            {
-              cmd = PAUSE;
-            }
-          break;
+          case 'P':
+            if (cmd == UNSPEC)
+              {
+                cmd = PAUSE;
+              }
+            break;
 
 #ifdef CONFIG_NET_CANFORWARD_IEEE1722ACF
-        case 'N':
-          gwtype = CGW_TYPE_CAN_ETH1722;
-          if (sscanf(optarg, "%hhu:%hhu:%hhu",
-                     &dst_stream_id, &src_can_bus_id,
-                     &acf_can_msg_type) != 3)
-            {
-              dst_stream_id = 0;
-              src_can_bus_id = 0;
-              acf_can_msg_type = 2;
-            }
-          break;
+          case 'N':
+            gwtype = CGW_TYPE_CAN_ETH1722;
+            if (sscanf(optarg, "%hhu:%hhu:%hhu",
+                       &dst_stream_id, &src_can_bus_id,
+                       &acf_can_msg_type) != 3)
+              {
+                dst_stream_id = 0;
+                src_can_bus_id = 0;
+                acf_can_msg_type = 2;
+              }
+            break;
 #endif
 
-        case 's':
-          src_ifindex = if_nametoindex(optarg);
-          if (!src_ifindex)
-            {
-              perror("src if_nametoindex");
-              exit(1);
-            }
-          break;
+          case 's':
+            src_ifindex = if_nametoindex(optarg);
+            if (!src_ifindex)
+              {
+                perror("src if_nametoindex");
+                exit(1);
+              }
+            break;
 
-        case 'd':
-          dst_ifindex = if_nametoindex(optarg);
-          if (!dst_ifindex)
-            {
-              perror("dst if_nametoindex");
-              exit(1);
-            }
-          break;
+          case 'd':
+            dst_ifindex = if_nametoindex(optarg);
+            if (!dst_ifindex)
+              {
+                perror("dst if_nametoindex");
+                exit(1);
+              }
+            break;
 
-        case 'X':
-          flags |= CGW_FLAGS_CAN_FD;
-          break;
+          case 'X':
+            flags |= CGW_FLAGS_CAN_FD;
+            break;
 
-        case 't':
-          flags |= CGW_FLAGS_CAN_SRC_TSTAMP;
-          break;
+          case 't':
+            flags |= CGW_FLAGS_CAN_SRC_TSTAMP;
+            break;
 
-        case 'e':
-          flags |= CGW_FLAGS_CAN_ECHO;
-          break;
+          case 'e':
+            flags |= CGW_FLAGS_CAN_ECHO;
+            break;
 
-        case 'i':
-          flags |= CGW_FLAGS_CAN_IIF_TX_OK;
-          break;
+          case 'i':
+            flags |= CGW_FLAGS_CAN_IIF_TX_OK;
+            break;
 
-        case 'u':
-          uid = strtoul(optarg, NULL, 16);
-          break;
+          case 'u':
+            uid = strtoul(optarg, NULL, 16);
+            break;
 
-        case 'l':
-          if (sscanf(optarg, "%hhu", &limit_hops) != 1 || !(limit_hops))
-            {
-              printf("Bad hop limit definition '%s'.\n", optarg);
-              exit(1);
-            }
-          break;
+          case 'l':
+            if (sscanf(optarg, "%hhu", &limit_hops) != 1 || !(limit_hops))
+              {
+                printf("Bad hop limit definition '%s'.\n", optarg);
+                exit(1);
+              }
+            break;
 
-        case 'f':
-          if (sscanf(optarg, "%" PRIx32 ":%" PRIx32, &filter.can_id,
-                     &filter.can_mask) == 2)
-            {
-              have_filter = 1;
-            }
-          else if (sscanf(optarg, "%" PRIx32 "~%" PRIx32, &filter.can_id,
-                          &filter.can_mask) == 2)
-            {
-              filter.can_id |= CAN_INV_FILTER;
-              have_filter = 1;
-            }
-          else
-            {
-              printf("Bad filter definition '%s'.\n", optarg);
-              exit(1);
-            }
-          break;
+          case 'f':
+            if (sscanf(optarg, "%" PRIx32 ":%" PRIx32, &filter.can_id,
+                       &filter.can_mask) == 2)
+              {
+                have_filter = 1;
+              }
+            else if (sscanf(optarg, "%" PRIx32 "~%" PRIx32, &filter.can_id,
+                            &filter.can_mask) == 2)
+              {
+                filter.can_id |= CAN_INV_FILTER;
+                have_filter = 1;
+              }
+            else
+              {
+                printf("Bad filter definition '%s'.\n", optarg);
+                exit(1);
+              }
+            break;
 
-        case 'x':
-          if (sscanf(optarg, "%hhd:%hhd:%hhd:%hhx",
-                     &cs_xor.from_idx, &cs_xor.to_idx,
-                     &cs_xor.result_idx, &cs_xor.init_xor_val) == 4)
-            {
-              have_cs_xor = 1;
-            }
-          else
-            {
-              printf("Bad XOR checksum definition '%s'.\n", optarg);
-              exit(1);
-            }
-          break;
+          case 'x':
+            if (sscanf(optarg, "%hhd:%hhd:%hhd:%hhx",
+                       &cs_xor.from_idx, &cs_xor.to_idx,
+                       &cs_xor.result_idx, &cs_xor.init_xor_val) == 4)
+              {
+                have_cs_xor = 1;
+              }
+            else
+              {
+                printf("Bad XOR checksum definition '%s'.\n", optarg);
+                exit(1);
+              }
+            break;
 
-        case 'c':
-          if ((sscanf(optarg, "%hhd:%hhd:%hhd:%hhx:%hhx:%512s",
-                      &cs_crc8.from_idx, &cs_crc8.to_idx,
-                      &cs_crc8.result_idx, &cs_crc8.init_crc_val,
-                      &cs_crc8.final_xor_val, crc8tab) == 6) &&
-              (strlen(crc8tab) == 512) &&
-              (b64hex(crc8tab, (unsigned char *)&cs_crc8.crctab, 256) == 0))
-            {
-              have_cs_crc8 = 1;
-            }
-          else
-            {
-              printf("Bad CRC8 checksum definition '%s'.\n", optarg);
-              exit(1);
-            }
-          break;
+          case 'c':
+            if ((sscanf(optarg, "%hhd:%hhd:%hhd:%hhx:%hhx:%512s",
+                        &cs_crc8.from_idx, &cs_crc8.to_idx,
+                        &cs_crc8.result_idx, &cs_crc8.init_crc_val,
+                        &cs_crc8.final_xor_val, crc8tab) == 6) &&
+                (strlen(crc8tab) == 512) &&
+                (b64hex(crc8tab,
+                        (unsigned char *)&cs_crc8.crctab, 256) == 0))
+              {
+                have_cs_crc8 = 1;
+              }
+            else
+              {
+                printf("Bad CRC8 checksum definition '%s'.\n", optarg);
+                exit(1);
+              }
+            break;
 
-        case 'p':
-          if (parse_crc8_profile(optarg, &cs_crc8))
-            {
-              printf("Bad CRC8 profile definition '%s'.\n", optarg);
-              exit(1);
-            }
-          break;
+          case 'p':
+            if (parse_crc8_profile(optarg, &cs_crc8))
+              {
+                printf("Bad CRC8 profile definition '%s'.\n", optarg);
+                exit(1);
+              }
+            break;
 
-        case 'm':
+          case 'm':
 
-          /* may be triggered by each of the CGW_MOD_FUNCS functions */
+            /* may be triggered by each of the CGW_MOD_FUNCS functions */
 
-          if ((modidx < CGW_MOD_FUNCS) &&
-              (err = parse_mod(optarg, &modmsg[modidx++])))
-            {
-              printf("Problem %d with modification definition '%s'.\n",
-                     err, optarg);
-              exit(1);
-            }
-          break;
+            if ((modidx < CGW_MOD_FUNCS) &&
+                (err = parse_mod(optarg, &modmsg[modidx++])))
+              {
+                printf("Problem %d with modification definition '%s'.\n",
+                       err, optarg);
+                exit(1);
+              }
+            break;
 
-        case 'M':
+          case 'M':
 
-          /* may be triggered by each of the CGW_FDMOD_FUNCS functions */
+            /* may be triggered by each of the CGW_FDMOD_FUNCS functions */
 
-          if ((fdmodidx < CGW_MOD_FUNCS) &&
-              (err = parse_fdmod(optarg, &fdmodmsg[fdmodidx++])))
-            {
-              printf("Problem %d with modification definition '%s'.\n",
-                     err, optarg);
-              exit(1);
-            }
-          break;
+            if ((fdmodidx < CGW_MOD_FUNCS) &&
+                (err = parse_fdmod(optarg, &fdmodmsg[fdmodidx++])))
+              {
+                printf("Problem %d with modification definition '%s'.\n",
+                       err, optarg);
+                exit(1);
+              }
+            break;
 
-        case '?':
-          print_usage(basename(argv[0]));
-          exit(0);
-          break;
+          case '?':
+            print_usage(basename(argv[0]));
+            exit(0);
+            break;
 
-        default:
-          fprintf(stderr, "Unknown option %c\n", opt);
-          print_usage(basename(argv[0]));
-          exit(1);
-          break;
+          default:
+            fprintf(stderr, "Unknown option %c\n", opt);
+            print_usage(basename(argv[0]));
+            exit(1);
+            break;
         }
     }
 
@@ -1328,45 +1349,45 @@ int main(int argc, char **argv)
 
   switch (cmd)
     {
-    case ADD:
-      req.nh.nlmsg_flags = NLM_F_REQUEST | NLM_F_ACK;
-      req.nh.nlmsg_type  = RTM_NEWROUTE;
-      break;
+      case ADD:
+        req.nh.nlmsg_flags = NLM_F_REQUEST | NLM_F_ACK;
+        req.nh.nlmsg_type  = RTM_NEWROUTE;
+        break;
 
-    case DEL:
-      req.nh.nlmsg_flags = NLM_F_REQUEST | NLM_F_ACK;
-      req.nh.nlmsg_type  = RTM_DELROUTE;
-      break;
+      case DEL:
+        req.nh.nlmsg_flags = NLM_F_REQUEST | NLM_F_ACK;
+        req.nh.nlmsg_type  = RTM_DELROUTE;
+        break;
 
-    case FLUSH:
-      req.nh.nlmsg_flags = NLM_F_REQUEST | NLM_F_ACK;
-      req.nh.nlmsg_type  = RTM_DELROUTE;
+      case FLUSH:
+        req.nh.nlmsg_flags = NLM_F_REQUEST | NLM_F_ACK;
+        req.nh.nlmsg_type  = RTM_DELROUTE;
 
-      /* dst_ifindex set to 0, no filter => remove all entries on src */
+        /* dst_ifindex set to 0, no filter => remove all entries on src */
 
-      dst_ifindex  = 0;
-      break;
+        dst_ifindex  = 0;
+        break;
 
-    case LIST:
-      req.nh.nlmsg_flags = NLM_F_REQUEST | NLM_F_DUMP;
-      req.nh.nlmsg_type  = RTM_GETROUTE;
-      break;
+      case LIST:
+        req.nh.nlmsg_flags = NLM_F_REQUEST | NLM_F_DUMP;
+        req.nh.nlmsg_type  = RTM_GETROUTE;
+        break;
 
-    case ENABLE:
-      req.nh.nlmsg_flags = NLM_F_REQUEST | NLM_F_ACK | NLM_F_REPLACE;
-      req.nh.nlmsg_type  = RTM_NEWROUTE;
-      break;
+      case ENABLE:
+        req.nh.nlmsg_flags = NLM_F_REQUEST | NLM_F_ACK | NLM_F_REPLACE;
+        req.nh.nlmsg_type  = RTM_NEWROUTE;
+        break;
 
-    case PAUSE:
-      req.nh.nlmsg_flags = NLM_F_REQUEST | NLM_F_ACK | NLM_F_REPLACE;
-      req.nh.nlmsg_type  = RTM_NEWROUTE;
-      flags |= CGW_FLAGS_CAN_DISABLED;
-      break;
+      case PAUSE:
+        req.nh.nlmsg_flags = NLM_F_REQUEST | NLM_F_ACK | NLM_F_REPLACE;
+        req.nh.nlmsg_type  = RTM_NEWROUTE;
+        flags |= CGW_FLAGS_CAN_DISABLED;
+        break;
 
-    default:
-      printf("This function is not yet implemented.\n");
-      exit(1);
-      break;
+      default:
+        printf("This function is not yet implemented.\n");
+        exit(1);
+        break;
     }
 
   req.nh.nlmsg_len = NLMSG_LENGTH(sizeof(struct rtcanmsg));
