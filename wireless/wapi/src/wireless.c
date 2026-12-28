@@ -790,6 +790,13 @@ int wapi_set_essid(int sock, FAR const char *ifname, FAR const char *essid,
       int errcode = errno;
 
       WAPI_IOCTL_STRERROR(SIOCSIWESSID, errcode);
+      if (errcode != EKEYREJECTED)
+        {
+          net_trace_diag(LOG_ERR, DIAG_NET_WIFI_CONNECT_FAIL,
+                         "ErrorCode:%d,InterfaceInfo:%s,SSID:%s",
+                         errcode, ifname, essid);
+        }
+
       ret = -errcode;
     }
 
@@ -957,6 +964,21 @@ int wapi_set_ap(int sock, FAR const char *ifname,
       int errcode = errno;
 
       WAPI_IOCTL_STRERROR(SIOCSIWAP, errcode);
+      if (errcode != EKEYREJECTED)
+        {
+          char bssid_str[18];
+
+          snprintf(bssid_str, sizeof(bssid_str),
+                   "%02x:%02x:%02x:%02x:%02x:%02x",
+                   ap->ether_addr_octet[0], ap->ether_addr_octet[1],
+                   ap->ether_addr_octet[2], ap->ether_addr_octet[3],
+                   ap->ether_addr_octet[4], ap->ether_addr_octet[5]);
+
+          net_trace_diag(LOG_ERR, DIAG_NET_WIFI_CONNECT_FAIL,
+                         "ErrorCode:%d,InterfaceInfo:%s,BSSID:%s",
+                         errcode, ifname, bssid_str);
+        }
+
       ret = -errcode;
     }
 
