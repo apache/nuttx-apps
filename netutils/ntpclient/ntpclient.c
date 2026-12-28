@@ -52,6 +52,11 @@
 #endif
 
 #include <nuttx/clock.h>
+<<<<<<< HEAD
+=======
+#include <nuttx/sched.h>
+#include <nuttx/trace.h>
+>>>>>>> 5bf9d105f4 (netutils/ntpclient: add DFX for NTP sync failures)
 
 #include "netutils/netlib.h"
 #include "netutils/ntpclient.h"
@@ -102,6 +107,22 @@
 #define MAX_SERVER_SELECTION_RETRIES 3
 
 #define MAX_RETRY_INTERVAL 120
+
+#define DIAG_NTP_FAIL_THRESHOLD     3   /* Consecutive failures to trigger report */
+
+/* NTP Error Codes (for DIAG_NET_NTP_FAIL) */
+
+#define DIAG_NTP_ERR_TIMEOUT        1   /* Server no response */
+#define DIAG_NTP_ERR_LI_UNSYNC      2   /* LI=3, clock not synced */
+#define DIAG_NTP_ERR_TS_ZERO        3   /* Timestamp is zero */
+#define DIAG_NTP_ERR_TS_LOGIC       4   /* xmit < recv */
+#define DIAG_NTP_ERR_TS_OLD         5   /* Time before build time */
+#define DIAG_NTP_ERR_KOD            6   /* Kiss-of-Death */
+#define DIAG_NTP_ERR_ADDR_MISMATCH  7   /* Response from wrong addr */
+#define DIAG_NTP_ERR_VERSION        8   /* Wrong NTP version */
+#define DIAG_NTP_ERR_MODE           9   /* Wrong mode */
+#define DIAG_NTP_ERR_ORIG_MISMATCH  10  /* Originate TS mismatch */
+#define DIAG_NTP_ERR_TOO_SHORT      11  /* Packet too short */
 
 #ifndef STR
 #  define STR2(x) #x
@@ -172,6 +193,41 @@ struct ntp_sample_s
   union ntp_addr_u srv_addr;
 } packet_struct;
 
+<<<<<<< HEAD
+=======
+/* This type describes the state of the NTP client daemon.  Only one
+ * instance of the NTP daemon is permitted in this implementation.
+ */
+
+struct ntpc_daemon_s
+{
+  uint8_t state;       /* See enum ntpc_daemon_e */
+  uint8_t source;      /* See enum ntpc_server_source_e */
+  bool dhcp_registered;
+  sem_t lock;          /* Used to protect the whole structure */
+  sem_t sync;          /* Used to synchronize start and stop events */
+  pid_t pid;           /* Task ID of the NTP daemon */
+  sq_queue_t kod_list; /* KoD excluded server addresses */
+  int family;          /* Allowed address family */
+
+  /* DHCP-provided server list */
+
+  FAR char *dhcp_servers;
+
+  /* Last NTP samples for status query */
+
+  unsigned int last_nsamples;
+  struct ntp_sample_s last_samples[CONFIG_NETUTILS_NTPCLIENT_NUM_SAMPLES];
+
+#ifdef CONFIG_TRACE_NET
+  /* Diagnostics state */
+
+  int diag_errcode;
+  int diag_consecutive_fails;
+#endif
+};
+
+>>>>>>> 5bf9d105f4 (netutils/ntpclient: add DFX for NTP sync failures)
 /* Server address list. */
 
 struct ntp_servers_s
@@ -868,7 +924,9 @@ static bool ntpc_verify_recvd_ntp_datagram(
   if (recvaddr->sa.sa_family != xmitaddr->sa.sa_family)
     {
       ninfo("wrong address family\n");
-
+#ifdef CONFIG_TRACE_NET
+      g_ntpc_daemon.diag_errcode = DIAG_NTP_ERR_ADDR_MISMATCH;
+#endif
       return false;
     }
 
@@ -880,7 +938,9 @@ static bool ntpc_verify_recvd_ntp_datagram(
           xmitaddr->in4.sin_port != recvaddr->in4.sin_port)
         {
           ninfo("response from wrong peer\n");
-
+#ifdef CONFIG_TRACE_NET
+          g_ntpc_daemon.diag_errcode = DIAG_NTP_ERR_ADDR_MISMATCH;
+#endif
           return false;
         }
     }
@@ -895,7 +955,9 @@ static bool ntpc_verify_recvd_ntp_datagram(
           xmitaddr->in6.sin6_port != recvaddr->in6.sin6_port)
         {
           ninfo("response from wrong peer\n");
-
+#ifdef CONFIG_TRACE_NET
+          g_ntpc_daemon.diag_errcode = DIAG_NTP_ERR_ADDR_MISMATCH;
+#endif
           return false;
         }
     }
@@ -906,7 +968,9 @@ static bool ntpc_verify_recvd_ntp_datagram(
       /* Too short. */
 
       ninfo("too short response\n");
-
+#ifdef CONFIG_TRACE_NET
+      g_ntpc_daemon.diag_errcode = DIAG_NTP_ERR_TOO_SHORT;
+#endif
       return false;
     }
 
@@ -916,7 +980,9 @@ static bool ntpc_verify_recvd_ntp_datagram(
       /* Wrong version. */
 
       ninfo("wrong version: %d\n", GETVN(recv->lvm));
-
+#ifdef CONFIG_TRACE_NET
+      g_ntpc_daemon.diag_errcode = DIAG_NTP_ERR_VERSION;
+#endif
       return false;
     }
 
@@ -925,7 +991,9 @@ static bool ntpc_verify_recvd_ntp_datagram(
       /* Response not in server mode. */
 
       ninfo("wrong mode: %d\n", GETMODE(recv->lvm));
-
+#ifdef CONFIG_TRACE_NET
+      g_ntpc_daemon.diag_errcode = DIAG_NTP_ERR_MODE;
+#endif
       return false;
     }
 
@@ -934,7 +1002,9 @@ static bool ntpc_verify_recvd_ntp_datagram(
       /* KoD, Kiss-o'-Death. Ignore response. */
 
       ninfo("kiss-of-death response\n");
-
+#ifdef CONFIG_TRACE_NET
+      g_ntpc_daemon.diag_errcode = DIAG_NTP_ERR_KOD;
+#endif
       return false;
     }
 
@@ -943,7 +1013,9 @@ static bool ntpc_verify_recvd_ntp_datagram(
       /* Clock not synchronized. */
 
       ninfo("LI: not synchronized\n");
-
+#ifdef CONFIG_TRACE_NET
+      g_ntpc_daemon.diag_errcode = DIAG_NTP_ERR_LI_UNSYNC;
+#endif
       return false;
     }
 
@@ -954,7 +1026,9 @@ static bool ntpc_verify_recvd_ntp_datagram(
        */
 
       ninfo("xmittimestamp mismatch\n");
-
+#ifdef CONFIG_TRACE_NET
+      g_ntpc_daemon.diag_errcode = DIAG_NTP_ERR_ORIG_MISMATCH;
+#endif
       return false;
     }
 
@@ -964,7 +1038,9 @@ static bool ntpc_verify_recvd_ntp_datagram(
 
       ninfo("invalid reftimestamp, 0x%08lx\n",
             (unsigned long)ntpc_getuint32(recv->reftimestamp));
-
+#ifdef CONFIG_TRACE_NET
+      g_ntpc_daemon.diag_errcode = DIAG_NTP_ERR_TS_ZERO;
+#endif
       return false;
     }
 
@@ -974,7 +1050,9 @@ static bool ntpc_verify_recvd_ntp_datagram(
 
       ninfo("invalid recvtimestamp, 0x%08lx\n",
             (unsigned long)ntpc_getuint32(recv->recvtimestamp));
-
+#ifdef CONFIG_TRACE_NET
+      g_ntpc_daemon.diag_errcode = DIAG_NTP_ERR_TS_ZERO;
+#endif
       return false;
     }
 
@@ -984,7 +1062,9 @@ static bool ntpc_verify_recvd_ntp_datagram(
 
       ninfo("invalid xmittimestamp, 0x%08lx\n",
             (unsigned long)ntpc_getuint32(recv->xmittimestamp));
-
+#ifdef CONFIG_TRACE_NET
+      g_ntpc_daemon.diag_errcode = DIAG_NTP_ERR_TS_ZERO;
+#endif
       return false;
     }
 
@@ -994,7 +1074,9 @@ static bool ntpc_verify_recvd_ntp_datagram(
       /* Remote received our request after sending response? */
 
       ninfo("invalid xmittimestamp & recvtimestamp pair\n");
-
+#ifdef CONFIG_TRACE_NET
+      g_ntpc_daemon.diag_errcode = DIAG_NTP_ERR_TS_LOGIC;
+#endif
       return false;
     }
 
@@ -1011,7 +1093,9 @@ static bool ntpc_verify_recvd_ntp_datagram(
 
       ninfo("invalid recvtimestamp, 0x%08lx\n",
             (unsigned long)ntpc_getuint32(recv->recvtimestamp));
-
+#ifdef CONFIG_TRACE_NET
+      g_ntpc_daemon.diag_errcode = DIAG_NTP_ERR_TS_OLD;
+#endif
       return false;
     }
 
@@ -1447,6 +1531,7 @@ static int ntpc_daemon(int argc, FAR char **argv)
       return EXIT_FAILURE;
     }
 
+<<<<<<< HEAD
 #ifdef CONFIG_ENABLE_ALL_SIGNALS
   /* ntpc_stop() wakes the daemon with a signal: install a handler */
 
@@ -1454,6 +1539,11 @@ static int ntpc_daemon(int argc, FAR char **argv)
   sa.sa_handler = ntpc_wakeup;
   sigemptyset(&sa.sa_mask);
   sigaction(CONFIG_NETUTILS_NTPCLIENT_SIGWAKEUP, &sa, NULL);
+=======
+#ifdef CONFIG_TRACE_NET
+  g_ntpc_daemon.diag_errcode = 0;
+  g_ntpc_daemon.diag_consecutive_fails = 0;
+>>>>>>> 5bf9d105f4 (netutils/ntpclient: add DFX for NTP sync failures)
 #endif
 
   /* Indicate that we have started */
@@ -1612,6 +1702,9 @@ static int ntpc_daemon(int argc, FAR char **argv)
               sleep(CONFIG_NETUTILS_NTPCLIENT_POLLDELAYSEC);
               retries = 0;
               retry_delay = 1;
+#ifdef CONFIG_TRACE_NET
+              g_ntpc_daemon.diag_consecutive_fails = 0;
+#endif
             }
 
           continue;
@@ -1619,6 +1712,28 @@ static int ntpc_daemon(int argc, FAR char **argv)
         }
 
       /* Exceeded maximum retries? */
+
+#ifdef CONFIG_TRACE_NET
+      g_ntpc_daemon.diag_consecutive_fails++;
+      if (g_ntpc_daemon.diag_consecutive_fails == DIAG_NTP_FAIL_THRESHOLD)
+        {
+          if (errval == EAGAIN || errval == ETIMEDOUT)
+            {
+              net_trace_diag(LOG_ERR, DIAG_NET_NTP_FAIL,
+                             "ErrorCode:%d",
+                             DIAG_NTP_ERR_TIMEOUT);
+            }
+          else if (g_ntpc_daemon.diag_errcode > 0)
+            {
+              net_trace_diag(LOG_ERR, DIAG_NET_NTP_FAIL,
+                             "ErrorCode:%d",
+                             g_ntpc_daemon.diag_errcode);
+            }
+
+          g_ntpc_daemon.diag_consecutive_fails = 0;
+          g_ntpc_daemon.diag_errcode = 0;
+        }
+#endif
 
       if (retries++ >= CONFIG_NETUTILS_NTPCLIENT_RETRIES)
         {
