@@ -1,6 +1,8 @@
 /****************************************************************************
  * apps/canutils/eth1722acf/eth1722acf.c
  *
+ * SPDX-License-Identifier: Apache-2.0
+ *
  * Licensed to the Apache Software Foundation (ASF) under one or more
  * contributor license agreements.  See the NOTICE file distributed with
  * this work for additional information regarding copyright ownership.  The
@@ -185,98 +187,98 @@ int main(int argc, char **argv)
     {
       switch (opt)
         {
-        case 'A':
-          if (cmd == UNSPEC)
-            {
-              cmd = ADD;
-            }
-          break;
+          case 'A':
+            if (cmd == UNSPEC)
+              {
+                cmd = ADD;
+              }
+            break;
 
-        case 'D':
-          if (cmd == UNSPEC)
-            {
-              cmd = DEL;
-            }
-          break;
+          case 'D':
+            if (cmd == UNSPEC)
+              {
+                cmd = DEL;
+              }
+            break;
 
-        case 'd':
-          dst_if = if_nametoindex(optarg);
-          if (!dst_if)
-            {
-              perror("dst if_nametoindex");
-              exit(1);
-            }
-          break;
+          case 'd':
+            dst_if = if_nametoindex(optarg);
+            if (!dst_if)
+              {
+                perror("dst if_nametoindex");
+                exit(1);
+              }
+            break;
 
-        case 'i':
-          if (sscanf(optarg, "%hhu", &id) != 1)
-            {
-              fprintf(stderr, "Invalid stream index: '%s'\n", optarg);
-              exit(1);
-            }
+          case 'i':
+            if (sscanf(optarg, "%hhu", &id) != 1)
+              {
+                fprintf(stderr, "Invalid stream index: '%s'\n", optarg);
+                exit(1);
+              }
 
-          have_id = 1;
-          break;
+            have_id = 1;
+            break;
 
-        case 'c':
-          if (sscanf(optarg, "%hu", &stream_send_cycletime) != 1)
-            {
-              fprintf(stderr, "Invalid cycle time: '%s'\n", optarg);
-              exit(1);
-            }
-          break;
+          case 'c':
+            if (sscanf(optarg, "%hu", &stream_send_cycletime) != 1)
+              {
+                fprintf(stderr, "Invalid cycle time: '%s'\n", optarg);
+                exit(1);
+              }
+            break;
 
-        case 'l':
-          if (sscanf(optarg, "%hhu", &msgcnt_limit) != 1)
-            {
-              fprintf(stderr, "Invalid msg count limit: '%s'\n", optarg);
-              exit(1);
-            }
-          break;
+          case 'l':
+            if (sscanf(optarg, "%hhu", &msgcnt_limit) != 1)
+              {
+                fprintf(stderr, "Invalid msg count limit: '%s'\n", optarg);
+                exit(1);
+              }
+            break;
 
-        case 't':
-          if (sscanf(optarg, "%hhx", &stream_type) != 1)
-            {
-              fprintf(stderr, "Invalid stream type: '%s'\n", optarg);
-              exit(1);
-            }
-          break;
+          case 't':
+            if (sscanf(optarg, "%hhx", &stream_type) != 1)
+              {
+                fprintf(stderr, "Invalid stream type: '%s'\n", optarg);
+                exit(1);
+              }
+            break;
 
-        case 'M':
-          if (sscanf(optarg, "%hhx:%hhx:%hhx:%hhx:%hhx:%hhx",
-                     &dest_mac[0], &dest_mac[1], &dest_mac[2],
-                     &dest_mac[3], &dest_mac[4], &dest_mac[5]) != 6)
-            {
-              fprintf(stderr, "Invalid MAC address: '%s'\n", optarg);
-              exit(1);
-            }
+          case 'M':
+            if (sscanf(optarg, "%hhx:%hhx:%hhx:%hhx:%hhx:%hhx",
+                       &dest_mac[0], &dest_mac[1], &dest_mac[2],
+                       &dest_mac[3], &dest_mac[4], &dest_mac[5]) != 6)
+              {
+                fprintf(stderr, "Invalid MAC address: '%s'\n", optarg);
+                exit(1);
+              }
 
-          have_mac = 1;
-          break;
+            have_mac = 1;
+            break;
 
-        case 'I':
-          errno = 0;
-          stream_id_val = strtoull(optarg, &end, 0);
-          if (errno != 0 || end == optarg || *end != '\0' ||
-              strchr(optarg, '-') != NULL)
-            {
-              fprintf(stderr, "Invalid stream ID: '%s'\n", optarg);
-              exit(1);
-            }
+          case 'I':
+            errno = 0;
+            stream_id_val = strtoull(optarg, &end, 0);
+            if (errno != 0 || end == optarg || *end != '\0' ||
+                strchr(optarg, '-') != NULL)
+              {
+                fprintf(stderr, "Invalid stream ID: '%s'\n", optarg);
+                exit(1);
+              }
 
-          have_stream_id = 1;
-          break;
+            have_stream_id = 1;
+            break;
 
-        case '?':
-          print_usage(basename(argv[0]));
-          exit(0);
-          break;
+          case '?':
+            print_usage(basename(argv[0]));
+            exit(0);
+            break;
 
-        default:
-          fprintf(stderr, "Unknown option %c\n", opt);
-          print_usage(basename(argv[0]));
-          exit(0);
-          break;
+          default:
+            fprintf(stderr, "Unknown option %c\n", opt);
+            print_usage(basename(argv[0]));
+            exit(0);
+            break;
         }
     }
 
@@ -304,29 +306,29 @@ int main(int argc, char **argv)
 
   switch (cmd)
     {
-    case ADD:
-      if (!dst_if)
-        {
-          fprintf(stderr, "ERROR: -d <dst_dev> is mandatory for -A\n");
-          print_usage(basename(argv[0]));
-          exit(1);
-        }
+      case ADD:
+        if (!dst_if)
+          {
+            fprintf(stderr, "ERROR: -d <dst_dev> is mandatory for -A\n");
+            print_usage(basename(argv[0]));
+            exit(1);
+          }
 
-      req.hdr.nlmsg_flags = NLM_F_REQUEST | NLM_F_ACK;
-      req.hdr.nlmsg_type  = RTM_NEWROUTE;
-      break;
+        req.hdr.nlmsg_flags = NLM_F_REQUEST | NLM_F_ACK;
+        req.hdr.nlmsg_type  = RTM_NEWROUTE;
+        break;
 
-    case DEL:
-      if (!dst_if)
-        {
-          fprintf(stderr, "ERROR: -d <dst_dev> is mandatory for -D\n");
-          print_usage(basename(argv[0]));
-          exit(1);
-        }
+      case DEL:
+        if (!dst_if)
+          {
+            fprintf(stderr, "ERROR: -d <dst_dev> is mandatory for -D\n");
+            print_usage(basename(argv[0]));
+            exit(1);
+          }
 
-      req.hdr.nlmsg_flags = NLM_F_REQUEST | NLM_F_ACK;
-      req.hdr.nlmsg_type  = RTM_DELROUTE;
-      break;
+        req.hdr.nlmsg_flags = NLM_F_REQUEST | NLM_F_ACK;
+        req.hdr.nlmsg_type  = RTM_DELROUTE;
+        break;
     }
 
   s = socket(PF_NETLINK, SOCK_RAW, NETLINK_ROUTE);
