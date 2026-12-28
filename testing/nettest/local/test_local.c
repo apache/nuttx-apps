@@ -35,6 +35,14 @@
 #include "test_local.h"
 
 /****************************************************************************
+ * Pre-processor Definitions
+ ****************************************************************************/
+
+#define TEST_LOCAL_RECV(f) \
+  cmocka_unit_test_setup_teardown(f, test_local_recv_setup, \
+                                  test_local_recv_teardown)
+
+/****************************************************************************
  * Public Functions
  ****************************************************************************/
 
@@ -50,6 +58,14 @@ int main(int argc, FAR char *argv[])
       cmocka_unit_test(test_local_listen_connected),
       cmocka_unit_test(test_local_pollhup_close),
       cmocka_unit_test(test_local_pollhup_shutdown),
+      TEST_LOCAL_RECV(test_local_recv_dontwait_close),
+      TEST_LOCAL_RECV(test_local_recv_dontwait_shutdown),
+      TEST_LOCAL_RECV(test_local_recv_dontwait_accept),
+      TEST_LOCAL_RECV(test_local_recv_nonblock_close),
+      TEST_LOCAL_RECV(test_local_recv_dontwait_peek),
+      TEST_LOCAL_RECV(test_local_recv_dontwait_iov),
+      TEST_LOCAL_RECV(test_local_recv_peek_length),
+      TEST_LOCAL_RECV(test_local_recv_nonblock_peek),
 #endif
 #ifdef CONFIG_TESTING_NET_LOCAL_PEERCRED
       cmocka_unit_test(test_local_peercred_pair),

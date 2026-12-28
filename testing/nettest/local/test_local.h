@@ -71,6 +71,21 @@ void test_local_pollhup_close(FAR void **state);
 void test_local_pollhup_shutdown(FAR void **state);
 
 /****************************************************************************
+ * Name: test_local_recv_*
+ ****************************************************************************/
+
+int test_local_recv_setup(FAR void **state);
+int test_local_recv_teardown(FAR void **state);
+void test_local_recv_dontwait_close(FAR void **state);
+void test_local_recv_dontwait_shutdown(FAR void **state);
+void test_local_recv_dontwait_accept(FAR void **state);
+void test_local_recv_nonblock_close(FAR void **state);
+void test_local_recv_dontwait_peek(FAR void **state);
+void test_local_recv_dontwait_iov(FAR void **state);
+void test_local_recv_peek_length(FAR void **state);
+void test_local_recv_nonblock_peek(FAR void **state);
+
+/****************************************************************************
  * Name: test_local_peercred_*
  ****************************************************************************/
 

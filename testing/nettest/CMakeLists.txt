@@ -115,7 +115,8 @@ if(CONFIG_TESTING_NET_TEST)
 
     if(CONFIG_NET_LOCAL_STREAM)
       list(APPEND SRCS ${CMAKE_CURRENT_LIST_DIR}/local/test_local_listen.c
-           ${CMAKE_CURRENT_LIST_DIR}/local/test_local_pollhup.c)
+           ${CMAKE_CURRENT_LIST_DIR}/local/test_local_pollhup.c
+           ${CMAKE_CURRENT_LIST_DIR}/local/test_local_recv.c)
     endif()
 
     if(CONFIG_NET_LOCAL_STREAM AND CONFIG_NET_SOCKOPTS)
