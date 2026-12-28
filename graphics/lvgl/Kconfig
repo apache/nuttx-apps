@@ -752,9 +752,23 @@ menu "LVGL configuration"
 			default 1
 
 		config LV_ATTRIBUTE_FAST_MEM_USE_IRAM
-			bool "Set IRAM as LV_ATTRIBUTE_FAST_MEM"
+			bool "Run performance critical functions from RAM"
+			depends on ARCH_RAMFUNCS
 			help
-				Set this option to configure IRAM as LV_ATTRIBUTE_FAST_MEM
+				Place the functions LVGL marks with LV_ATTRIBUTE_FAST_MEM
+				(blending, masks, label and line drawing) in the linker
+				section LV_ATTRIBUTE_FAST_MEM_SECTION, so they run from RAM
+				instead of a slow or cached flash.
+
+		config LV_ATTRIBUTE_FAST_MEM_SECTION
+			string "Linker section of the fast memory functions"
+			default ".ramfunc"
+			depends on LV_ATTRIBUTE_FAST_MEM_USE_IRAM
+			help
+				The board linker script must place this section in RAM.
+				".ramfunc" is copied to RAM at boot when ARCH_RAMFUNCS
+				is enabled. On Espressif chips it is loaded into the
+				internal instruction RAM instead.
 
 		config LV_USE_FLOAT
 			bool "Use float as lv_value_precise_t"

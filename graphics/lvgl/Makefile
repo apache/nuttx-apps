@@ -33,6 +33,20 @@ ifneq ($(CONFIG_LV_ASSERT_HANDLER_INCLUDE), "")
 CFLAGS += "-DLV_ASSERT_HANDLER=ASSERT(0);"
 endif
 
+# The section name comes from nuttx/config.h, included by lv_conf_kconfig.h
+
+ifeq ($(CONFIG_LV_ATTRIBUTE_FAST_MEM_USE_IRAM),y)
+LV_FAST_MEM = __attribute__((section(CONFIG_LV_ATTRIBUTE_FAST_MEM_SECTION)))
+
+# jal can not reach RAM from flash and ld does not add stubs on MIPS
+
+ifeq ($(CONFIG_ARCH_MIPS),y)
+LV_FAST_MEM += __attribute__((long_call))
+endif
+
+CFLAGS += "-DLV_ATTRIBUTE_FAST_MEM=$(LV_FAST_MEM)"
+endif
+
 ifeq ($(and $(CONFIG_LV_USE_PERF_MONITOR),$(CONFIG_SCHED_CPULOAD)),y)
 CFLAGS += "-DLV_SYSMON_GET_IDLE=lv_nuttx_get_idle"
 endif

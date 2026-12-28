@@ -119,6 +119,18 @@ if(CONFIG_GRAPHICS_LVGL)
     target_compile_definitions(lvgl PRIVATE "LV_ASSERT_HANDLER=ASSERT(0)\;")
   endif()
 
+  if(CONFIG_LV_ATTRIBUTE_FAST_MEM_USE_IRAM)
+    # The section name comes from nuttx/config.h, included by lv_conf_kconfig.h
+    set(LV_FAST_MEM
+        "__attribute__((section(CONFIG_LV_ATTRIBUTE_FAST_MEM_SECTION)))")
+    if(CONFIG_ARCH_MIPS)
+      # jal can not reach RAM from flash and ld does not add stubs on MIPS
+      string(APPEND LV_FAST_MEM " __attribute__((long_call))")
+    endif()
+    target_compile_definitions(lvgl
+                               PRIVATE "LV_ATTRIBUTE_FAST_MEM=${LV_FAST_MEM}")
+  endif()
+
   if(CONFIG_LV_USE_FREETYPE)
     if(NOT CONFIG_LIB_FREETYPE)
       message(WARNING "LIB_FREETYPE is not enabled")
