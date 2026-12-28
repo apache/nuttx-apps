@@ -379,6 +379,27 @@ if(CONFIG_TESTING_NET_TEST)
       ${SRCS})
   endif()
 
+  if(CONFIG_TESTING_NET_USRSOCK)
+    set(SRCS
+        ${CMAKE_CURRENT_LIST_DIR}/usrsock/test_usrsock.c
+        ${CMAKE_CURRENT_LIST_DIR}/usrsock/test_usrsock_common.c
+        ${CMAKE_CURRENT_LIST_DIR}/usrsock/test_usrsock_poll.c)
+
+    nuttx_add_application(
+      NAME
+      cmocka_net_usrsock
+      PRIORITY
+      ${CONFIG_TESTING_NET_TEST_PRIORITY}
+      STACKSIZE
+      ${CONFIG_TESTING_NET_TEST_STACKSIZE}
+      MODULE
+      ${CONFIG_TESTING_NET_TEST}
+      DEPENDS
+      cmocka
+      SRCS
+      ${SRCS})
+  endif()
+
   if(CONFIG_TESTING_NET_IGMPRAW)
     set(SRCS
         ${CMAKE_CURRENT_LIST_DIR}/igmpraw/test_igmpraw.c
