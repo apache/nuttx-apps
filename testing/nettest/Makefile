@@ -80,6 +80,7 @@ PROGNAME += cmocka_net_local
 CSRCS    += local/test_local_common.c local/test_local_scm_rights.c
 ifeq ($(CONFIG_NET_LOCAL_STREAM),y)
 CSRCS    += local/test_local_listen.c local/test_local_pollhup.c
+CSRCS    += local/test_local_recv.c
 endif
 ifeq ($(CONFIG_NET_LOCAL_STREAM)$(CONFIG_NET_SOCKOPTS),yy)
 CSRCS    += local/test_local_accept.c
