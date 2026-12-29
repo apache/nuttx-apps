@@ -295,6 +295,25 @@ if(CONFIG_TESTING_NET_TEST)
       ${SRCS})
   endif()
 
+  if(CONFIG_TESTING_NET_HTTP)
+    set(SRCS ${CMAKE_CURRENT_LIST_DIR}/http/test_http.c
+             ${CMAKE_CURRENT_LIST_DIR}/http/test_webclient.c)
+
+    nuttx_add_application(
+      NAME
+      cmocka_net_http
+      PRIORITY
+      ${CONFIG_TESTING_NET_TEST_PRIORITY}
+      STACKSIZE
+      ${CONFIG_TESTING_NET_TEST_STACKSIZE}
+      MODULE
+      ${CONFIG_TESTING_NET_TEST}
+      DEPENDS
+      cmocka
+      SRCS
+      ${SRCS})
+  endif()
+
   if(CONFIG_TESTING_NET_CAN)
     set(SRCS ${CMAKE_CURRENT_LIST_DIR}/can/test_can.c
              ${CMAKE_CURRENT_LIST_DIR}/can/test_can_bind.c)

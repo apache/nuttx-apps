@@ -256,4 +256,12 @@ config TESTING_NET_IGMPPROXY
 		TUN_NINTERFACES >= 3 and, with the default number of groups, 16
 		UDP sockets.  No host network setup is needed.
 
+config TESTING_NET_HTTP
+	bool "Enable cmocka net http test"
+	default n
+	depends on NETUTILS_WEBCLIENT
+	---help---
+		Enable the tests of the HTTP client.  They use a transport of their
+		own, and need no network.
+
 endif

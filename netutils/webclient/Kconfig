@@ -31,6 +31,7 @@ config NETUTILS_WEBCLIENT
 	select LIBC_NETDB
 	select NET_SOCKOPTS
 	select NETUTILS_NETLIB_GENERICURLPARSER
+	select NETUTILS_WEBCOMMON
 	---help---
 		Enable support for a web client.  The interface is in
 		netutils/webclient.h.
