@@ -1,0 +1,196 @@
+############################################################################
+# apps/examples/httpserver/Kconfig
+#
+# SPDX-License-Identifier: Apache-2.0
+#
+# Licensed to the Apache Software Foundation (ASF) under one or more
+# contributor license agreements.  See the NOTICE file distributed with
+# this work for additional information regarding copyright ownership.  The
+# ASF licenses this file to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance with the
+# License.  You may obtain a copy of the License at
+#
+#   http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS, WITHOUT
+# WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.  See the
+# License for the specific language governing permissions and limitations
+# under the License.
+#
+############################################################################
+#
+# For a description of the syntax of this configuration file,
+# see the file kconfig-language.txt in the NuttX tools repository.
+#
+
+config EXAMPLES_HTTPSERVER
+	tristate "HTTP server example"
+	default n
+	depends on NET_TCP || NET_USRSOCK
+	depends on NET_SOCKOPTS
+	select NETUTILS_HTTPSERVER
+	---help---
+		A web page in flash that shows the tasks, the memory and the network
+		of the board, and controls it, with the library netutils/httpserver.
+		Each part has its option: without it, there is no code for it in the
+		firmware, and the page does not show it.
+
+if EXAMPLES_HTTPSERVER
+
+config EXAMPLES_HTTPSERVER_PROGNAME
+	string "Program name"
+	default "httpserver"
+
+config EXAMPLES_HTTPSERVER_PRIORITY
+	int "Task priority"
+	default 100
+
+config EXAMPLES_HTTPSERVER_STACKSIZE
+	int "Stack size"
+	default DEFAULT_TASK_STACKSIZE
+
+config EXAMPLES_HTTPSERVER_PORT
+	int "Port"
+	default 443 if EXAMPLES_HTTPSERVER_TLS
+	default 80
+	range 1 65535
+	---help---
+		The port to use if there is none in the command line.
+
+config EXAMPLES_HTTPSERVER_SECTION
+	string "Section of the pages"
+	default ".rodata.web_page_assets"
+	depends on !(HOST_MACOS && ARCH_SIM)
+	---help---
+		Each file of the page is in a section with this name and then the
+		name of the file.  With the default the linker puts them in the
+		internal flash, with the other constants.  For another memory, such
+		as an external flash, use a name that does not start with .rodata,
+		and put it there in the linker script of the board.
+
+config EXAMPLES_HTTPSERVER_TASKS
+	bool "Tasks and memory"
+	default y
+	depends on FS_PROCFS && !FS_PROCFS_EXCLUDE_PROCESS
+	---help---
+		The tasks, with their stacks, and the heap.  The use of the stacks
+		needs STACK_COLORATION, and the use of the CPU needs one of the
+		SCHED_CPULOAD options.  A request takes 1 KiB of heap, up to its end.
+
+config EXAMPLES_HTTPSERVER_IO
+	bool "LED and button"
+	default y
+	depends on USERLED || INPUT_BUTTONS
+	depends on ENABLE_ALL_SIGNALS
+	---help---
+		Set the first LED of /dev/userleds, and show the first button of
+		/dev/buttons.  With only one of the drivers, the page shows only
+		that one.
+
+config EXAMPLES_HTTPSERVER_NETWORK
+	bool "Network"
+	default y
+	depends on NET_IPv4
+	select NETUTILS_NETLIB
+	---help---
+		The addresses of a network interface, Ethernet or Wi-Fi.
+
+config EXAMPLES_HTTPSERVER_IFNAME
+	string "Network interface"
+	default "wlan0" if DRIVERS_IEEE80211
+	default "eth0"
+	depends on EXAMPLES_HTTPSERVER_NETWORK
+
+config EXAMPLES_HTTPSERVER_WIFI_SCAN
+	bool "Scan of the Wi-Fi networks"
+	default n
+	depends on EXAMPLES_HTTPSERVER_NETWORK && WIRELESS_WAPI
+	---help---
+		A button in the page to look for Wi-Fi networks.  With some drivers
+		the server does not answer during the scan, which can take some
+		seconds.
+
+config EXAMPLES_HTTPSERVER_FILES
+	bool "Files"
+	default n
+	depends on !DISABLE_MOUNTPOINT
+	select NETUTILS_HTTPSERVER_FS
+	---help---
+		The files of a directory: download, upload and delete.  There is no
+		password: anyone who opens the page can use it.
+
+		A new file only replaces the one with the same name after all of it
+		is received, so there must be space for both.
+
+config EXAMPLES_HTTPSERVER_FILES_DIR
+	string "Directory of the files"
+	default "/data"
+	depends on EXAMPLES_HTTPSERVER_FILES
+	---help---
+		It must be in a file system that is already mounted.
+
+config EXAMPLES_HTTPSERVER_FILES_FORM
+	bool "Upload with a form"
+	default n
+	depends on EXAMPLES_HTTPSERVER_FILES
+	select NETUTILS_HTTPSERVER_MULTIPART
+	---help---
+		Also receive files in a form, as "curl -F" sends them to /api/files.
+		The page does not need it.  A browser sends a form for a page of any
+		other server, so with this option those pages can also store files
+		in the board.
+
+config EXAMPLES_HTTPSERVER_REBOOT
+	bool "Restart of the board"
+	default n
+	depends on BOARDCTL_RESET
+	---help---
+		A button in the page to restart the board.  There is no password:
+		anyone who opens the page can use it.
+
+config EXAMPLES_HTTPSERVER_SHELL
+	bool "Shell"
+	default n
+	depends on PSEUDOTERM && PSEUDOTERM_SUSV1
+	depends on NSH_LIBRARY && NSH_CONSOLE && !BUILD_KERNEL
+	select NETUTILS_HTTPSERVER_WEBSOCKET
+	---help---
+		A terminal in the page, with NSH.  Only one can be open.
+
+		Anyone who opens the page controls the board and, without
+		EXAMPLES_HTTPSERVER_TLS, nothing is encrypted.  Use it only in a
+		test network, and set NSH_CONSOLE_LOGIN, so that the shell asks for
+		a user and a password.
+
+		For Ctrl+C to stop a command, set TTY_SIGINT and SIG_DEFAULT.
+
+config EXAMPLES_HTTPSERVER_SHELL_STACKSIZE
+	int "Stack size of the shell"
+	default DEFAULT_TASK_STACKSIZE
+	depends on EXAMPLES_HTTPSERVER_SHELL
+
+config EXAMPLES_HTTPSERVER_TLS
+	bool "HTTPS"
+	default n
+	depends on CRYPTO_MBEDTLS && !DISABLE_MOUNTPOINT
+	depends on NETUTILS_HTTPSERVER_TLS
+	---help---
+		Encrypt everything.  The server needs a certificate and a private
+		key.  See the documentation of this example to create them.  Set
+		EXAMPLES_HTTPSERVER_STACKSIZE to 8192 or more.
+
+config EXAMPLES_HTTPSERVER_TLS_CERT
+	string "File of the certificate"
+	default "/etc/httpserver.crt"
+	depends on EXAMPLES_HTTPSERVER_TLS
+
+config EXAMPLES_HTTPSERVER_TLS_KEY
+	string "File of the private key"
+	default "/etc/httpserver.key"
+	depends on EXAMPLES_HTTPSERVER_TLS
+	---help---
+		The example does not start if this file is in the directory of
+		EXAMPLES_HTTPSERVER_FILES_DIR, where anyone could download it.
+
+endif

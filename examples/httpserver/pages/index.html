@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NuttX</title>
+<link rel="icon" href="logo.svg">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div class="brand">
+    <img src="logo.svg" alt="" width="52" height="52">
+    <h1>NuttX</h1>
+  </div>
+  <nav aria-label="Pages">
+    <a href="#tasks">Tasks</a>
+    <a href="#io">LED and button</a>
+    <a href="#network">Network</a>
+    <a href="#files">Files</a>
+    <a href="#shell">Shell</a>
+  </nav>
+</header>
+<p id="alert" role="alert" hidden></p>
+
+<main>
+<section data-page="tasks" aria-labelledby="h-tasks">
+  <h2 id="h-tasks">Tasks</h2>
+  <p id="summary" class="note"></p>
+  <table>
+    <thead><tr id="columns"></tr></thead>
+    <tbody id="rows"></tbody>
+  </table>
+  <div id="heap">
+    <h3>Heap memory</h3>
+    <p><strong id="free"></strong> <span id="total"></span></p>
+    <svg id="chart" viewBox="0 0 300 80" preserveAspectRatio="none" role="img" aria-label="Heap in use over the last two minutes"><path id="area"/><path id="line"/></svg>
+    <p class="axis"><span>2 minutes ago</span><span>now</span></p>
+    <p id="heap-note" class="note"></p>
+  </div>
+</section>
+
+<section data-page="io" aria-labelledby="h-io">
+  <h2 id="h-io">LED and button</h2>
+  <div class="io">
+    <button id="led" class="led" role="switch" aria-checked="false"><i></i><b>LED</b><span></span></button>
+    <div id="button" class="button"><b></b><strong>Button</strong><span></span></div>
+  </div>
+</section>
+
+<section data-page="network" aria-labelledby="h-network">
+  <h2 id="h-network">Network</h2>
+  <dl id="net"></dl>
+  <p id="no-ip" class="note" hidden>This interface has no IP address.</p>
+  <div id="wifi">
+  <h3>Nearby networks</h3>
+  <button id="scan">Scan networks</button>
+  <p id="scan-note" class="note">A scan takes a few seconds and may slow the page down.</p>
+  <ul id="nets"></ul>
+  </div>
+  <div id="reboot"><h3>Board</h3>
+  <button id="restart" class="danger">Restart board</button></div>
+</section>
+
+<section data-page="files" aria-labelledby="h-files">
+  <h2 id="h-files">Files</h2>
+  <p id="space" class="note"></p>
+  <button id="upload">Upload files</button>
+  <input id="choose" type="file" multiple hidden>
+  <p id="files-note" class="note" role="status"></p>
+  <ul id="list" class="files"></ul>
+</section>
+
+<section data-page="shell" aria-label="Shell">
+  <div id="terminal">
+    <pre id="out"></pre>
+    <textarea id="keys" aria-label="Board terminal. Shift+Tab leaves the terminal." autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" rows="1"></textarea>
+  </div>
+</section>
+</main>
+
+<dialog id="confirm">
+  <p id="question"></p>
+  <form method="dialog"><button value="">Cancel</button> <button id="yes" value="yes" class="danger"></button></form>
+</dialog>
+
+<script src="app.js"></script>
+</body>
+</html>
