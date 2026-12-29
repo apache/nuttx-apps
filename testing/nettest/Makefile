@@ -135,7 +135,12 @@ endif
 ifeq ($(CONFIG_TESTING_NET_HTTP),y)
 MAINSRC  += http/test_http.c
 PROGNAME += cmocka_net_http
+ifneq ($(CONFIG_NETUTILS_WEBCLIENT),)
 CSRCS    += http/test_webclient.c
+endif
+ifneq ($(CONFIG_NETUTILS_HTTPSERVER),)
+CSRCS    += http/test_server.c
+endif
 endif
 
 ifeq ($(CONFIG_TESTING_NET_RADIO),y)

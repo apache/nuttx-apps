@@ -259,10 +259,10 @@ config TESTING_NET_IGMPPROXY
 config TESTING_NET_HTTP
 	bool "Enable cmocka net http test"
 	default n
-	depends on NETUTILS_WEBCLIENT
+	depends on NETUTILS_WEBCLIENT || NETUTILS_HTTPSERVER
 	depends on NET_TCP && NET_IPv4 && NET_LOOPBACK
 	---help---
-		Enable the tests of the HTTP client.  They use a transport of their
-		own or the loopback, and need no other network.
+		Enable the tests of the HTTP client and server.  They use a
+		transport of their own or the loopback, and need no other network.
 
 endif

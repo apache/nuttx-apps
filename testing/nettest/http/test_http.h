@@ -35,4 +35,13 @@ void test_webclient_sink_error(FAR void **state);
 void test_webclient_host(FAR void **state);
 void test_webclient_proxy(FAR void **state);
 
+void test_server_requests(FAR void **state);
+void test_server_keepalive(FAR void **state);
+void test_server_longline(FAR void **state);
+void test_server_clients(FAR void **state);
+void test_server_burst(FAR void **state);
+void test_server_large(FAR void **state);
+void test_server_header(FAR void **state);
+void test_server_timeout(FAR void **state);
+
 #endif /* __APPS_TESTING_NETTEST_HTTP_TEST_HTTP_H */
