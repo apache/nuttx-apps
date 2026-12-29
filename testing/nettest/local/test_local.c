@@ -43,6 +43,11 @@ int main(int argc, FAR char *argv[])
   const struct CMUnitTest local_tests[] =
     {
       cmocka_unit_test(test_local_scm_rights),
+#ifdef CONFIG_NET_LOCAL_STREAM
+      cmocka_unit_test(test_local_scm_close_pair),
+      cmocka_unit_test(test_local_scm_close_accept),
+      cmocka_unit_test(test_local_scm_close_other),
+#endif
 #if defined(CONFIG_NET_LOCAL_STREAM) && defined(CONFIG_NET_SOCKOPTS)
       cmocka_unit_test(test_local_accept_rcvtimeo),
 #endif

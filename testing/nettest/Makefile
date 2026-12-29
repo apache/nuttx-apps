@@ -79,6 +79,7 @@ MAINSRC  += local/test_local.c
 PROGNAME += cmocka_net_local
 CSRCS    += local/test_local_common.c local/test_local_scm_rights.c
 ifeq ($(CONFIG_NET_LOCAL_STREAM),y)
+CSRCS    += local/test_local_scm_close.c
 CSRCS    += local/test_local_listen.c local/test_local_pollhup.c
 endif
 ifeq ($(CONFIG_NET_LOCAL_STREAM)$(CONFIG_NET_SOCKOPTS),yy)

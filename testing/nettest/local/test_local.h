@@ -52,6 +52,14 @@ int test_local_group_teardown(FAR void **state);
 void test_local_scm_rights(FAR void **state);
 
 /****************************************************************************
+ * Name: test_local_scm_close_*
+ ****************************************************************************/
+
+void test_local_scm_close_pair(FAR void **state);
+void test_local_scm_close_accept(FAR void **state);
+void test_local_scm_close_other(FAR void **state);
+
+/****************************************************************************
  * Name: test_local_accept_rcvtimeo
  ****************************************************************************/
 
