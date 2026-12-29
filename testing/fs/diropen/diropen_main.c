@@ -38,6 +38,14 @@
  *
  * In a writable directory, the test makes the directory D and the regular
  * file D/a.  It also checks that D/a still opens for read and for append.
+ *
+ * Cases for a path of D and an entry that together have PATH_MAX characters,
+ * one too many.  Without its last character it is a path of D/a:
+ *   long-absolute  openat() of the absolute path fails with ENAMETOOLONG
+ *   long-fit       openat() of the path without the last character opens D/a
+ *   long-openat, long-fstatat, long-faccessat, long-renameat and
+ *   long-unlinkat  the function fails with ENAMETOOLONG
+ *   long-kept      D/a is still there
  */
 
 /****************************************************************************
@@ -224,6 +232,96 @@ static void diropen_notdir(FAR struct diropen_s *t, FAR const char *path)
     }
 }
 
+static void diropen_toolong(FAR struct diropen_s *t, FAR const char *path,
+                            FAR const char *name, int ret)
+{
+  diropen_check(t, path, name, ret < 0 && errno == ENAMETOOLONG, errno);
+}
+
+/* The cases for a path that is too long.  path has the file "a". */
+
+static void diropen_long(FAR struct diropen_s *t, FAR const char *path)
+{
+  static char name[PATH_MAX + 1];
+  struct stat buf;
+  size_t len;
+  int dirfd;
+  int fd;
+
+  errno = 0;
+  dirfd = open(path, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+  if (dirfd < 0)
+    {
+      diropen_check(t, path, "long-fit", false, errno);
+      return;
+    }
+
+  /* An absolute path, which does not use dirfd: "path/////ab" */
+
+  len = PATH_MAX - 1;
+  memset(name, '/', len);
+  memcpy(name, path, strlen(path));
+  name[len - 1] = 'a';
+  name[len]     = 'b';
+  name[len + 1] = '\0';
+
+  errno = 0;
+  fd = openat(dirfd, name, O_RDONLY | O_CLOEXEC);
+  diropen_toolong(t, path, "long-absolute", fd);
+  if (fd >= 0)
+    {
+      close(fd);
+    }
+
+  /* "path/" and "./////a" have PATH_MAX - 1 characters together */
+
+  len = PATH_MAX - 1 - strlen(path) - 1;
+  memset(name, '/', len);
+  name[0]       = '.';
+  name[len - 1] = 'a';
+  name[len]     = '\0';
+
+  errno = 0;
+  fd = openat(dirfd, name, O_RDONLY | O_CLOEXEC);
+  diropen_check(t, path, "long-fit", fd >= 0 && diropen_reads(fd), errno);
+  if (fd >= 0)
+    {
+      close(fd);
+    }
+
+  /* One character more: "./////ab" */
+
+  name[len]     = 'b';
+  name[len + 1] = '\0';
+
+  errno = 0;
+  fd = openat(dirfd, name, O_RDONLY | O_CLOEXEC);
+  diropen_toolong(t, path, "long-openat", fd);
+  if (fd >= 0)
+    {
+      close(fd);
+    }
+
+  errno = 0;
+  diropen_toolong(t, path, "long-fstatat", fstatat(dirfd, name, &buf, 0));
+
+  errno = 0;
+  diropen_toolong(t, path, "long-faccessat",
+                  faccessat(dirfd, name, F_OK, 0));
+
+  errno = 0;
+  diropen_toolong(t, path, "long-renameat",
+                  renameat(dirfd, name, dirfd, "a"));
+
+  errno = 0;
+  diropen_toolong(t, path, "long-unlinkat", unlinkat(dirfd, name, 0));
+
+  errno = 0;
+  diropen_check(t, path, "long-kept", fstatat(dirfd, "a", &buf, 0) == 0,
+                errno);
+  close(dirfd);
+}
+
 /* The cases in a new directory in the writable directory base */
 
 static void diropen_fs(FAR struct diropen_s *t, FAR const char *base)
@@ -268,6 +366,8 @@ static void diropen_fs(FAR struct diropen_s *t, FAR const char *base)
     {
       close(fd);
     }
+
+  diropen_long(t, path);
 
   errno = 0;
   fd = open(file, O_WRONLY | O_APPEND | O_CLOEXEC);

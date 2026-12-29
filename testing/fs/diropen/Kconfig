@@ -34,7 +34,9 @@ config TESTING_DIROPEN
 		directory descriptor that fstat(), openat() and fdopendir() use.
 		An open() of a directory with O_WRONLY or O_RDWR fails with
 		EISDIR.  An open() of a file with O_DIRECTORY and opendir() of a
-		file fail with ENOTDIR.
+		file fail with ENOTDIR.  openat(), unlinkat() and similar functions
+		fail with ENAMETOOLONG if the path of the directory and the name
+		are too long together.
 
 		The test runs on the pseudo file system (/dev, / and a new
 		directory), on a tmpfs that it mounts when the kernel has one, and
