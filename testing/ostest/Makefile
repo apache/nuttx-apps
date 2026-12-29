@@ -223,6 +223,15 @@ CSRCS += perf_gettime.c
 endif
 endif
 
+# The CPU-time clocks only exist when the kernel advertises
+# _POSIX_CPUTIME, which follows CONFIG_SCHED_CRITMONITOR_MAXTIME_THREAD.
+
+ifneq ($(CONFIG_SCHED_CRITMONITOR_MAXTIME_THREAD),)
+ifneq ($(CONFIG_SCHED_CRITMONITOR_MAXTIME_THREAD),-1)
+CSRCS += cputime.c
+endif
+endif
+
 ifeq ($(CONFIG_BUILD_FLAT),y)
 CSRCS += wdog.c spinlock.c hrtimer.c
 endif

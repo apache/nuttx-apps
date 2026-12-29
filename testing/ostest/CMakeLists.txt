@@ -210,6 +210,13 @@ if(CONFIG_TESTING_OSTEST)
     list(APPEND SRCS perf_gettime.c)
   endif()
 
+  # The CPU-time clocks only exist when the kernel advertises _POSIX_CPUTIME,
+  # which follows CONFIG_SCHED_CRITMONITOR_MAXTIME_THREAD.
+
+  if(CONFIG_SCHED_CRITMONITOR_MAXTIME_THREAD GREATER_EQUAL 0)
+    list(APPEND SRCS cputime.c)
+  endif()
+
   if(CONFIG_BUILD_FLAT)
     list(APPEND SRCS wdog.c spinlock.c hrtimer.c)
   endif()

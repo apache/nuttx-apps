@@ -387,6 +387,12 @@ void spinlock_test(void);
 void task_heap_test(void);
 #endif
 
+/* cputime.c ****************************************************************/
+
+#if defined(_POSIX_CPUTIME) && (_POSIX_CPUTIME > 0)
+void cputime_test(void);
+#endif
+
 /* perf_gettime.c ***********************************************************/
 
 #if defined(CONFIG_ARCH_HAVE_PERF_EVENTS) && defined(CONFIG_BUILD_FLAT)
