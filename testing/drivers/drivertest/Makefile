@@ -115,6 +115,13 @@ MAINSRC  += drivertest_uart.c
 PROGNAME += cmocka_driver_uart
 endif
 
+ifeq ($(CONFIG_PSEUDOTERM_SUSV1),y)
+ifneq ($(CONFIG_DISABLE_POSIX_TIMERS),y)
+MAINSRC  += drivertest_pty.c
+PROGNAME += cmocka_driver_pty
+endif
+endif
+
 ifneq ($(CONFIG_AUDIO),)
 MAINSRC  += drivertest_audio.c
 PROGNAME += cmocka_driver_audio
