@@ -23,6 +23,14 @@
 if(CONFIG_NETUTILS_HTTPSERVER)
   set(SRCS http_server.c)
 
+  if(CONFIG_NETUTILS_HTTPSERVER_FS)
+    list(APPEND SRCS http_fs.c)
+  endif()
+
+  if(CONFIG_NETUTILS_HTTPSERVER_MULTIPART)
+    list(APPEND SRCS http_multipart.c)
+  endif()
+
   if(CONFIG_NETUTILS_HTTPSERVER_WEBSOCKET)
     list(APPEND SRCS http_websocket.c)
   endif()

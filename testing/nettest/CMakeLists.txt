@@ -305,6 +305,10 @@ if(CONFIG_TESTING_NET_TEST)
       list(APPEND SRCS ${CMAKE_CURRENT_LIST_DIR}/http/test_server.c)
     endif()
 
+    if(CONFIG_NETUTILS_HTTPSERVER_MULTIPART)
+      list(APPEND SRCS ${CMAKE_CURRENT_LIST_DIR}/http/test_multipart.c)
+    endif()
+
     nuttx_add_application(
       NAME
       cmocka_net_http

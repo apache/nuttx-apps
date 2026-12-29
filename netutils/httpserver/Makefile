@@ -26,6 +26,14 @@ include $(APPDIR)/Make.defs
 
 CSRCS = http_server.c
 
+ifeq ($(CONFIG_NETUTILS_HTTPSERVER_FS),y)
+CSRCS += http_fs.c
+endif
+
+ifeq ($(CONFIG_NETUTILS_HTTPSERVER_MULTIPART),y)
+CSRCS += http_multipart.c
+endif
+
 ifeq ($(CONFIG_NETUTILS_HTTPSERVER_WEBSOCKET),y)
 CSRCS += http_websocket.c
 endif

@@ -21,5 +21,5 @@
 # ##############################################################################
 
 if(CONFIG_NETUTILS_WEBCOMMON)
-  target_sources(apps PRIVATE webcommon.c)
+  target_sources(apps PRIVATE webcommon.c webcommon_mime.c)
 endif()

@@ -96,6 +96,7 @@
 #define HTTP_CONTINUE  (1 << 5)  /* The client waits for a "100" status */
 #define HTTP_CALLED    (1 << 6)  /* The handler waits for the last event */
 #define HTTP_STARTED   (1 << 7)  /* The headers of the response were sent */
+#define HTTP_SIZED     (1 << 14) /* They have the length of all the parts */
 
 /* And these are for a WebSocket */
 
@@ -159,7 +160,9 @@ struct http_conn_s
   struct webcommon_line_s line;
   struct http_out_s out[3];      /* The headers, the body, and its end */
   FAR const struct http_resource_s *res;
-  uintmax_t remaining;           /* What is missing of the request body */
+  uintmax_t remaining;           /* What is missing of the request body, or
+                                  * of a response with HTTP_SIZED
+                                  */
   time_t deadline;
   int sd;
   uint8_t state;
@@ -231,9 +234,7 @@ static void http_reset(FAR struct http_conn_s *conn)
   conn->more      = false;
   conn->remaining = 0;
   conn->deadline  = http_now() + HTTP_TIMEOUT;
-#ifdef CONFIG_NETUTILS_HTTPSERVER_WEBSOCKET
   conn->req.fd    = -1;
-#endif
   webcommon_line_init(&conn->line, conn->buffer, sizeof(conn->buffer));
 }
 
@@ -334,11 +335,18 @@ static int http_respond(FAR struct http_conn_s *conn,
 
       if (n < HTTP_HEADSIZE)
         {
-          if (!more)
+          if (more && resp->total > 0)
+            {
+              conn->flags    |= HTTP_SIZED;
+              conn->remaining = resp->total;
+            }
+
+          if (!more || resp->total > 0)
             {
               n += snprintf(&head[n], HTTP_HEADSIZE - n,
                             resp->status == 204 ? "\r\n" :
-                            "Content-Length: %zu\r\n\r\n", len);
+                            "Content-Length: %ju\r\n\r\n",
+                            more ? resp->total : (uintmax_t)len);
             }
           else
             {
@@ -353,6 +361,18 @@ static int http_respond(FAR struct http_conn_s *conn,
     {
       more = false;
       len  = 0;
+    }
+  else if ((conn->flags & HTTP_SIZED) != 0)
+    {
+      len = MIN(len, conn->remaining);
+      conn->remaining -= len;
+      if (!more && conn->remaining > 0)
+        {
+          nerr("ERROR: The response is shorter than its length\n");
+          return -EIO;
+        }
+
+      more = conn->remaining > 0;
     }
   else if ((conn->flags & HTTP_V10) == 0 &&
            (more || (conn->flags & HTTP_STARTED) != 0))
@@ -774,6 +794,7 @@ static int http_parse_request(FAR struct http_server_s *server,
     }
 
   conn->req.path  = conn->buffer;
+  conn->req.name  = "";
   conn->req.query = query;
   if (http_decode(conn->buffer) != 0)
     {
@@ -784,6 +805,10 @@ static int http_parse_request(FAR struct http_server_s *server,
   if (conn->res != NULL)
     {
       conn->req.arg = conn->res->arg;
+      if (strchr(conn->res->path, '*') != NULL)
+        {
+          conn->req.name = &conn->buffer[strlen(conn->res->path) - 1];
+        }
     }
 
 #ifdef CONFIG_NETUTILS_HTTPSERVER_WEBSOCKET

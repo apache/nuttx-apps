@@ -26,11 +26,14 @@
 
 #include <nuttx/config.h>
 
+#include <sys/mount.h>
 #include <sys/param.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 
 #include <arpa/inet.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <netinet/in.h>
 #include <pthread.h>
 #include <setjmp.h>
@@ -63,6 +66,15 @@
 #define TEXT            "Content-Type: text/plain\r\n"
 
 #define TEST_CASE(...)  { __VA_ARGS__ }
+
+/* The files are in a file system of their own */
+
+#if defined(CONFIG_NETUTILS_HTTPSERVER_FS) && defined(CONFIG_FS_TMPFS)
+#  define TEST_FILES
+#endif
+
+#define FS_MOUNT        "/test_http"
+#define FS_DIR          FS_MOUNT "/www"
 
 /* The request and the response of RFC 6455 section 1.3 */
 
@@ -151,6 +163,9 @@ static const struct http_resource_s g_resources[] =
   HTTP_DYNAMIC("/echo", HTTP_POST | HTTP_PUT, test_echo, NULL),
   HTTP_DYNAMIC("/stream", HTTP_GET, test_stream, "part "),
   HTTP_DYNAMIC("/refuse/*", HTTP_GET | HTTP_POST, test_refuse, NULL),
+#ifdef TEST_FILES
+  HTTP_FS("/files/*", FS_DIR),
+#endif
 #ifdef CONFIG_NETUTILS_HTTPSERVER_WEBSOCKET
   HTTP_WEBSOCKET("/ws", test_ws, NULL),
 #endif
@@ -413,7 +428,7 @@ static int test_refuse(FAR struct http_request_s *req,
                        enum http_event_e event,
                        FAR struct http_response_s *resp)
 {
-  int status = atoi(req->path + sizeof("/refuse/") - 1);
+  int status = atoi(req->name);
 
   g_events[event]++;
   return status != 0 ? status : -EIO;
@@ -787,6 +802,34 @@ static void test_request(FAR struct http_server_s *server, int sd,
                     g_events[HTTP_EVENT_OPEN]) > 0);
 }
 
+#ifdef TEST_FILES
+
+/****************************************************************************
+ * Name: test_write
+ ****************************************************************************/
+
+static void test_write(FAR const char *path, FAR const void *data,
+                       size_t len)
+{
+  int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0666);
+
+  assert_true(fd >= 0);
+  assert_int_equal(write(fd, data, len), len);
+  assert_int_equal(close(fd), 0);
+}
+
+/****************************************************************************
+ * Name: test_mount
+ ****************************************************************************/
+
+static void test_mount(void)
+{
+  assert_int_equal(mount(NULL, FS_MOUNT, "tmpfs", 0, NULL), 0);
+  assert_int_equal(mkdir(FS_DIR, 0777), 0);
+}
+
+#endif /* TEST_FILES */
+
 /****************************************************************************
  * Public Functions
  ****************************************************************************/
@@ -1141,6 +1184,201 @@ void test_server_timeout(FAR void **state)
   close(sd);
   http_server_close(server);
 }
+
+#ifdef TEST_FILES
+
+/****************************************************************************
+ * Name: test_server_files
+ *
+ * Description:
+ *   The files of a directory, and nothing out of it.
+ *
+ ****************************************************************************/
+
+void test_server_files(FAR void **state)
+{
+#define FILE_GET(p) "GET /files/" p " HTTP/1.1\r\n" END
+#define FILE_404(p) \
+    TEST_CASE("GET /files/" p " HTTP/1.1\r\n" CLOSED END, NULL, 404)
+#define FILE_OK(t, l, d) \
+    "HTTP/1.1 200 \r\nContent-Type: " t "\r\nContent-Length: " l \
+    "\r\n\r\n" d
+
+  static const struct test_case_s cases[] =
+    {
+      TEST_CASE(FILE_GET("a.txt"), FILE_OK("text/plain", "5", "hello")),
+      FILE_404("%61.TXT?q"),
+      TEST_CASE(FILE_GET(""), FILE_OK("text/html", "4", "page")),
+      FILE_404("sub/"),
+      TEST_CASE(FILE_GET("sub/b"),
+                FILE_OK("application/octet-stream", "1", "b")),
+      TEST_CASE(FILE_GET("..c"),
+                FILE_OK("application/octet-stream", "1", "c")),
+      TEST_CASE(FILE_GET("empty.PNG"), FILE_OK("image/png", "0", "")),
+      TEST_CASE("HEAD /files/large.js HTTP/1.1\r\n" END,
+                FILE_OK("text/javascript", "20000", "")),
+
+      FILE_404("none"),
+      FILE_404("sub"),
+      FILE_404(".."),
+      FILE_404("../secret"),
+      FILE_404("%2e%2E/secret"),
+      FILE_404("..%2fsecret"),
+      FILE_404("%2e%2e%2Fsecret"),
+      FILE_404("sub/../../secret"),
+      FILE_404("/../secret"),
+      FILE_404("sub/.."),
+      FILE_404("/test_http/secret"),
+      TEST_CASE("POST /files/a.txt HTTP/1.1\r\n" CLOSED END, NULL, 405),
+      TEST_CASE("GET /files/a.txt HTTP/1.1\r\nContent-Length: 1\r\n" END
+                "x", NULL, 413),
+    };
+
+  FAR struct http_server_s *server;
+  char request[CONFIG_NETUTILS_HTTPSERVER_BUFSIZE];
+  char buffer[TEST_BUFSIZE];
+  bool closed;
+  size_t i;
+  int sd;
+
+  test_mount();
+  assert_int_equal(mkdir(FS_DIR "/sub", 0777), 0);
+  test_write(FS_MOUNT "/secret", "secret", 6);
+  test_write(FS_DIR "/a.txt", "hello", 5);
+  test_write(FS_DIR "/index.html", "page", 4);
+  test_write(FS_DIR "/sub/b", "b", 1);
+  test_write(FS_DIR "/..c", "c", 1);
+  test_write(FS_DIR "/empty.PNG", "", 0);
+  test_write(FS_DIR "/large.js", g_large, sizeof(g_large));
+
+  assert_int_equal(http_server_open(&g_config, &server), 0);
+  for (i = 0; i < nitems(cases); i++)
+    {
+      sd = test_connect(server);
+      test_request(server, sd, &cases[i], TEST_BUFSIZE);
+      close(sd);
+    }
+
+  /* All of them in one connection */
+
+  sd = test_connect(server);
+  for (i = 0; i < nitems(cases); i++)
+    {
+      if (cases[i].response != NULL)
+        {
+          test_request(server, sd, &cases[i], TEST_BUFSIZE);
+        }
+    }
+
+  close(sd);
+
+  /* The longest URL, with no place for the directory before it */
+
+  strlcpy(request, "GET /files/", sizeof(request));
+  memset(&request[11], 'a', sizeof(request) - 11);
+  strlcpy(&request[4 + CONFIG_NETUTILS_HTTPSERVER_BUFSIZE - 192 - 64 - 2],
+          " HTTP/1.1\r\n" END, 100);
+  sd = test_connect(server);
+  test_send(server, sd, request, strlen(request), TEST_BUFSIZE);
+  test_recv(server, sd, buffer, sizeof(buffer), 13, &closed);
+  assert_int_equal(atoi(&buffer[9]), 414);
+  close(sd);
+
+  http_server_close(server);
+  assert_int_equal(umount(FS_MOUNT), 0);
+}
+
+/****************************************************************************
+ * Name: test_server_file_changes
+ *
+ * Description:
+ *   A large file that stays the same, grows or gets shorter while it is
+ *   sent, and a client that closes in the middle.  The file is always
+ *   closed.
+ *
+ ****************************************************************************/
+
+void test_server_file_changes(FAR void **state)
+{
+  static const char path[] = FS_DIR "/large.js";
+  static const char get[]  = "GET /files/large.js HTTP/1.1\r\n" END;
+
+  FAR struct http_server_s *server;
+  FAR char *buffer;
+  FAR char *body;
+  size_t len;
+  size_t i;
+  bool closed;
+  int fd;
+  int sd;
+
+  for (i = 0; i < sizeof(g_large); i++)
+    {
+      g_large[i] = i * 7 + i / 251;
+    }
+
+  test_mount();
+  buffer = malloc(sizeof(g_large) + TEST_BUFSIZE);
+  assert_non_null(buffer);
+  assert_int_equal(http_server_open(&g_config, &server), 0);
+
+  for (i = 0; i < 4; i++)
+    {
+      test_write(path, g_large, sizeof(g_large));
+      fd = dup(0);
+      close(fd);
+
+      sd = test_connect(server);
+      test_send(server, sd, get, sizeof(get) - 1, TEST_BUFSIZE);
+      len = test_recv(server, sd, buffer, 200, 1, &closed);
+      if (i == 1)
+        {
+          int out = open(path, O_WRONLY | O_APPEND | O_CLOEXEC);
+
+          assert_true(out >= 0);
+          assert_int_equal(write(out, g_large, 1000), 1000);
+          close(out);
+        }
+      else if (i == 2)
+        {
+          assert_int_equal(truncate(path, 10000), 0);
+        }
+
+      if (i < 3)
+        {
+          size_t total;
+
+          body = strstr(buffer, "\r\n\r\n");
+          assert_non_null(body);
+          body += 4;
+          total = body - buffer + sizeof(g_large);
+          len += test_recv(server, sd, &buffer[len], total + 100 - len,
+                           i == 2 ? 0 : total - len, &closed);
+          assert_int_equal(closed, i == 2);
+          len  -= body - buffer;
+          assert_non_null(strstr(buffer, "Content-Length: 20000\r\n"));
+          assert_int_equal(len, i == 2 ? 10000 : sizeof(g_large));
+          assert_memory_equal(body, g_large, len);
+        }
+
+      close(sd);
+      for (len = 0; len < 100; len++)
+        {
+          http_server_poll(server, 1);
+        }
+
+      sd = dup(0);
+      assert_int_equal(sd, fd);
+      close(sd);
+    }
+
+  http_server_close(server);
+  free(buffer);
+  memset(g_large, 0, sizeof(g_large));
+  assert_int_equal(umount(FS_MOUNT), 0);
+}
+
+#endif /* TEST_FILES */
 
 #ifdef CONFIG_NETUTILS_HTTPSERVER_WEBSOCKET
 
