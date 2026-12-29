@@ -39,6 +39,7 @@
 #include <string.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <inttypes.h>
 #include <poll.h>
 #include <unistd.h>
 #include <sys/boardctl.h>
@@ -134,7 +135,7 @@ static int camera_init(int fd, FAR uint32_t *pixfmt, FAR uint16_t *width,
       return -errno;
     }
 
-  printf("Sensor native: %dx%d\n",
+  printf("Sensor native: %" PRIu32 "x%" PRIu32 "\n",
          frmsize.discrete.width, frmsize.discrete.height);
 
   /* Set format — capture at native resolution */
