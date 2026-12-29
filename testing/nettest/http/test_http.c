@@ -60,6 +60,13 @@ int main(int argc, FAR char *argv[])
       cmocka_unit_test(test_server_large),
       cmocka_unit_test(test_server_header),
       cmocka_unit_test(test_server_timeout),
+#ifdef CONFIG_NETUTILS_HTTPSERVER_WEBSOCKET
+      cmocka_unit_test(test_server_ws_open),
+      cmocka_unit_test(test_server_ws_frames),
+      cmocka_unit_test(test_server_ws_ready),
+      cmocka_unit_test(test_server_ws_large),
+      cmocka_unit_test(test_server_ws_ping),
+#endif
 #endif
     };
 

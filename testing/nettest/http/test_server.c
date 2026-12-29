@@ -64,6 +64,21 @@
 
 #define TEST_CASE(...)  { __VA_ARGS__ }
 
+/* The request and the response of RFC 6455 section 1.3 */
+
+#define WS_UPGRADE      "Upgrade: websocket\r\nConnection: Upgrade\r\n"
+#define WS_KEY          "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n"
+#define WS_VERSION      "Sec-WebSocket-Version: 13\r\n"
+#define WS_ACCEPTED     "HTTP/1.1 101 \r\n" WS_UPGRADE \
+                        "Sec-WebSocket-Accept: " \
+                        "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n\r\n"
+#define WS_GET(q)       "GET /ws" q " HTTP/1.1\r\n" WS_UPGRADE WS_VERSION \
+                        WS_KEY END
+
+/* Frames of the client, with no mask, and the ones that it must receive */
+
+#define WS_CASE(i, o)   { i, o, sizeof(i) - 1, sizeof(o) - 1 }
+
 /****************************************************************************
  * Private Types
  ****************************************************************************/
@@ -82,6 +97,14 @@ struct test_client_s
   size_t size;
   size_t len;
   volatile bool done;
+};
+
+struct test_ws_s
+{
+  FAR const char *in;
+  FAR const char *out;
+  size_t inlen;
+  size_t outlen;
 };
 
 struct test_echo_s
@@ -103,6 +126,11 @@ static int test_refuse(FAR struct http_request_s *req,
                        enum http_event_e event,
                        FAR struct http_response_s *resp);
 
+#ifdef CONFIG_NETUTILS_HTTPSERVER_WEBSOCKET
+static int test_ws(FAR struct http_request_s *req, enum http_event_e event,
+                   FAR struct http_response_s *resp);
+#endif
+
 /****************************************************************************
  * Private Data
  ****************************************************************************/
@@ -113,7 +141,7 @@ static const char g_page[] =
 };
 
 static char g_large[20000];
-static int g_events[4];
+static int g_events[6];
 
 static const struct http_resource_s g_resources[] =
 {
@@ -123,6 +151,9 @@ static const struct http_resource_s g_resources[] =
   HTTP_DYNAMIC("/echo", HTTP_POST | HTTP_PUT, test_echo, NULL),
   HTTP_DYNAMIC("/stream", HTTP_GET, test_stream, "part "),
   HTTP_DYNAMIC("/refuse/*", HTTP_GET | HTTP_POST, test_refuse, NULL),
+#ifdef CONFIG_NETUTILS_HTTPSERVER_WEBSOCKET
+  HTTP_WEBSOCKET("/ws", test_ws, NULL),
+#endif
 };
 
 static const struct http_server_config_s g_config =
@@ -225,6 +256,81 @@ static const struct test_case_s g_cases[] =
             "123456789", NULL, 413),
 };
 
+#ifdef CONFIG_NETUTILS_HTTPSERVER_WEBSOCKET
+static int g_pipe[2];
+static size_t g_received;
+
+/* Requests that open no WebSocket */
+
+static const struct test_case_s g_ws_errors[] =
+{
+  TEST_CASE("GET /ws HTTP/1.1\r\n" END,
+            "HTTP/1.1 426 \r\n" TEXT WS_UPGRADE WS_VERSION
+            "Content-Length: 15\r\n\r\nHTTP error 426\n", 426),
+  TEST_CASE("GET /ws HTTP/1.1\r\n" WS_UPGRADE WS_KEY
+            "Sec-WebSocket-Version: 8\r\n" END,
+            "HTTP/1.1 426 \r\n" TEXT WS_UPGRADE WS_VERSION
+            "Content-Length: 15\r\n\r\nHTTP error 426\n", 426),
+  TEST_CASE("GET /ws HTTP/1.1\r\n" WS_UPGRADE WS_VERSION END,
+            "HTTP/1.1 400 \r\n" TEXT
+            "Content-Length: 15\r\n\r\nHTTP error 400\n", 400),
+  TEST_CASE("GET /ws?503 HTTP/1.1\r\n" WS_UPGRADE WS_VERSION WS_KEY END,
+            "HTTP/1.1 503 \r\n" TEXT
+            "Content-Length: 15\r\n\r\nHTTP error 503\n", 503),
+  TEST_CASE("GET /ws HTTP/1.0\r\n" WS_UPGRADE WS_VERSION WS_KEY END,
+            NULL, 426),
+  TEST_CASE("GET /ws HTTP/1.1\r\n" WS_KEY WS_KEY END, NULL, 400),
+  TEST_CASE("GET /ws HTTP/1.1\r\nSec-WebSocket-Key: short\r\n" END, NULL,
+            400),
+  TEST_CASE("GET /ws HTTP/1.1\r\nOrigin: http://b\r\n" END, NULL, 403),
+  TEST_CASE("GET /ws HTTP/1.1\r\n" HOST "Origin: http://ab\r\n\r\n", NULL,
+            403),
+  TEST_CASE("GET /ws HTTP/1.1\r\n" HOST "Origin: null\r\n\r\n", NULL,
+            403),
+};
+
+static const struct test_ws_s g_ws_cases[] =
+{
+  /* Messages, which the handler sends back */
+
+  WS_CASE("\x81\x05" "hello", "\x81\x05" "hello"),
+  WS_CASE("\x82\x05" "\0\1\2\3\4", "\x82\x05" "\0\1\2\3\4"),
+  WS_CASE("\x81\x01" "a" "\x81\x01" "b" "\x82\x01" "c",
+          "\x81\x01" "a" "\x81\x01" "b" "\x82\x01" "c"),
+  WS_CASE("\x81\x00" "\x81\x01" "a", "\x81\x01" "a"),
+
+  /* A message in many frames, some of them empty, and others in between */
+
+  WS_CASE("\x01\x02" "he" "\x89\x02" "hi" "\x00\x00" "\x00\x02" "ll"
+          "\x8a\x00" "\x80\x01" "o",
+          "\x8a\x02" "hi" "\x81\x05" "hello"),
+  WS_CASE("\x02\x00" "\x00\x01" "a" "\x80\x00", "\x82\x01" "a"),
+  WS_CASE("\x89\x00" "\x89\x01" "a", "\x8a\x00" "\x8a\x01" "a"),
+
+  /* The client closes */
+
+  WS_CASE("\x88\x00", "\x88\x00"),
+  WS_CASE("\x88\x05" "\x03\xe9" "bye", "\x88\x02" "\x03\xe9"),
+
+  /* The handler closes */
+
+  WS_CASE("\x81\x04" "1000", "\x88\x02" "\x03\xe8"),
+  WS_CASE("\x81\x04" "4001", "\x88\x02" "\x0f\xa1"),
+  WS_CASE("\x81\x02" "-5", "\x88\x02" "\x03\xf3"),
+
+  /* Errors of the client */
+
+  WS_CASE("\xc1\x01" "a", "\x88\x02" "\x03\xea"),
+  WS_CASE("\x83\x01" "a", "\x88\x02" "\x03\xea"),
+  WS_CASE("\x80\x01" "a", "\x88\x02" "\x03\xea"),
+  WS_CASE("\x01\x01" "a" "\x81\x01" "b", "\x88\x02" "\x03\xea"),
+  WS_CASE("\x8b\x00", "\x88\x02" "\x03\xea"),
+  WS_CASE("\x09\x01" "a", "\x88\x02" "\x03\xea"),
+  WS_CASE("\x88\x01" "a", "\x88\x02" "\x03\xea"),
+  WS_CASE("\x88\x02" "\0\1", "\x88\x02" "\x03\xea"),
+};
+#endif
+
 /****************************************************************************
  * Private Functions
  ****************************************************************************/
@@ -312,6 +418,142 @@ static int test_refuse(FAR struct http_request_s *req,
   g_events[event]++;
   return status != 0 ? status : -EIO;
 }
+
+#ifdef CONFIG_NETUTILS_HTTPSERVER_WEBSOCKET
+
+/****************************************************************************
+ * Name: test_ws
+ *
+ * Description:
+ *   Return each message, or close with the code that is in it.  The query
+ *   selects other things to do.
+ *
+ ****************************************************************************/
+
+static int test_ws(FAR struct http_request_s *req, enum http_event_e event,
+                   FAR struct http_response_s *resp)
+{
+  FAR struct test_echo_s *echo = req->priv;
+  ssize_t ret;
+
+  g_events[event]++;
+  if (event == HTTP_EVENT_OPEN)
+    {
+      assert_int_equal(req->fd, -1);
+      if (*req->query != '\0' && atoi(req->query) != 0)
+        {
+          return atoi(req->query);
+        }
+
+      req->priv = calloc(1, sizeof(*echo));
+      assert_non_null(req->priv);
+      req->fd    = strcmp(req->query, "pipe") == 0 ? g_pipe[0] : -1;
+      resp->more = strcmp(req->query, "more") == 0 ||
+                   strcmp(req->query, "endless") == 0 ||
+                   strcmp(req->query, "large") == 0;
+      return 0;
+    }
+
+  /* A request that was refused has no memory */
+
+  if (event == HTTP_EVENT_COMPLETE || event == HTTP_EVENT_ABORTED)
+    {
+      free(echo);
+      return 0;
+    }
+
+  if (req->fd >= 0 && event == HTTP_EVENT_READY)
+    {
+      ret = read(req->fd, resp->buffer, resp->buflen);
+      if (ret <= 0)
+        {
+          return 1000;
+        }
+
+      resp->body = resp->buffer;
+      resp->len  = ret;
+      return 0;
+    }
+
+  if (event == HTTP_EVENT_READY)
+    {
+      if (strcmp(req->query, "large") == 0)
+        {
+          resp->body = g_large;
+          resp->len  = sizeof(g_large);
+          return 0;
+        }
+
+      resp->text = true;
+      resp->body = resp->buffer;
+      resp->len  = snprintf(resp->buffer, resp->buflen, "%zu", echo->len);
+      resp->more = ++echo->len < 3 || strcmp(req->query, "endless") == 0;
+      return 0;
+    }
+
+  g_received += req->len;
+  if (strcmp(req->query, "count") == 0)
+    {
+      return 0;
+    }
+
+  assert_true(echo->len + req->len < sizeof(echo->data));
+  memcpy(&echo->data[echo->len], req->data, req->len);
+  echo->len += req->len;
+  if (event == HTTP_EVENT_FINAL)
+    {
+      echo->data[echo->len] = '\0';
+      if (req->text && atoi(echo->data) != 0)
+        {
+          return atoi(echo->data);
+        }
+
+      resp->text = req->text;
+      resp->body = echo->data;
+      resp->len  = echo->len;
+      echo->len  = 0;
+    }
+
+  return 0;
+}
+
+/****************************************************************************
+ * Name: test_ws_mask
+ *
+ * Description:
+ *   Convert frames of a server into frames of a client.
+ *
+ ****************************************************************************/
+
+static size_t test_ws_mask(FAR char *dest, FAR const char *src, size_t len)
+{
+  static const char mask[] =
+    {
+      0x12, 0x34, 0x56, 0x78
+    };
+
+  FAR const char *end = src + len;
+  FAR char *start = dest;
+  size_t n;
+  size_t i;
+
+  while (src < end)
+    {
+      n = src[1];
+      *dest++ = *src++;
+      *dest++ = *src++ | 0x80;
+      memcpy(dest, mask, sizeof(mask));
+      dest += sizeof(mask);
+      for (i = 0; i < n; i++)
+        {
+          *dest++ = *src++ ^ mask[i % sizeof(mask)];
+        }
+    }
+
+  return dest - start;
+}
+
+#endif /* CONFIG_NETUTILS_HTTPSERVER_WEBSOCKET */
 
 /****************************************************************************
  * Name: test_header
@@ -426,6 +668,51 @@ static size_t test_recv(FAR struct http_server_s *server, int sd,
   return total;
 }
 
+#ifdef CONFIG_NETUTILS_HTTPSERVER_WEBSOCKET
+
+/****************************************************************************
+ * Name: test_ws_connect
+ ****************************************************************************/
+
+static int test_ws_connect(FAR struct http_server_s *server,
+                           FAR const char *request)
+{
+  char buffer[TEST_BUFSIZE];
+  bool closed;
+  int sd = test_connect(server);
+
+  test_send(server, sd, request, strlen(request), TEST_BUFSIZE);
+  test_recv(server, sd, buffer, sizeof(buffer), sizeof(WS_ACCEPTED) - 1,
+            &closed);
+  assert_string_equal(buffer, WS_ACCEPTED);
+  return sd;
+}
+
+/****************************************************************************
+ * Name: test_ws_ended
+ *
+ * Description:
+ *   Wait for the last event of a WebSocket, which must come only once.
+ *
+ ****************************************************************************/
+
+static void test_ws_ended(FAR struct http_server_s *server)
+{
+  int i;
+
+  for (i = 0; i < 100 && g_events[HTTP_EVENT_COMPLETE] +
+       g_events[HTTP_EVENT_ABORTED] == 0; i++)
+    {
+      http_server_poll(server, 10);
+    }
+
+  http_server_poll(server, 0);
+  assert_int_equal(g_events[HTTP_EVENT_COMPLETE] +
+                   g_events[HTTP_EVENT_ABORTED], 1);
+}
+
+#endif /* CONFIG_NETUTILS_HTTPSERVER_WEBSOCKET */
+
 /****************************************************************************
  * Name: test_client_thread
  *
@@ -496,7 +783,8 @@ static void test_request(FAR struct http_server_s *server, int sd,
   assert_int_equal(g_events[HTTP_EVENT_COMPLETE] +
                    g_events[HTTP_EVENT_ABORTED],
                    (g_events[HTTP_EVENT_MORE] +
-                    g_events[HTTP_EVENT_FINAL]) > 0);
+                    g_events[HTTP_EVENT_FINAL] +
+                    g_events[HTTP_EVENT_OPEN]) > 0);
 }
 
 /****************************************************************************
@@ -853,3 +1141,316 @@ void test_server_timeout(FAR void **state)
   close(sd);
   http_server_close(server);
 }
+
+#ifdef CONFIG_NETUTILS_HTTPSERVER_WEBSOCKET
+
+/****************************************************************************
+ * Name: test_server_ws_open
+ *
+ * Description:
+ *   The request that opens a WebSocket.
+ *
+ ****************************************************************************/
+
+void test_server_ws_open(FAR void **state)
+{
+  static const char * const requests[] =
+    {
+      WS_GET(""),
+      WS_GET("?a=b"),
+      "GET /ws HTTP/1.1\r\nOrigin: http://A\r\n" WS_UPGRADE WS_VERSION
+      WS_KEY END,
+      "GET /ws HTTP/1.1\r\n" HOST WS_VERSION WS_KEY
+      "Origin: https://a\r\nconnection: keep-alive, upgrade\r\n"
+      "upgrade: WebSocket\r\n\r\n"
+    };
+
+  FAR struct http_server_s *server;
+  size_t i;
+  int sd;
+
+  assert_int_equal(http_server_open(&g_config, &server), 0);
+  for (i = 0; i < nitems(requests); i++)
+    {
+      memset(g_events, 0, sizeof(g_events));
+      close(test_ws_connect(server, requests[i]));
+      test_ws_ended(server);
+    }
+
+  for (i = 0; i < nitems(g_ws_errors); i++)
+    {
+      sd = test_connect(server);
+      test_request(server, sd, &g_ws_errors[i], TEST_BUFSIZE);
+
+      /* The connection still works after some of them */
+
+      if (g_ws_errors[i].response != NULL)
+        {
+          test_request(server, sd, &g_cases[0], TEST_BUFSIZE);
+        }
+
+      close(sd);
+    }
+
+  http_server_close(server);
+}
+
+/****************************************************************************
+ * Name: test_server_ws_frames
+ *
+ * Description:
+ *   Frames of the client, cut in pieces, and the ones that it receives.
+ *
+ ****************************************************************************/
+
+void test_server_ws_frames(FAR void **state)
+{
+  static const size_t pieces[] =
+    {
+      TEST_BUFSIZE, 1, 5
+    };
+
+  FAR struct http_server_s *server;
+  char request[TEST_BUFSIZE];
+  char buffer[TEST_BUFSIZE];
+  bool closed;
+  bool end;
+  size_t len;
+  size_t i;
+  size_t j;
+  int sd;
+
+  assert_int_equal(http_server_open(&g_config, &server), 0);
+  for (i = 0; i < nitems(g_ws_cases); i++)
+    {
+      FAR const struct test_ws_s *test = &g_ws_cases[i];
+
+      /* Nothing follows a close */
+
+      end = memchr(test->out, 0x88, test->outlen) != NULL;
+      for (j = 0; j < nitems(pieces); j++)
+        {
+          memset(g_events, 0, sizeof(g_events));
+          sd  = test_ws_connect(server, WS_GET(""));
+          len = test_ws_mask(request, test->in, test->inlen);
+          test_send(server, sd, request, len, pieces[j]);
+          len = test_recv(server, sd, buffer, sizeof(buffer),
+                          end ? 0 : test->outlen, &closed);
+          if (len != test->outlen || memcmp(buffer, test->out, len) != 0)
+            {
+              print_message("case %zu, piece %zu\n", i, pieces[j]);
+            }
+
+          assert_int_equal(len, test->outlen);
+          assert_memory_equal(buffer, test->out, len);
+          assert_int_equal(closed, end);
+          close(sd);
+
+          test_ws_ended(server);
+        }
+    }
+
+  /* A frame with no mask */
+
+  sd = test_ws_connect(server, WS_GET(""));
+  test_send(server, sd, "\x81\x04" "abcd", 6, TEST_BUFSIZE);
+  test_recv(server, sd, buffer, sizeof(buffer), 0, &closed);
+  assert_memory_equal(buffer, "\x88\x02\x03\xea", 4);
+  close(sd);
+  http_server_close(server);
+}
+
+/****************************************************************************
+ * Name: test_server_ws_ready
+ *
+ * Description:
+ *   Messages that the handler sends without a message from the client.
+ *
+ ****************************************************************************/
+
+void test_server_ws_ready(FAR void **state)
+{
+  static const char out[] = "\x81\x01" "0" "\x81\x01" "1" "\x81\x01" "2";
+
+  FAR struct http_server_s *server;
+  char buffer[TEST_BUFSIZE];
+  bool closed;
+  int sd;
+  int i;
+
+  memset(g_events, 0, sizeof(g_events));
+  assert_int_equal(http_server_open(&g_config, &server), 0);
+  sd = test_ws_connect(server, WS_GET("?more"));
+  test_recv(server, sd, buffer, sizeof(buffer), sizeof(out) - 1, &closed);
+  assert_memory_equal(buffer, out, sizeof(out) - 1);
+  close(sd);
+  test_ws_ended(server);
+
+  /* The client closes, and the handler has more to send */
+
+  memset(g_events, 0, sizeof(g_events));
+  sd = test_ws_connect(server, WS_GET("?endless"));
+  assert_int_equal(test_ws_mask(buffer, "\x88\x00", 2), 6);
+  test_send(server, sd, buffer, 6, 6);
+  for (i = 0; i < TEST_MAXPOLLS &&
+       recv(sd, buffer, sizeof(buffer), MSG_DONTWAIT) != 0; i++)
+    {
+      http_server_poll(server, 1);
+    }
+
+  assert_true(i < TEST_MAXPOLLS);
+  close(sd);
+  test_ws_ended(server);
+  assert_int_equal(g_events[HTTP_EVENT_FINAL], 0);
+
+  /* A file.  Its end is the end of the WebSocket. */
+
+  assert_int_equal(pipe(g_pipe), 0);
+  sd = test_ws_connect(server, WS_GET("?pipe"));
+  assert_int_equal(write(g_pipe[1], "abc", 3), 3);
+  test_recv(server, sd, buffer, sizeof(buffer), 5, &closed);
+  assert_memory_equal(buffer, "\x82\x03" "abc", 5);
+  assert_int_equal(write(g_pipe[1], "d", 1), 1);
+  test_recv(server, sd, buffer, sizeof(buffer), 3, &closed);
+  assert_memory_equal(buffer, "\x82\x01" "d", 3);
+  close(g_pipe[1]);
+  assert_int_equal(test_recv(server, sd, buffer, sizeof(buffer), 0,
+                             &closed), 4);
+  assert_memory_equal(buffer, "\x88\x02\x03\xe8", 4);
+  close(sd);
+  http_server_close(server);
+  close(g_pipe[0]);
+}
+
+/****************************************************************************
+ * Name: test_server_ws_large
+ *
+ * Description:
+ *   Messages longer than all the buffers, in both directions.
+ *
+ ****************************************************************************/
+
+void test_server_ws_large(FAR void **state)
+{
+  static const uint8_t heads[][14] =
+    {
+      {
+        0x82, 0xfe, 0x4e, 0x20
+      },
+      {
+        0x82, 0xff, 0, 0, 0, 0, 0, 1, 0x11, 0x70
+      }
+    };
+
+  static const size_t lens[] =
+    {
+      20000, 70000
+    };
+
+  FAR struct http_server_s *server;
+  struct test_client_s client;
+  pthread_t thread;
+  size_t len;
+  size_t n;
+  size_t i;
+  int sd;
+
+  assert_int_equal(http_server_open(&g_config, &server), 0);
+  sd = test_ws_connect(server, WS_GET("?count"));
+  for (i = 0; i < nitems(lens); i++)
+    {
+      memset(g_events, 0, sizeof(g_events));
+      g_received = 0;
+      test_send(server, sd, (FAR const char *)heads[i], i == 0 ? 8 : 14,
+                TEST_BUFSIZE);
+      for (len = lens[i]; len > 0; len -= n)
+        {
+          n = MIN(len, 200);
+          test_send(server, sd, g_large, n, n);
+        }
+
+      for (n = 0; n < TEST_MAXPOLLS && g_received < lens[i]; n++)
+        {
+          assert_int_equal(http_server_poll(server, 1), 0);
+        }
+
+      assert_int_equal(g_received, lens[i]);
+      assert_int_equal(g_events[HTTP_EVENT_FINAL], 1);
+    }
+
+  /* A length that no message can have */
+
+  test_send(server, sd, "\x82\xff\xff\0\0\0\0\0\0\0\0\0\0\0", 14,
+            TEST_BUFSIZE);
+  test_ws_ended(server);
+  close(sd);
+
+  for (i = 0; i < sizeof(g_large); i++)
+    {
+      g_large[i] = i * 7 + (i >> 8);
+    }
+
+  memset(&client, 0, sizeof(client));
+  client.size   = sizeof(g_large) + 4;
+  client.buffer = malloc(client.size);
+  assert_non_null(client.buffer);
+  client.sd = test_ws_connect(server, WS_GET("?large"));
+  assert_int_equal(pthread_create(&thread, NULL, test_client_thread,
+                                  &client), 0);
+  for (i = 0; i < TEST_MAXPOLLS && !client.done; i++)
+    {
+      assert_int_equal(http_server_poll(server, 10), 0);
+    }
+
+  pthread_join(thread, NULL);
+  close(client.sd);
+  http_server_close(server);
+  assert_int_equal(client.len, client.size);
+  assert_memory_equal(client.buffer, "\x82\x7e\x4e\x20", 4);
+  assert_memory_equal(&client.buffer[4], g_large, sizeof(g_large));
+  free(client.buffer);
+}
+
+/****************************************************************************
+ * Name: test_server_ws_ping
+ *
+ * Description:
+ *   A client that does nothing stays connected while it answers the pings.
+ *   One that disappears is closed.
+ *
+ ****************************************************************************/
+
+void test_server_ws_ping(FAR void **state)
+{
+  FAR struct http_server_s *server;
+  char buffer[TEST_BUFSIZE];
+  char pong[8];
+  bool closed;
+  size_t len;
+  int sd;
+  int i;
+
+  assert_int_equal(http_server_open(&g_config, &server), 0);
+  sd  = test_ws_connect(server, WS_GET(""));
+  len = test_ws_mask(pong, "\x8a\x00", 2);
+  memset(g_events, 0, sizeof(g_events));
+  for (i = 0; i < 3; i++)
+    {
+      test_recv(server, sd, buffer, sizeof(buffer), 2, &closed);
+      assert_memory_equal(buffer, "\x89\x00", 2);
+      test_send(server, sd, pong, len, TEST_BUFSIZE);
+    }
+
+  assert_int_equal(g_events[HTTP_EVENT_ABORTED], 0);
+
+  /* One more ping, and then the end */
+
+  assert_int_equal(test_recv(server, sd, buffer, sizeof(buffer), 0,
+                             &closed), 2);
+  assert_true(closed);
+  assert_int_equal(g_events[HTTP_EVENT_ABORTED], 1);
+  close(sd);
+  http_server_close(server);
+}
+
+#endif /* CONFIG_NETUTILS_HTTPSERVER_WEBSOCKET */

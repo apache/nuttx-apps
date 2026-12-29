@@ -46,6 +46,8 @@
 #include "netutils/http_server.h"
 #include "netutils/webcommon.h"
 
+#include "http_websocket.h"
+
 /****************************************************************************
  * Pre-processor Definitions
  ****************************************************************************/
@@ -95,6 +97,40 @@
 #define HTTP_CALLED    (1 << 6)  /* The handler waits for the last event */
 #define HTTP_STARTED   (1 << 7)  /* The headers of the response were sent */
 
+/* And these are for a WebSocket */
+
+#define HTTP_UPGRADE   (1 << 8)  /* The client asked for it, ... */
+#define HTTP_CONNUPG   (1 << 9)  /* ... in this header too, ... */
+#define HTTP_VERSION   (1 << 10) /* ... with the version of RFC 6455 */
+#define HTTP_OPEN      (1 << 11) /* It is open */
+#define HTTP_MESSAGE   (1 << 12) /* In the middle of a message */
+#define HTTP_PINGED    (1 << 13) /* No data since the last ping */
+
+/* The opcodes of the frames, and other bits of their first two bytes */
+
+#define WS_CONTINUE    0x0
+#define WS_TEXT        0x1
+#define WS_BINARY      0x2
+#define WS_CLOSE       0x8
+#define WS_PING        0x9
+#define WS_PONG        0xa
+#define WS_FIN         0x80
+#define WS_MASK        0x80
+
+/* The longest header of a frame.  The one of the frame that is received is
+ * at the start of the headers of the response, which are not in use, and the
+ * payload of a control frame is after it, with place for another header.
+ */
+
+#define WS_HEADSIZE    14
+#define WS_CONTROL     (WS_HEADSIZE + 2)
+
+#ifdef CONFIG_NETUTILS_HTTPSERVER_WEBSOCKET
+#  define HTTP_NFDS    (2 * HTTP_NCONN + 1)
+#else
+#  define HTTP_NFDS    (HTTP_NCONN + 1)
+#endif
+
 /****************************************************************************
  * Private Types
  ****************************************************************************/
@@ -107,7 +143,8 @@ enum http_state_e
   HTTP_STATE_HEADERS,
   HTTP_STATE_BODY,
   HTTP_STATE_SEND,
-  HTTP_STATE_LINGER              /* Wait for the client to close */
+  HTTP_STATE_LINGER,             /* Wait for the client to close */
+  HTTP_STATE_SOCKET              /* Wait for frames of a WebSocket */
 };
 
 struct http_out_s
@@ -126,8 +163,12 @@ struct http_conn_s
   time_t deadline;
   int sd;
   uint8_t state;
-  uint8_t flags;
   bool more;                     /* The handler has more to send */
+  uint16_t flags;
+#ifdef CONFIG_NETUTILS_HTTPSERVER_WEBSOCKET
+  uint8_t headlen;               /* What was received of a frame header */
+  uint8_t maskpos;               /* The next byte of the mask */
+#endif
 
   /* The path and the query of the request, as strings, and then: a line of
    * the headers; or the headers of the response, in HTTP_HEADSIZE bytes, and
@@ -142,7 +183,7 @@ struct http_server_s
 {
   FAR const struct http_server_config_s *config;
   int sd;
-  struct pollfd fds[HTTP_NCONN + 1];
+  struct pollfd fds[HTTP_NFDS];
   struct http_conn_s conns[HTTP_NCONN];
   char rxbuf[HTTP_BUFSIZE / 2];
 };
@@ -190,6 +231,9 @@ static void http_reset(FAR struct http_conn_s *conn)
   conn->more      = false;
   conn->remaining = 0;
   conn->deadline  = http_now() + HTTP_TIMEOUT;
+#ifdef CONFIG_NETUTILS_HTTPSERVER_WEBSOCKET
+  conn->req.fd    = -1;
+#endif
   webcommon_line_init(&conn->line, conn->buffer, sizeof(conn->buffer));
 }
 
@@ -412,6 +456,14 @@ static int http_refuse(FAR struct http_conn_s *conn, int status)
       resp.headers = allow;
     }
 
+#ifdef CONFIG_NETUTILS_HTTPSERVER_WEBSOCKET
+  if (status == 426)
+    {
+      resp.headers = "Upgrade: websocket\r\nConnection: Upgrade\r\n"
+                     "Sec-WebSocket-Version: 13\r\n";
+    }
+#endif
+
   return http_respond(conn, &resp, NULL);
 }
 
@@ -446,6 +498,117 @@ static int http_call(FAR struct http_conn_s *conn, enum http_event_e event,
 
   return event == HTTP_EVENT_MORE ? 0 : http_respond(conn, &resp, NULL);
 }
+
+#ifdef CONFIG_NETUTILS_HTTPSERVER_WEBSOCKET
+
+/****************************************************************************
+ * Name: http_ws_send
+ *
+ * Description:
+ *   Prepare a frame, which is always a whole message.  A body in the buffer
+ *   of the connection has place for the header before it.
+ *
+ ****************************************************************************/
+
+static int http_ws_send(FAR struct http_conn_s *conn, uint8_t opcode,
+                        FAR const void *body, size_t len)
+{
+  FAR struct http_out_s *out = conn->out;
+  FAR char *base = &conn->buffer[conn->urlsize];
+  FAR char *head = base + HTTP_HEADSIZE;
+  size_t ext = len < 126 ? 0 : len <= UINT16_MAX ? 2 : 8;
+  size_t i;
+
+  if (body == base + WS_CONTROL)
+    {
+      head = base + WS_CONTROL;
+    }
+
+  memset(out, 0, sizeof(conn->out));
+  out[0].len = 2 + ext;
+  if (body == head)
+    {
+      out[0].len += len;
+    }
+  else
+    {
+      out[1].data = body;
+      out[1].len  = len;
+    }
+
+  for (i = 0; i < ext; i++)
+    {
+      *--head = (uint64_t)len >> (8 * i);
+    }
+
+  *--head = ext == 0 ? len : ext == 2 ? 126 : 127;
+  *--head = WS_FIN | opcode;
+
+  out[0].data    = head;
+  conn->state    = HTTP_STATE_SEND;
+  conn->deadline = http_now() + HTTP_TIMEOUT;
+  return 0;
+}
+
+/****************************************************************************
+ * Name: http_ws_close
+ *
+ * Description:
+ *   Close the WebSocket because of an error, or because the handler wants.
+ *
+ ****************************************************************************/
+
+static int http_ws_close(FAR struct http_conn_s *conn, uint16_t code)
+{
+  FAR char *body = &conn->buffer[conn->urlsize + WS_CONTROL];
+
+  http_end(conn, HTTP_EVENT_ABORTED);
+  body[0]      = code >> 8;
+  body[1]      = code;
+  conn->flags |= HTTP_CLOSE;
+  return http_ws_send(conn, WS_CLOSE, body, 2);
+}
+
+/****************************************************************************
+ * Name: http_ws_call
+ *
+ * Description:
+ *   Call the handler of an open WebSocket, and send its message.
+ *
+ ****************************************************************************/
+
+static int http_ws_call(FAR struct http_conn_s *conn,
+                        enum http_event_e event, FAR const char *data,
+                        size_t len)
+{
+  struct http_response_s resp;
+  size_t used = conn->urlsize + HTTP_HEADSIZE;
+  int ret;
+
+  memset(&resp, 0, sizeof(resp));
+  resp.buffer    = &conn->buffer[used];
+  resp.buflen    = sizeof(conn->buffer) - used;
+  conn->req.data = data;
+  conn->req.len  = len;
+
+  if (event == HTTP_EVENT_READY)
+    {
+      conn->more = false;
+    }
+
+  ret = conn->res->handler(&conn->req, event, &resp);
+  if (ret != 0)
+    {
+      return http_ws_close(conn, ret >= 1000 ? ret : 1011);
+    }
+
+  conn->more |= resp.more;
+  return resp.len == 0 ? 0 :
+         http_ws_send(conn, resp.text ? WS_TEXT : WS_BINARY, resp.body,
+                      resp.len);
+}
+
+#endif /* CONFIG_NETUTILS_HTTPSERVER_WEBSOCKET */
 
 /****************************************************************************
  * Name: http_decode
@@ -623,11 +786,204 @@ static int http_parse_request(FAR struct http_server_s *server,
       conn->req.arg = conn->res->arg;
     }
 
+#ifdef CONFIG_NETUTILS_HTTPSERVER_WEBSOCKET
+  memset(conn->out, 0, sizeof(conn->out));
+#endif
+
   webcommon_line_init(&conn->line, &conn->buffer[size],
                       sizeof(conn->buffer) - size);
   conn->state = HTTP_STATE_HEADERS;
   return 0;
 }
+
+#ifdef CONFIG_NETUTILS_HTTPSERVER_WEBSOCKET
+
+/****************************************************************************
+ * Name: http_ws_keep
+ *
+ * Description:
+ *   Keep the value of a header after the URL, up to the end of the headers.
+ *
+ ****************************************************************************/
+
+static FAR const char *http_ws_keep(FAR struct http_conn_s *conn,
+                                    FAR const char *value)
+{
+  FAR char *copy = &conn->buffer[conn->urlsize];
+  size_t size = strlen(value) + 1;
+
+  if (conn->urlsize + size + HTTP_MINBODY > sizeof(conn->buffer))
+    {
+      return NULL;
+    }
+
+  memmove(copy, value, size);
+  conn->urlsize += size;
+  webcommon_line_init(&conn->line, copy + size,
+                      sizeof(conn->buffer) - conn->urlsize);
+  return copy;
+}
+
+/****************************************************************************
+ * Name: http_ws_header
+ *
+ * Description:
+ *   Look for the headers that open a WebSocket.  There is no response yet,
+ *   so out[0].data is the key, and out[1].data is the host.
+ *
+ * Returned Value:
+ *   Zero (OK) on success, or the HTTP status of the error.
+ *
+ ****************************************************************************/
+
+static int http_ws_header(FAR struct http_conn_s *conn, FAR char *line,
+                          bool truncated)
+{
+  FAR struct http_out_s *key  = &conn->out[0];
+  FAR struct http_out_s *host = &conn->out[1];
+  FAR char *value;
+  FAR char *origin;
+
+  if ((value = webcommon_header(line, "upgrade")) != NULL)
+    {
+      if (strcasecmp(value, "websocket") == 0)
+        {
+          conn->flags |= HTTP_UPGRADE;
+        }
+    }
+  else if ((value = webcommon_header(line, "connection")) != NULL)
+    {
+      if (strcasestr(value, "upgrade") != NULL)
+        {
+          conn->flags |= HTTP_CONNUPG;
+        }
+    }
+  else if ((value = webcommon_header(line,
+                                     "sec-websocket-version")) != NULL)
+    {
+      if (strcmp(value, "13") == 0)
+        {
+          conn->flags |= HTTP_VERSION;
+        }
+    }
+  else if ((value = webcommon_header(line, "sec-websocket-key")) != NULL)
+    {
+      if (key->data != NULL || strlen(value) != HTTP_WS_KEYLEN)
+        {
+          return 400;
+        }
+
+      key->data = http_ws_keep(conn, value);
+      return key->data != NULL ? 0 : 431;
+    }
+  else if ((value = origin = webcommon_header(line, "origin")) != NULL ||
+           (value = webcommon_header(line, "host")) != NULL)
+    {
+      /* A browser lets the page of any site open a WebSocket to this server,
+       * even with the password that the user gave to this one.  So accept
+       * only the pages of this server.  Other programs send no origin.
+       */
+
+      if (truncated)
+        {
+          return 431;
+        }
+
+      if (origin != NULL)
+        {
+          value = strstr(origin, "://");
+          if (value == NULL)
+            {
+              return 403;
+            }
+
+          value += 3;
+        }
+
+      if (host->data != NULL)
+        {
+          return strcasecmp(host->data, value) == 0 ? 0 : 403;
+        }
+
+      host->data = http_ws_keep(conn, value);
+      return host->data != NULL ? 0 : 431;
+    }
+
+  return 0;
+}
+
+/****************************************************************************
+ * Name: http_ws_open
+ *
+ * Description:
+ *   Open a WebSocket, if the headers are correct and the handler accepts it.
+ *
+ * Returned Value:
+ *   The same as http_begin().
+ *
+ ****************************************************************************/
+
+static int http_ws_open(FAR struct http_conn_s *conn)
+{
+  const uint16_t need = HTTP_UPGRADE | HTTP_CONNUPG | HTTP_VERSION;
+
+  struct http_response_s resp;
+  char accept[HTTP_WS_ACCEPTLEN + 1];
+  FAR char *head;
+  int ret;
+  int n;
+
+  if ((conn->flags & (need | HTTP_V10 | HTTP_HEAD)) != need)
+    {
+      return 426;
+    }
+
+  if (conn->out[0].data == NULL || conn->req.total > 0)
+    {
+      return 400;
+    }
+
+  /* Now only the URL is needed */
+
+  http_ws_accept(conn->out[0].data, accept);
+  conn->urlsize  = conn->req.query + strlen(conn->req.query) + 1 -
+                   conn->buffer;
+  head           = &conn->buffer[conn->urlsize];
+
+  memset(&resp, 0, sizeof(resp));
+  resp.buffer    = head + HTTP_HEADSIZE;
+  resp.buflen    = sizeof(conn->buffer) - conn->urlsize - HTTP_HEADSIZE;
+  conn->flags   |= HTTP_CALLED;
+
+  ret = conn->res->handler(&conn->req, HTTP_EVENT_OPEN, &resp);
+  if (ret != 0)
+    {
+      return ret > 0 ? ret : 500;
+    }
+
+  n = snprintf(head, HTTP_HEADSIZE,
+               "HTTP/1.1 101 \r\nUpgrade: websocket\r\n"
+               "Connection: Upgrade\r\nSec-WebSocket-Accept: %s\r\n%s\r\n",
+               accept, resp.headers != NULL ? resp.headers : "");
+  if (n >= HTTP_HEADSIZE)
+    {
+      nerr("ERROR: The headers of the response are too long\n");
+      return -E2BIG;
+    }
+
+  memset(conn->out, 0, sizeof(conn->out));
+  conn->out[0].data = head;
+  conn->out[0].len  = n;
+  conn->headlen     = 0;
+  conn->more        = resp.more;
+  conn->flags      |= HTTP_OPEN | HTTP_STARTED;
+  conn->flags      &= ~HTTP_CLOSE;
+  conn->state       = HTTP_STATE_SEND;
+  conn->deadline    = http_now() + HTTP_TIMEOUT;
+  return 0;
+}
+
+#endif /* CONFIG_NETUTILS_HTTPSERVER_WEBSOCKET */
 
 /****************************************************************************
  * Name: http_parse_header
@@ -703,6 +1059,13 @@ static int http_parse_header(FAR struct http_server_s *server,
         }
     }
 
+#ifdef CONFIG_NETUTILS_HTTPSERVER_WEBSOCKET
+  if (conn->res != NULL && (conn->res->methods & HTTP_SOCKET) != 0)
+    {
+      return http_ws_header(conn, line, truncated);
+    }
+#endif
+
   return 0;
 }
 
@@ -765,6 +1128,13 @@ static int http_begin(FAR struct http_server_s *server,
       resp.len    = res->len;
       return http_respond(conn, &resp, res->encoding);
     }
+
+#ifdef CONFIG_NETUTILS_HTTPSERVER_WEBSOCKET
+  if ((res->methods & HTTP_SOCKET) != 0)
+    {
+      return http_ws_open(conn);
+    }
+#endif
 
   conn->remaining = conn->req.total;
   if (conn->remaining == 0)
@@ -916,7 +1286,15 @@ static int http_output(FAR struct http_conn_s *conn)
         }
     }
 
-  if (conn->more)
+#ifdef CONFIG_NETUTILS_HTTPSERVER_WEBSOCKET
+  if ((conn->flags & (HTTP_OPEN | HTTP_CLOSE)) == HTTP_OPEN)
+    {
+      conn->state = HTTP_STATE_SOCKET;
+      return 0;
+    }
+#endif
+
+  if (conn->more && (conn->flags & HTTP_OPEN) == 0)
     {
       return http_call(conn, HTTP_EVENT_FINAL, NULL, 0);
     }
@@ -930,6 +1308,267 @@ static int http_output(FAR struct http_conn_s *conn)
   http_reset(conn);
   return 0;
 }
+
+#ifdef CONFIG_NETUTILS_HTTPSERVER_WEBSOCKET
+
+/****************************************************************************
+ * Name: http_ws_missing
+ *
+ * Description:
+ *   Get what is missing of the header of a frame.  A client always sends a
+ *   mask, so there are 6 bytes or more.
+ *
+ ****************************************************************************/
+
+static size_t http_ws_missing(FAR struct http_conn_s *conn)
+{
+  uint8_t len = conn->headlen < 2 ? 0 :
+                conn->buffer[conn->urlsize + 1] & 0x7f;
+
+  return (len == 127 ? 14 : len == 126 ? 8 : 6) - conn->headlen;
+}
+
+/****************************************************************************
+ * Name: http_ws_frame
+ *
+ * Description:
+ *   Check the header of a frame.
+ *
+ * Returned Value:
+ *   Zero (OK) on success, or the code to close the WebSocket.
+ *
+ ****************************************************************************/
+
+static int http_ws_frame(FAR struct http_conn_s *conn)
+{
+  FAR const uint8_t *head =
+    (FAR const uint8_t *)&conn->buffer[conn->urlsize];
+  uint8_t opcode = head[0] & 0xf;
+  uint8_t len = head[1] & 0x7f;
+  size_t i;
+
+  conn->maskpos   = 0;
+  conn->remaining = len;
+  if (len >= 126)
+    {
+      conn->remaining = 0;
+      for (i = 2; i < conn->headlen - 4; i++)
+        {
+          conn->remaining = conn->remaining << 8 | head[i];
+        }
+    }
+
+  /* The other bits are for extensions, and none was accepted */
+
+  if ((head[0] & 0x70) != 0 || (head[1] & WS_MASK) == 0 ||
+      conn->remaining > INT64_MAX)
+    {
+      return 1002;
+    }
+
+  if (opcode >= WS_CLOSE)
+    {
+      return opcode <= WS_PONG && len < 126 && (head[0] & WS_FIN) != 0 ?
+             0 : 1002;
+    }
+
+  /* Only the first frame of a message has its type */
+
+  if (opcode > WS_BINARY ||
+      (opcode == WS_CONTINUE) != ((conn->flags & HTTP_MESSAGE) != 0))
+    {
+      return 1002;
+    }
+
+  if (opcode != WS_CONTINUE)
+    {
+      conn->flags   |= HTTP_MESSAGE;
+      conn->req.text = opcode == WS_TEXT;
+    }
+
+  return 0;
+}
+
+/****************************************************************************
+ * Name: http_ws_control
+ *
+ * Description:
+ *   Handle a whole control frame.
+ *
+ ****************************************************************************/
+
+static int http_ws_control(FAR struct http_conn_s *conn, uint8_t opcode,
+                           size_t len)
+{
+  FAR uint8_t *body =
+    (FAR uint8_t *)&conn->buffer[conn->urlsize + WS_CONTROL];
+
+  if (opcode == WS_PING)
+    {
+      return http_ws_send(conn, WS_PONG, body, len);
+    }
+
+  if (opcode == WS_PONG)
+    {
+      return 0;
+    }
+
+  /* Answer with the same code, if there is one */
+
+  if (len == 1 || (len > 1 && (body[0] << 8 | body[1]) < 1000))
+    {
+      return http_ws_close(conn, 1002);
+    }
+
+  http_end(conn, HTTP_EVENT_COMPLETE);
+  conn->flags |= HTTP_CLOSE;
+  return http_ws_send(conn, WS_CLOSE, body, MIN(len, 2));
+}
+
+/****************************************************************************
+ * Name: http_ws_payload
+ *
+ * Description:
+ *   Use a part of the payload of a frame, which can be empty.
+ *
+ ****************************************************************************/
+
+static int http_ws_payload(FAR struct http_conn_s *conn, FAR char *data,
+                           size_t len)
+{
+  FAR char *head = &conn->buffer[conn->urlsize];
+  FAR const char *mask = &head[conn->headlen - 4];
+  uint8_t opcode = head[0] & 0xf;
+  size_t total = head[1] & 0x7f;
+  bool final;
+  size_t i;
+
+  for (i = 0; i < len; i++)
+    {
+      data[i] ^= mask[conn->maskpos++ & 3];
+    }
+
+  if (opcode >= WS_CLOSE && len > 0)
+    {
+      memcpy(&head[WS_CONTROL + total - conn->remaining], data, len);
+    }
+
+  conn->remaining -= len;
+  if (conn->remaining == 0)
+    {
+      conn->headlen = 0;
+    }
+
+  if (opcode >= WS_CLOSE)
+    {
+      return conn->remaining > 0 ? 0 : http_ws_control(conn, opcode, total);
+    }
+
+  final = conn->remaining == 0 && (head[0] & WS_FIN) != 0;
+  if (final)
+    {
+      conn->flags &= ~HTTP_MESSAGE;
+    }
+  else if (len == 0)
+    {
+      return 0;
+    }
+
+  return http_ws_call(conn, final ? HTTP_EVENT_FINAL : HTTP_EVENT_MORE,
+                      data, len);
+}
+
+/****************************************************************************
+ * Name: http_ws_receive
+ *
+ * Description:
+ *   Receive a part of a frame.  What is after it stays in the network, as
+ *   there is no place to keep it while an answer is sent.
+ *
+ ****************************************************************************/
+
+static int http_ws_receive(FAR struct http_server_s *server,
+                           FAR struct http_conn_s *conn)
+{
+  size_t missing = http_ws_missing(conn);
+  uintmax_t want = missing > 0 ? missing : conn->remaining;
+  ssize_t len;
+  int ret;
+
+  len = recv(conn->sd, server->rxbuf, MIN(want, sizeof(server->rxbuf)), 0);
+  if (len <= 0)
+    {
+      return len < 0 && errno == EAGAIN ? 0 : -ECONNRESET;
+    }
+
+  conn->flags &= ~HTTP_PINGED;
+  if (missing == 0)
+    {
+      return http_ws_payload(conn, server->rxbuf, len);
+    }
+
+  memcpy(&conn->buffer[conn->urlsize + conn->headlen], server->rxbuf, len);
+  conn->headlen += len;
+  if (http_ws_missing(conn) > 0)
+    {
+      return 0;
+    }
+
+  ret = http_ws_frame(conn);
+  if (ret != 0)
+    {
+      return http_ws_close(conn, ret);
+    }
+
+  return conn->remaining > 0 ? 0 : http_ws_payload(conn, NULL, 0);
+}
+
+/****************************************************************************
+ * Name: http_ws_poll
+ *
+ * Description:
+ *   Serve a WebSocket that is not sending.
+ *
+ * Input Parameters:
+ *   events   - What poll() returned for the client
+ *   fdevents - What poll() returned for the file of the handler
+ *
+ ****************************************************************************/
+
+static int http_ws_poll(FAR struct http_server_s *server,
+                        FAR struct http_conn_s *conn, short events,
+                        short fdevents, time_t now)
+{
+  int ret = 0;
+
+  if ((events & ~POLLOUT) != 0)
+    {
+      conn->deadline = now + HTTP_TIMEOUT;
+      ret = http_ws_receive(server, conn);
+    }
+  else if (now > conn->deadline)
+    {
+      /* A client that disappeared answers no ping */
+
+      if ((conn->flags & HTTP_PINGED) != 0)
+        {
+          return -ETIMEDOUT;
+        }
+
+      conn->flags |= HTTP_PINGED;
+      return http_ws_send(conn, WS_PING, NULL, 0);
+    }
+
+  if (ret == 0 && conn->state == HTTP_STATE_SOCKET &&
+      (fdevents != 0 || (conn->more && (events & POLLOUT) != 0)))
+    {
+      ret = http_ws_call(conn, HTTP_EVENT_READY, NULL, 0);
+    }
+
+  return ret;
+}
+
+#endif /* CONFIG_NETUTILS_HTTPSERVER_WEBSOCKET */
 
 /****************************************************************************
  * Name: http_busytime
@@ -1113,6 +1752,9 @@ int http_server_poll(FAR struct http_server_s *server, int timeout)
   size_t i;
   int wait;
   int ret;
+#ifndef CONFIG_DISABLE_ALL_SIGNALS
+  struct timespec ts;
+#endif
 
   for (i = 0; i < HTTP_NCONN; i++)
     {
@@ -1120,6 +1762,20 @@ int http_server_poll(FAR struct http_server_s *server, int timeout)
       fds[i].fd     = conn->sd;
       fds[i].events = conn->state == HTTP_STATE_SEND ? POLLOUT : POLLIN;
       busy          = MIN(busy, http_busytime(conn, now));
+
+#ifdef CONFIG_NETUTILS_HTTPSERVER_WEBSOCKET
+      if (conn->state == HTTP_STATE_SOCKET && conn->more)
+        {
+          fds[i].events |= POLLOUT;
+        }
+
+      /* No data of the handler is needed while it cannot be sent */
+
+      fds[HTTP_NCONN + 1 + i].fd     = conn->sd >= 0 &&
+                                       conn->state == HTTP_STATE_SOCKET ?
+                                       conn->req.fd : -1;
+      fds[HTTP_NCONN + 1 + i].events = POLLIN;
+#endif
 
       if (conn->sd >= 0)
         {
@@ -1143,7 +1799,15 @@ int http_server_poll(FAR struct http_server_s *server, int timeout)
   fds[i].fd     = busy == 0 ? server->sd : -1;
   fds[i].events = POLLIN;
 
-  if (poll(fds, HTTP_NCONN + 1, timeout) < 0)
+#ifndef CONFIG_DISABLE_ALL_SIGNALS
+  ts.tv_sec  = timeout / 1000;
+  ts.tv_nsec = timeout % 1000 * 1000000;
+  ret = ppoll(fds, HTTP_NFDS, timeout < 0 ? NULL : &ts,
+              server->config->waitmask);
+#else
+  ret = poll(fds, HTTP_NFDS, timeout);
+#endif
+  if (ret < 0)
     {
       return errno == EINTR ? 0 : -errno;
     }
@@ -1158,6 +1822,14 @@ int http_server_poll(FAR struct http_server_s *server, int timeout)
           continue;
         }
 
+#ifdef CONFIG_NETUTILS_HTTPSERVER_WEBSOCKET
+      if (conn->state == HTTP_STATE_SOCKET)
+        {
+          ret = http_ws_poll(server, conn, fds[i].revents,
+                             fds[HTTP_NCONN + 1 + i].revents, now);
+        }
+      else
+#endif
       if (now > conn->deadline)
         {
           ret = -ETIMEDOUT;

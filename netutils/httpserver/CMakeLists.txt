@@ -21,5 +21,11 @@
 # ##############################################################################
 
 if(CONFIG_NETUTILS_HTTPSERVER)
-  target_sources(apps PRIVATE http_server.c)
+  set(SRCS http_server.c)
+
+  if(CONFIG_NETUTILS_HTTPSERVER_WEBSOCKET)
+    list(APPEND SRCS http_websocket.c)
+  endif()
+
+  target_sources(apps PRIVATE ${SRCS})
 endif()

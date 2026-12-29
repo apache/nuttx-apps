@@ -44,4 +44,10 @@ void test_server_large(FAR void **state);
 void test_server_header(FAR void **state);
 void test_server_timeout(FAR void **state);
 
+void test_server_ws_open(FAR void **state);
+void test_server_ws_frames(FAR void **state);
+void test_server_ws_ready(FAR void **state);
+void test_server_ws_large(FAR void **state);
+void test_server_ws_ping(FAR void **state);
+
 #endif /* __APPS_TESTING_NETTEST_HTTP_TEST_HTTP_H */
