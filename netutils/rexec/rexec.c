@@ -155,7 +155,9 @@ static int do_rexec(FAR struct rexec_arg_s *arg)
             }
         }
 
-      if (fds[1].revents & POLLHUP)
+      /* POLLHUP can come with data that is not read yet: read it first */
+
+      if ((fds[1].revents & (POLLIN | POLLHUP)) == POLLHUP)
         {
           fds[1].fd = -1;
         }
