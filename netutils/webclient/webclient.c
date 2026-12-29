@@ -1085,7 +1085,18 @@ static inline int wget_parsechunkenddata(struct webclient_context *ctx,
           break;
         }
 
-      ndx++;
+      /* Only an empty line matters: of a longer one, which can be longer
+       * than ws->line, keep the last character to find its CR.
+       */
+
+      if (ndx < 2)
+        {
+          ndx++;
+        }
+      else
+        {
+          ws->line[1] = ws->line[2];
+        }
     }
 
   ws->offset = offset;
@@ -1138,7 +1149,18 @@ static inline int wget_parsechunktrailer(struct webclient_context *ctx,
           break;
         }
 
-      ndx++;
+      /* Only an empty line matters: of a longer one, which can be longer
+       * than ws->line, keep the last character to find its CR.
+       */
+
+      if (ndx < 2)
+        {
+          ndx++;
+        }
+      else
+        {
+          ws->line[1] = ws->line[2];
+        }
     }
 
   ws->offset = offset;
@@ -2092,11 +2114,8 @@ int webclient_perform(FAR struct webclient_context *ctx)
        * or until we detect that we have been redirected.
        */
 
-      if (ws->state == WEBCLIENT_STATE_STATUSLINE ||
-          ws->state == WEBCLIENT_STATE_HEADERS ||
-          ws->state == WEBCLIENT_STATE_DATA ||
-          ws->state == WEBCLIENT_STATE_CHUNKED_HEADER ||
-          ws->state == WEBCLIENT_STATE_CHUNKED_DATA)
+      if (ws->state >= WEBCLIENT_STATE_STATUSLINE &&
+          ws->state <= WEBCLIENT_STATE_WAIT_CLOSE)
         {
           for (; ; )
             {
