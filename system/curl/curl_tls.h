@@ -29,6 +29,8 @@
 
 #include <nuttx/config.h>
 
+#include <stdbool.h>
+
 #include <mbedtls/ctr_drbg.h>
 #include <mbedtls/entropy.h>
 #include <mbedtls/ssl.h>
@@ -46,6 +48,7 @@ struct curl_tls_s
   mbedtls_ctr_drbg_context drbg;
   mbedtls_x509_crt         ca;
   mbedtls_ssl_config       conf;
+  bool                     silent; /* Do not print what a transfer does */
 };
 
 /****************************************************************************

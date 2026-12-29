@@ -37,4 +37,8 @@ ifeq ($(CONFIG_SYSTEM_CURL_TLS),y)
 CSRCS = curl_tls.c
 endif
 
+ifeq ($(CONFIG_SYSTEM_CURL_COMPRESSED),y)
+CFLAGS += ${INCDIR_PREFIX}$(APPDIR)/system/zlib/zlib
+endif
+
 include $(APPDIR)/Application.mk

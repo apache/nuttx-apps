@@ -30,10 +30,11 @@ config SYSTEM_CURL
 	depends on NETUTILS_WEBCLIENT
 	---help---
 		Enable the "curl" command: a small command-line HTTP client
-		supporting GET and POST (and other methods via -X), custom
-		headers (-H), a raw request body (-d, including -d @file) and
-		multipart/form-data file uploads (-F name=@file), built on top
-		of the netutils webclient library. HTTPS with SYSTEM_CURL_TLS.
+		supporting GET, HEAD (-I), POST and PUT (and other methods via
+		-X), custom headers (-H), a raw request body (-d, including
+		-d @file), multipart/form-data file uploads (-F name=@file), PUT
+		of a file (-T) and redirects (-L), built on top of the netutils
+		webclient library. HTTPS with SYSTEM_CURL_TLS.
 
 if SYSTEM_CURL
 
@@ -79,6 +80,19 @@ config SYSTEM_CURL_CAFILE
 		It must be in a ROMFS or CROMFS file system.
 
 endif
+
+config SYSTEM_CURL_COMPRESSED
+	bool "Compressed responses (--compressed)"
+	default n
+	depends on LIB_ZLIB
+	---help---
+		Add the option --compressed, which asks the server for a gzip
+		response and decompresses it.
+
+		zlib allocates about 7 KiB for this, and a window of
+		(1 << LIB_ZLIB_MAX_WBITS) bytes, 32 KiB by default, for a body
+		that is larger than SYSTEM_CURL_BUFFERSIZE.  Servers compress
+		with 32 KiB, so a smaller window can fail with larger bodies.
 
 config SYSTEM_CURL_BUFFERSIZE
 	int "curl transfer buffer size"

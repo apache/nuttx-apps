@@ -46,6 +46,7 @@ int main(int argc, FAR char *argv[])
       cmocka_unit_test(test_webclient_request),
       cmocka_unit_test(test_webclient_response),
       cmocka_unit_test(test_webclient_redirect),
+      cmocka_unit_test(test_webclient_flags),
       cmocka_unit_test(test_webclient_longline),
       cmocka_unit_test(test_webclient_sink_error),
       cmocka_unit_test(test_webclient_host),

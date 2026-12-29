@@ -42,6 +42,7 @@
 void test_webclient_request(FAR void **state);
 void test_webclient_response(FAR void **state);
 void test_webclient_redirect(FAR void **state);
+void test_webclient_flags(FAR void **state);
 void test_webclient_longline(FAR void **state);
 void test_webclient_sink_error(FAR void **state);
 void test_webclient_host(FAR void **state);
