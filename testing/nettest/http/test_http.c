@@ -42,6 +42,7 @@ int main(int argc, FAR char *argv[])
 {
   const struct CMUnitTest http_tests[] =
     {
+#ifdef CONFIG_NETUTILS_WEBCLIENT
       cmocka_unit_test(test_webclient_request),
       cmocka_unit_test(test_webclient_response),
       cmocka_unit_test(test_webclient_redirect),
@@ -49,6 +50,17 @@ int main(int argc, FAR char *argv[])
       cmocka_unit_test(test_webclient_sink_error),
       cmocka_unit_test(test_webclient_host),
       cmocka_unit_test(test_webclient_proxy),
+#endif
+#ifdef CONFIG_NETUTILS_HTTPSERVER
+      cmocka_unit_test(test_server_requests),
+      cmocka_unit_test(test_server_keepalive),
+      cmocka_unit_test(test_server_longline),
+      cmocka_unit_test(test_server_clients),
+      cmocka_unit_test(test_server_burst),
+      cmocka_unit_test(test_server_large),
+      cmocka_unit_test(test_server_header),
+      cmocka_unit_test(test_server_timeout),
+#endif
     };
 
   return cmocka_run_group_tests(http_tests, NULL, NULL);

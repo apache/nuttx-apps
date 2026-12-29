@@ -295,8 +295,15 @@ if(CONFIG_TESTING_NET_TEST)
   endif()
 
   if(CONFIG_TESTING_NET_HTTP)
-    set(SRCS ${CMAKE_CURRENT_LIST_DIR}/http/test_http.c
-             ${CMAKE_CURRENT_LIST_DIR}/http/test_webclient.c)
+    set(SRCS ${CMAKE_CURRENT_LIST_DIR}/http/test_http.c)
+
+    if(CONFIG_NETUTILS_WEBCLIENT)
+      list(APPEND SRCS ${CMAKE_CURRENT_LIST_DIR}/http/test_webclient.c)
+    endif()
+
+    if(CONFIG_NETUTILS_HTTPSERVER)
+      list(APPEND SRCS ${CMAKE_CURRENT_LIST_DIR}/http/test_server.c)
+    endif()
 
     nuttx_add_application(
       NAME

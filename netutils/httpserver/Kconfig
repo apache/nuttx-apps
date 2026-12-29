@@ -1,0 +1,77 @@
+############################################################################
+# apps/netutils/httpserver/Kconfig
+#
+# SPDX-License-Identifier: Apache-2.0
+#
+# Licensed to the Apache Software Foundation (ASF) under one or more
+# contributor license agreements.  See the NOTICE file distributed with
+# this work for additional information regarding copyright ownership.  The
+# ASF licenses this file to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance with the
+# License.  You may obtain a copy of the License at
+#
+#   http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS, WITHOUT
+# WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.  See the
+# License for the specific language governing permissions and limitations
+# under the License.
+#
+############################################################################
+#
+# For a description of the syntax of this configuration file,
+# see the file kconfig-language.txt in the NuttX tools repository.
+#
+
+config NETUTILS_HTTPSERVER
+	tristate "HTTP server library"
+	default n
+	depends on NET_TCP || NET_USRSOCK
+	depends on NET_TCPBACKLOG || NET_TCP_NO_STACK || !NET_TCP
+	depends on NET_IPv4 && NET_SOCKOPTS
+	select LIBC_PRINTF_LONG_LONG
+	select NETUTILS_WEBCOMMON
+	---help---
+		A small HTTP/1.1 server library.  Constant data, such as pages
+		compressed with gzip, is sent straight from flash.  Callbacks of the
+		application handle the other requests, in any size, in parts.
+
+		One thread serves all the clients.  Without NET_TCP_WRITE_BUFFERS,
+		a client that stops receiving a response delays the other ones, for
+		no more than NETUTILS_HTTPSERVER_TIMEOUT.
+
+		A browser opens up to 6 connections at the same time.  Set
+		NET_TCP_PREALLOC_CONNS to 16 for it: with fewer, the network resets
+		some of them.
+
+if NETUTILS_HTTPSERVER
+
+config NETUTILS_HTTPSERVER_NCONN
+	int "Number of connections"
+	default 4
+	range 1 64
+	---help---
+		The number of clients that are served at the same time.  Others
+		wait.  Each one takes NETUTILS_HTTPSERVER_BUFSIZE bytes of RAM and
+		about 130 more, all allocated when the server starts.
+
+config NETUTILS_HTTPSERVER_BUFSIZE
+	int "Size of the buffer of a connection"
+	default 512
+	range 384 32768
+	---help---
+		It limits the length of an URL, to this size less 256 bytes.  The
+		memory that a handler gets for its response is this size less 192
+		bytes and the length of the URL.
+
+config NETUTILS_HTTPSERVER_TIMEOUT
+	int "Timeout of a connection (seconds)"
+	default 10
+	range 1 3600
+	---help---
+		The longest time to receive the headers of a request, and to wait
+		for more of the body, for the client to receive a part of the
+		response, or for another request.
+
+endif
