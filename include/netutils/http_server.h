@@ -30,6 +30,7 @@
 #include <nuttx/config.h>
 #include <nuttx/compiler.h>
 
+#include <signal.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -46,6 +47,7 @@
 #define HTTP_POST   (1 << 1)
 #define HTTP_PUT    (1 << 2)
 #define HTTP_DELETE (1 << 3)
+#define HTTP_SOCKET (1 << 4)  /* Used by HTTP_WEBSOCKET() */
 
 /* Entries of the table of resources.  A path that ends with '*' matches all
  * the paths that start with what is before it.  The first match is used.
@@ -53,6 +55,8 @@
  * HTTP_STATIC:  An array of constant data, such as a page in flash.  All of
  *               it is sent from where it is, with no copy in RAM.
  * HTTP_DYNAMIC: Requests handled by a callback of the application.
+ * HTTP_WEBSOCKET: Messages in both directions, up to the close, handled by a
+ *               callback.  It needs CONFIG_NETUTILS_HTTPSERVER_WEBSOCKET.
  */
 
 #define HTTP_STATIC(p, d, t, e) \
@@ -61,6 +65,9 @@
 
 #define HTTP_DYNAMIC(p, m, h, a) \
   { .path = (p), .handler = (h), .arg = (a), .methods = (m) }
+
+#define HTTP_WEBSOCKET(p, h, a) \
+  HTTP_DYNAMIC(p, HTTP_GET | HTTP_SOCKET, h, a)
 
 /****************************************************************************
  * Public Types
@@ -79,7 +86,20 @@ enum http_event_e
                             * data, for the next part of the response.
                             */
   HTTP_EVENT_COMPLETE,     /* The response was sent */
-  HTTP_EVENT_ABORTED       /* The connection or the handler failed */
+  HTTP_EVENT_ABORTED,      /* The connection or the handler failed */
+
+  /* Only for a WebSocket.  There, MORE and FINAL are parts of a message from
+   * the client, and COMPLETE means that the client closed the WebSocket.  In
+   * MORE, FINAL and READY the handler can give a whole message to send, in
+   * body and len.
+   */
+
+  HTTP_EVENT_OPEN,         /* The first event.  The handler can refuse the
+                            * client, set request->fd, and set 'more'.
+                            */
+  HTTP_EVENT_READY         /* There is data in request->fd or, after the
+                            * handler set 'more', a message can be sent
+                            */
 };
 
 struct http_request_s
@@ -92,12 +112,21 @@ struct http_request_s
   FAR void *arg;           /* From the table of resources */
   FAR void *priv;          /* For the handler.  NULL in a new request. */
   uint8_t method;          /* HTTP_GET, HTTP_POST, ... */
+#ifdef CONFIG_NETUTILS_HTTPSERVER_WEBSOCKET
+  bool text;               /* The type of the message: text or binary */
+  int fd;                  /* A file that the server polls for the handler,
+                            * or -1.  The handler opens and closes it.
+                            */
+#endif
 };
 
 struct http_response_s
 {
   uint16_t status;          /* 200 by default */
   bool more;                /* There is another part after this one */
+#ifdef CONFIG_NETUTILS_HTTPSERVER_WEBSOCKET
+  bool text;                /* The type of the message: text or binary */
+#endif
   FAR const char *type;     /* The type of the content, or NULL */
   FAR const char *headers;  /* Other headers, each one with its CR LF */
   FAR const void *body;     /* This part.  It must be valid up to the next
@@ -117,6 +146,9 @@ struct http_response_s
  *   Zero (OK) on success.  A positive value is an HTTP status, 400 or
  *   larger, to refuse the request at any time, even before the whole body
  *   is received.  A negated errno value is the same as the status 500.
+ *
+ *   After HTTP_EVENT_OPEN, a value other than zero closes the WebSocket.  A
+ *   positive one is the code for the client, such as 1000 for a normal end.
  */
 
 typedef CODE int (*http_handler_t)(FAR struct http_request_s *request,
@@ -148,6 +180,15 @@ struct http_server_config_s
 
   CODE int (*header)(FAR struct http_request_s *request,
                      FAR const char *header);
+
+#ifndef CONFIG_DISABLE_ALL_SIGNALS
+  /* If it is not NULL, it is the signal mask while the server waits, as in
+   * ppoll().  A signal that interrupts a send() closes the connection, so
+   * block the signals in use, and only accept them here.
+   */
+
+  FAR const sigset_t *waitmask;
+#endif
 };
 
 struct http_server_s;       /* The state of a server */

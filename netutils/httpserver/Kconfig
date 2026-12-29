@@ -74,4 +74,14 @@ config NETUTILS_HTTPSERVER_TIMEOUT
 		for more of the body, for the client to receive a part of the
 		response, or for another request.
 
+config NETUTILS_HTTPSERVER_WEBSOCKET
+	bool "WebSocket"
+	default n
+	---help---
+		Support for WebSocket (RFC 6455): messages in both directions, at
+		any time, in the same port as the pages.
+
+		Each open WebSocket keeps one of the NETUTILS_HTTPSERVER_NCONN
+		connections.
+
 endif
