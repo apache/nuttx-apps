@@ -74,6 +74,23 @@ config NETUTILS_HTTPSERVER_TIMEOUT
 		for more of the body, for the client to receive a part of the
 		response, or for another request.
 
+config NETUTILS_HTTPSERVER_FS
+	bool "Files"
+	default n
+	---help---
+		HTTP_FS() in the table of resources: the files of a directory.  They
+		are sent in parts of the size of the memory of a handler, so a large
+		file takes no more RAM.
+
+config NETUTILS_HTTPSERVER_MULTIPART
+	bool "Forms with files"
+	default n
+	---help---
+		Functions to read a body of the type multipart/form-data, in parts,
+		as an HTML form or "curl -F" send files.  See
+		netutils/http_multipart.h.  A page that uses JavaScript does not
+		need it: it can send only the file, with PUT.
+
 config NETUTILS_HTTPSERVER_WEBSOCKET
 	bool "WebSocket"
 	default n

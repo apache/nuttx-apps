@@ -60,6 +60,14 @@ int main(int argc, FAR char *argv[])
       cmocka_unit_test(test_server_large),
       cmocka_unit_test(test_server_header),
       cmocka_unit_test(test_server_timeout),
+#if defined(CONFIG_NETUTILS_HTTPSERVER_FS) && defined(CONFIG_FS_TMPFS)
+      cmocka_unit_test(test_server_files),
+      cmocka_unit_test(test_server_file_changes),
+#endif
+#ifdef CONFIG_NETUTILS_HTTPSERVER_MULTIPART
+      cmocka_unit_test(test_multipart_forms),
+      cmocka_unit_test(test_multipart_buffer),
+#endif
 #ifdef CONFIG_NETUTILS_HTTPSERVER_WEBSOCKET
       cmocka_unit_test(test_server_ws_open),
       cmocka_unit_test(test_server_ws_frames),

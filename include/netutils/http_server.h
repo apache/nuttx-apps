@@ -55,6 +55,9 @@
  * HTTP_STATIC:  An array of constant data, such as a page in flash.  All of
  *               it is sent from where it is, with no copy in RAM.
  * HTTP_DYNAMIC: Requests handled by a callback of the application.
+ * HTTP_FS:      The files of a directory.  The path must end with '*', and
+ *               what it matches is the name of the file.  It needs
+ *               CONFIG_NETUTILS_HTTPSERVER_FS.
  * HTTP_WEBSOCKET: Messages in both directions, up to the close, handled by a
  *               callback.  It needs CONFIG_NETUTILS_HTTPSERVER_WEBSOCKET.
  */
@@ -65,6 +68,9 @@
 
 #define HTTP_DYNAMIC(p, m, h, a) \
   { .path = (p), .handler = (h), .arg = (a), .methods = (m) }
+
+#define HTTP_FS(p, d) \
+  HTTP_DYNAMIC(p, HTTP_GET, http_fs_handler, (FAR void *)(d))
 
 #define HTTP_WEBSOCKET(p, h, a) \
   HTTP_DYNAMIC(p, HTTP_GET | HTTP_SOCKET, h, a)
@@ -105,6 +111,7 @@ enum http_event_e
 struct http_request_s
 {
   FAR const char *path;    /* The decoded path, without the query */
+  FAR const char *name;    /* What the '*' of the resource matched, or "" */
   FAR const char *query;   /* What is after the '?', not decoded, or "" */
   FAR const void *data;    /* This part of the body */
   size_t len;              /* The length of this part */
@@ -114,10 +121,11 @@ struct http_request_s
   uint8_t method;          /* HTTP_GET, HTTP_POST, ... */
 #ifdef CONFIG_NETUTILS_HTTPSERVER_WEBSOCKET
   bool text;               /* The type of the message: text or binary */
-  int fd;                  /* A file that the server polls for the handler,
-                            * or -1.  The handler opens and closes it.
-                            */
 #endif
+  int fd;                  /* For the handler, which opens and closes it.
+                            * -1 in a new request.  With a WebSocket, the
+                            * server polls it.
+                            */
 };
 
 struct http_response_s
@@ -133,6 +141,12 @@ struct http_response_s
                              * event of the same request.
                              */
   size_t len;               /* The length of this part.  Zero: the end. */
+  uintmax_t total;          /* With the first part, if there are more: the
+                             * length of all of them, or 0 if it is not
+                             * known.  What is after it is not sent and, if
+                             * the parts end before it, the connection is
+                             * closed.
+                             */
   FAR char *buffer;         /* Memory that the handler can use for body */
   size_t buflen;            /* The size of this memory */
 };
@@ -257,6 +271,23 @@ int http_server_poll(FAR struct http_server_s *server, int timeout);
  ****************************************************************************/
 
 void http_server_close(FAR struct http_server_s *server);
+
+/****************************************************************************
+ * Name: http_fs_handler
+ *
+ * Description:
+ *   The handler of HTTP_FS().  An application can also call it from a
+ *   handler of its own, for example to change the response.
+ *
+ *   The file stays open during the response.  It is read in parts of the
+ *   size of the memory of a handler, so a larger buffer makes it faster: see
+ *   CONFIG_NETUTILS_HTTPSERVER_BUFSIZE.
+ *
+ ****************************************************************************/
+
+int http_fs_handler(FAR struct http_request_s *request,
+                    enum http_event_e event,
+                    FAR struct http_response_s *response);
 
 #ifdef __cplusplus
 }

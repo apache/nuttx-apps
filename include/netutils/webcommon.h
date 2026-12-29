@@ -137,6 +137,17 @@ FAR char *webcommon_header(FAR char *line, FAR const char *name);
 int webcommon_parsenum(FAR const char *str, int base,
                        FAR uintmax_t *value);
 
+/****************************************************************************
+ * Name: webcommon_mimetype
+ *
+ * Description:
+ *   Get the type of the content of a file from the end of its name, such as
+ *   "text/html" for ".html".  Others are "application/octet-stream".
+ *
+ ****************************************************************************/
+
+FAR const char *webcommon_mimetype(FAR const char *path);
+
 #ifdef __cplusplus
 }
 #endif

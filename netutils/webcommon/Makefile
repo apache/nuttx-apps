@@ -24,6 +24,6 @@ include $(APPDIR)/Make.defs
 
 # Code common to the HTTP client and server
 
-CSRCS = webcommon.c
+CSRCS = webcommon.c webcommon_mime.c
 
 include $(APPDIR)/Application.mk

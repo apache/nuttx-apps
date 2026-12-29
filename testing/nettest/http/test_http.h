@@ -44,6 +44,12 @@ void test_server_large(FAR void **state);
 void test_server_header(FAR void **state);
 void test_server_timeout(FAR void **state);
 
+void test_server_files(FAR void **state);
+void test_server_file_changes(FAR void **state);
+
+void test_multipart_forms(FAR void **state);
+void test_multipart_buffer(FAR void **state);
+
 void test_server_ws_open(FAR void **state);
 void test_server_ws_frames(FAR void **state);
 void test_server_ws_ready(FAR void **state);
