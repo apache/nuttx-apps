@@ -131,6 +131,12 @@ CSRCS    += icmp/test_icmp_exthdr.c
 endif
 endif
 
+ifeq ($(CONFIG_TESTING_NET_HTTP),y)
+MAINSRC  += http/test_http.c
+PROGNAME += cmocka_net_http
+CSRCS    += http/test_webclient.c
+endif
+
 ifeq ($(CONFIG_TESTING_NET_RADIO),y)
 MAINSRC  += radio/test_radio.c
 PROGNAME += cmocka_net_radio

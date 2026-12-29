@@ -64,7 +64,6 @@
 #include <strings.h>
 #include <stdlib.h>
 #include <errno.h>
-#include <inttypes.h>
 
 #include <arpa/inet.h>
 #include <netinet/in.h>
@@ -76,6 +75,7 @@
 
 #include "netutils/netlib.h"
 #include "netutils/webclient.h"
+#include "netutils/webcommon.h"
 
 #if defined(CONFIG_NETUTILS_CODECS)
 #  if defined(CONFIG_CODECS_URLCODE)
@@ -116,10 +116,6 @@
 #define HTTPSTATUS_OK              1
 #define HTTPSTATUS_MOVED           2
 #define HTTPSTATUS_ERROR           3
-
-#define ISO_NL                     0x0a
-#define ISO_CR                     0x0d
-#define ISO_SPACE                  0x20
 
 #define WGET_MODE_GET              0
 #define WGET_MODE_POST             1
@@ -192,9 +188,8 @@ struct wget_s
 
   /* Buffer HTTP header data and parse line at a time */
 
-  char line[CONFIG_WEBCLIENT_MAXHTTPLINE];
-  int  ndx;
-  bool skip_to_next_line;
+  char linebuf[CONFIG_WEBCLIENT_MAXHTTPLINE];
+  struct webcommon_line_s line;
 
   unsigned int internal_flags; /* OR'ed WGET_FLAG_xxx */
   uintmax_t expected_resp_body_len;
@@ -229,14 +224,9 @@ struct wget_s
  * Private Data
  ****************************************************************************/
 
-static const char g_http10[]               = "HTTP/1.0";
-static const char g_http11[]               = "HTTP/1.1";
-#ifdef CONFIG_WEBCLIENT_GETMIMETYPE
-static const char g_httpcontenttype[]      = "content-type: ";
-#endif
-static const char g_httphost[]             = "host: ";
-static const char g_httplocation[]         = "location: ";
-static const char g_httptransferencoding[] = "transfer-encoding: ";
+static const char g_http10[]   = "HTTP/1.0";
+static const char g_http11[]   = "HTTP/1.1";
+static const char g_httphost[] = "host: ";
 
 static const char g_httpuseragentfields[] =
   "User-Agent: "
@@ -345,171 +335,90 @@ static char *wget_urlencode_strcpy(char *dest, const char *src)
 #endif
 
 /****************************************************************************
- * Name: wget_parseint
+ * Name: wget_parsestatus
+ *
+ * Description:
+ *   Parse the status line, which is something like:
+ *
+ *     HTTP/1.1 200 OK
+ *
+ *   https://datatracker.ietf.org/doc/html/rfc7230#section-3.1.2
+ *
+ *   > status-line = HTTP-version SP status-code SP reason-phrase CRLF
+ *
  ****************************************************************************/
 
-static int wget_parseint(const char *cp, uintmax_t *resultp, int base)
+static int wget_parsestatus(FAR struct webclient_context *ctx,
+                            FAR struct wget_s *ws)
 {
-  char *ep;
-  uintmax_t val;
+  FAR char *line = ws->linebuf;
+  unsigned long http_status;
+  FAR char *ep;
 
-  errno = 0;
-  val = strtoumax(cp, &ep, base);
-  if (cp == ep)
+  if (strncmp(line, g_http10, sizeof(g_http10) - 1) != 0 &&
+      strncmp(line, g_http11, sizeof(g_http11) - 1) != 0)
     {
-      return -EINVAL; /* not a number */
+      return -ECONNABORTED;
     }
 
-  if (*ep != '\0')
+  /* SP before the status-code */
+
+  line += sizeof(g_http11) - 1;
+  if (*line++ != ' ')
     {
-      return -EINVAL; /* not a number */
+      return -EINVAL;
+    }
+
+  errno = 0;
+  http_status = strtoul(line, &ep, 10);
+
+  /* SP before reason-phrase */
+
+  if (ep == line || *ep != ' ')
+    {
+      return -EINVAL;
     }
 
   if (errno != 0)
     {
-      DEBUGASSERT(errno == ERANGE);
-      DEBUGASSERT(val == UINTMAX_MAX);
       return -errno;
     }
 
-  *resultp = val;
-  return 0;
-}
-
-/****************************************************************************
- * Name: wget_parsestatus
- ****************************************************************************/
-
-static inline int wget_parsestatus(struct webclient_context *ctx,
-                                   struct wget_s *ws)
-{
-  int offset;
-  int ndx;
-  char *dest;
-
-  offset = ws->offset;
-  ndx    = ws->ndx;
-
-  while (offset < ws->datend)
+  ctx->http_status = http_status;
+  ninfo("Got HTTP status %lu\n", http_status);
+  if (ctx->http_reason != NULL)
     {
-      bool got_nl;
-
-      ws->line[ndx] = ws->buffer[offset++];
-      got_nl = ws->line[ndx] == ISO_NL;
-      if (got_nl || ndx == CONFIG_WEBCLIENT_MAXHTTPLINE - 1)
-        {
-          if (!got_nl)
-            {
-              nerr("ERROR: HTTP status line didn't fit "
-                   "CONFIG_WEBCLIENT_MAXHTTPLINE: %.*s\n",
-                   ndx, ws->line);
-              return -E2BIG;
-            }
-
-          /* HTTP status line is something like:
-           *
-           * HTTP/1.1 200 OK
-           *
-           * https://datatracker.ietf.org/doc/html/rfc7230#section-3.1.2
-           *
-           * > status-line = HTTP-version SP status-code \
-           * >               SP reason-phrase CRLF
-           */
-
-          ws->line[ndx] = '\0';
-          if ((strncmp(ws->line, g_http10, strlen(g_http10)) == 0) ||
-              (strncmp(ws->line, g_http11, strlen(g_http11)) == 0))
-            {
-              unsigned long http_status;
-              char *ep;
-
-              DEBUGASSERT(strlen(g_http10) == 8);
-              DEBUGASSERT(strlen(g_http11) == 8);
-
-              /* SP before the status-code */
-
-              if (ws->line[8] != ' ')
-                {
-                  return -EINVAL;
-                }
-
-              dest = &(ws->line[9]);  /* the status-code */
-              ws->httpstatus = HTTPSTATUS_NONE;
-
-              errno = 0;
-              http_status = strtoul(dest, &ep, 10);
-              if (ep == dest)
-                {
-                  return -EINVAL;
-                }
-
-              /* SP before reason-phrase */
-
-              if (*ep != ' ')
-                {
-                  return -EINVAL;
-                }
-
-              if (errno != 0)
-                {
-                  return -errno;
-                }
-
-              ctx->http_status = http_status;
-              ninfo("Got HTTP status %lu\n", http_status);
-              if (ctx->http_reason != NULL)
-                {
-                  strlcpy(ctx->http_reason,
-                          ep + 1,
-                          ctx->http_reason_len);
-                }
-
-              /* Check for 2xx (Successful) */
-
-              if ((http_status / 100) == 2)
-                {
-                  ws->httpstatus = HTTPSTATUS_OK;
-                }
-
-              /* Check for 3xx (Redirection)
-               * Location: header line will contain the new location.
-               *
-               * Note: the following 3xx are not redirects.
-               *   304 not modified
-               *   305 use proxy
-               */
-
-              else if ((http_status / 100) == 3 &&
-                       (http_status != 304) &&
-                       (http_status != 305))
-                {
-                  ws->httpstatus = HTTPSTATUS_MOVED;
-                }
-            }
-          else
-            {
-              return -ECONNABORTED;
-            }
-
-          /* We're done parsing the status line, so start parsing
-           * the HTTP headers.
-           */
-
-          ws->state = WEBCLIENT_STATE_HEADERS;
-          ws->internal_flags &= ~(WGET_FLAG_GOT_CONTENT_LENGTH |
-                                  WGET_FLAG_CHUNKED |
-                                  WGET_FLAG_GOT_LOCATION);
-          ndx = 0;
-          break;
-        }
-      else
-        {
-          ndx++;
-        }
+      strlcpy(ctx->http_reason, ep + 1, ctx->http_reason_len);
     }
 
-  ws->offset = offset;
-  ws->ndx    = ndx;
+  /* Check for 2xx (Successful) */
+
+  ws->httpstatus = HTTPSTATUS_NONE;
+  if (http_status / 100 == 2)
+    {
+      ws->httpstatus = HTTPSTATUS_OK;
+    }
+
+  /* Check for 3xx (Redirection)
+   * Location: header line will contain the new location.
+   *
+   * Note: the following 3xx are not redirects.
+   *   304 not modified
+   *   305 use proxy
+   */
+
+  else if (http_status / 100 == 3 && http_status != 304 &&
+           http_status != 305)
+    {
+      ws->httpstatus = HTTPSTATUS_MOVED;
+    }
+
+  /* We're done parsing the status line, so start parsing the HTTP headers */
+
+  ws->state = WEBCLIENT_STATE_HEADERS;
+  ws->internal_flags &= ~(WGET_FLAG_GOT_CONTENT_LENGTH |
+                          WGET_FLAG_CHUNKED |
+                          WGET_FLAG_GOT_LOCATION);
   return OK;
 }
 
@@ -687,485 +596,253 @@ static int parselocation(FAR char *location, FAR struct wget_target_s *targ)
 }
 
 /****************************************************************************
- * Name: wget_parseheaders
+ * Name: wget_parseheader
+ *
+ * Description:
+ *   Parse a header line, or the empty line after the last one.
+ *
  ****************************************************************************/
 
-static inline int wget_parseheaders(struct webclient_context *ctx,
-                                    struct wget_s *ws)
+static int wget_parseheader(FAR struct webclient_context *ctx,
+                            FAR struct wget_s *ws, bool truncated)
 {
-  int offset;
-  int ndx;
-  int ret = OK;
+  FAR char *line = ws->linebuf;
+  FAR char *value;
+  int ret;
 
-  offset = ws->offset;
-  ndx    = ws->ndx;
-
-  while (offset < ws->datend)
+  if (ws->line.len == 0)
     {
-      bool got_nl;
+      /* This was the last header line (i.e., and empty "\r\n"), so we are
+       * done with the headers and proceed with the actual data.
+       */
 
-      ws->line[ndx] = ws->buffer[offset++];
-      got_nl = ws->line[ndx] == ISO_NL;
-      if (got_nl || ndx == CONFIG_WEBCLIENT_MAXHTTPLINE - 1)
+      ws->state = WEBCLIENT_STATE_DATA;
+      if ((ws->internal_flags & WGET_FLAG_CHUNKED) != 0)
         {
-          bool found;
-
-          if (ws->skip_to_next_line)
-            {
-              if (got_nl)
-                {
-                  ws->skip_to_next_line = false;
-                }
-
-              ndx = 0;
-              continue;
-            }
-
-          /* We have an entire HTTP header line in ws->line, or
-           * our buffer is already full, so we start parsing it.
-           */
-
-          found = false;
-
-          /* Should always be true */
-
-          if (ndx > 0)
-            {
-              ninfo("Got HTTP header line%s: %.*s\n",
-                    got_nl ? "" : " (truncated)",
-                    ndx - 1, &ws->line[0]);
-
-              if (ws->line[0] == ISO_CR)
-                {
-                  /* This was the last header line (i.e., and empty "\r\n"),
-                   * so we are done with the headers and proceed with the
-                   * actual data.
-                   */
-
-                  if ((ws->internal_flags & WGET_FLAG_CHUNKED) != 0)
-                    {
-                      ws->state = WEBCLIENT_STATE_CHUNKED_HEADER;
-                      ndx = 0;
-                    }
-                  else
-                    {
-                      if ((ctx->flags & WEBCLIENT_FLAG_TUNNEL) != 0)
-                        {
-                          if (ctx->http_status / 100 == 2)
-                            {
-                              ninfo("Tunnel established\n");
-                              ws->state = WEBCLIENT_STATE_TUNNEL_ESTABLISHED;
-                            }
-                          else
-                            {
-                              ninfo("HTTP error from tunnelling proxy: %u\n",
-                                    ctx->http_status);
-                              ws->state = WEBCLIENT_STATE_DATA;
-                            }
-                        }
-                      else
-                        {
-                          ws->state = WEBCLIENT_STATE_DATA;
-                        }
-                    }
-
-                  goto exit;
-                }
-
-              /* Truncate the trailing \r\n */
-
-              if (got_nl)
-                {
-                  ndx--;
-                  if (ws->line[ndx] != ISO_CR)
-                    {
-                      nerr("ERROR: unexpected EOL from the server\n");
-                      return -EPROTO;
-                    }
-                }
-
-              ws->line[ndx] = '\0';
-
-              if (!strchr(ws->line, ':'))
-                {
-                  if (got_nl)
-                    {
-                      nerr("ERROR: invalid header possibly due to "
-                           "small CONFIG_WEBCLIENT_MAXHTTPLINE\n");
-                      return -E2BIG;
-                    }
-
-                  nerr("ERROR: invalid header\n");
-                  return -EPROTO;
-                }
-
-              if (ctx->header_callback)
-                {
-                  ret = ctx->header_callback(&ws->line[0], !got_nl,
-                                             ctx->header_callback_arg);
-                  if (ret != 0)
-                    {
-                      goto exit;
-                    }
-                }
-
-              /* Check for specific HTTP header fields. */
-
-#ifdef CONFIG_WEBCLIENT_GETMIMETYPE
-              if (strncasecmp(ws->line, g_httpcontenttype,
-                              strlen(g_httpcontenttype)) == 0)
-                {
-                  /* Found Content-type field. */
-
-                  char *dest = strchr(ws->line, ';');
-
-                  if (dest != NULL)
-                    {
-                      *dest = 0;
-                    }
-
-                  strlcpy(ws->mimetype, ws->line + strlen(g_httpcontenttype),
-                          sizeof(ws->mimetype));
-                  found = true;
-                }
-              else
-#endif
-              if (strncasecmp(ws->line, g_httplocation,
-                              strlen(g_httplocation)) == 0)
-                {
-                  /* Parse the new host and filename from the URL.
-                   */
-
-                  ninfo("Redirect to location: '%s'\n",
-                        ws->line + strlen(g_httplocation));
-                  ret = parselocation(ws->line + strlen(g_httplocation),
-                                      &ws->target);
-                  if (ret != 0)
-                    {
-                      goto exit;
-                    }
-
-                  ninfo("New hostname='%s' filename='%s'\n",
-                        ws->target.hostname, ws->target.filename);
-                  ws->internal_flags |= WGET_FLAG_GOT_LOCATION;
-                  found = true;
-                }
-              else if (strncasecmp(ws->line, g_httpcontsize,
-                                   strlen(g_httpcontsize)) == 0)
-                {
-                  found = true;
-                  if (got_nl)
-                    {
-                      ret = wget_parseint(ws->line + strlen(g_httpcontsize),
-                                          &ws->expected_resp_body_len, 10);
-                      if (ret != 0)
-                        {
-                          goto exit;
-                        }
-
-                      ws->internal_flags |=
-                          WGET_FLAG_GOT_CONTENT_LENGTH;
-                      ninfo("Content-Length %ju\n",
-                            ws->expected_resp_body_len);
-                    }
-                }
-              else if (strncasecmp(ws->line, g_httptransferencoding,
-                                   strlen(g_httptransferencoding)) == 0)
-                {
-                  FAR const char *encodings =
-                      ws->line + strlen(g_httptransferencoding);
-
-                  if (strcasecmp(encodings, "chunked"))
-                    {
-                      nerr("unknown encodings: '%s'\n", encodings);
-                      return -EPROTO;
-                    }
-
-                  ninfo("transfer encodings: '%s'\n", encodings);
-                  ws->internal_flags |= WGET_FLAG_CHUNKED;
-                }
-            }
-
-          if (found && !got_nl)
-            {
-              /* We found something we might care.
-               * but we couldn't process it correctly.
-               */
-
-              nerr("ERROR: truncated a header due to "
-                   "small CONFIG_WEBCLIENT_MAXHTTPLINE\n");
-              return -E2BIG;
-            }
-
-          /* We're done parsing ws->line, so we reset the index.
-           *
-           * If we haven't seen the entire line yet (!got_nl),
-           * skip the rest of the line.
-           * Otherwise, start processing the next line.
-           */
-
-          ndx = 0;
-          ws->skip_to_next_line = !got_nl;
+          ws->state = WEBCLIENT_STATE_CHUNKED_HEADER;
         }
-      else
+      else if ((ctx->flags & WEBCLIENT_FLAG_TUNNEL) != 0)
         {
-          ndx++;
+          if (ctx->http_status / 100 == 2)
+            {
+              ninfo("Tunnel established\n");
+              ws->state = WEBCLIENT_STATE_TUNNEL_ESTABLISHED;
+            }
+          else
+            {
+              ninfo("HTTP error from tunnelling proxy: %u\n",
+                    ctx->http_status);
+            }
+        }
+
+      return OK;
+    }
+
+  ninfo("Got HTTP header line%s: %s\n", truncated ? " (truncated)" : "",
+        line);
+
+  if (strchr(line, ':') == NULL)
+    {
+      nerr("ERROR: invalid header possibly due to "
+           "small CONFIG_WEBCLIENT_MAXHTTPLINE\n");
+      return truncated ? -EPROTO : -E2BIG;
+    }
+
+  if (ctx->header_callback != NULL)
+    {
+      ret = ctx->header_callback(line, truncated, ctx->header_callback_arg);
+      if (ret < 0)
+        {
+          return ret;
         }
     }
 
-exit:
-  ws->offset = offset;
-  ws->ndx    = ndx;
-  return ret;
+  /* Check for specific HTTP header fields. */
+
+#ifdef CONFIG_WEBCLIENT_GETMIMETYPE
+  if ((value = webcommon_header(line, "content-type")) != NULL)
+    {
+      value[strcspn(value, ";")] = '\0';
+      strlcpy(ws->mimetype, value, sizeof(ws->mimetype));
+    }
+  else
+#endif
+  if ((value = webcommon_header(line, "location")) != NULL)
+    {
+      /* Parse the new host and filename from the URL. */
+
+      ninfo("Redirect to location: '%s'\n", value);
+      ret = parselocation(value, &ws->target);
+      if (ret != 0)
+        {
+          return ret;
+        }
+
+      ninfo("New hostname='%s' filename='%s'\n",
+            ws->target.hostname, ws->target.filename);
+      ws->internal_flags |= WGET_FLAG_GOT_LOCATION;
+    }
+  else if ((value = webcommon_header(line, "content-length")) != NULL)
+    {
+      if (!truncated)
+        {
+          ret = webcommon_parsenum(value, 10, &ws->expected_resp_body_len);
+          if (ret != 0)
+            {
+              return ret;
+            }
+
+          ws->internal_flags |= WGET_FLAG_GOT_CONTENT_LENGTH;
+          ninfo("Content-Length %ju\n", ws->expected_resp_body_len);
+        }
+    }
+  else if ((value = webcommon_header(line, "transfer-encoding")) != NULL)
+    {
+      if (strcasecmp(value, "chunked") != 0)
+        {
+          nerr("unknown encodings: '%s'\n", value);
+          return -EPROTO;
+        }
+
+      ws->internal_flags |= WGET_FLAG_CHUNKED;
+      return OK;
+    }
+
+  if (value != NULL && truncated)
+    {
+      /* We found something we might care.
+       * but we couldn't process it correctly.
+       */
+
+      nerr("ERROR: truncated a header due to "
+           "small CONFIG_WEBCLIENT_MAXHTTPLINE\n");
+      return -E2BIG;
+    }
+
+  return OK;
 }
 
 /****************************************************************************
  * Name: wget_parsechunkheader
  ****************************************************************************/
 
-static inline int wget_parsechunkheader(struct webclient_context *ctx,
-                                        struct wget_s *ws)
+static int wget_parsechunkheader(FAR struct wget_s *ws, bool truncated)
 {
-  int offset;
-  int ndx;
-  int ret = OK;
+  FAR char *line = ws->linebuf;
+  size_t len = strcspn(line, ";");
+  int ret;
 
-  UNUSED(ctx);
-
-  offset = ws->offset;
-  ndx    = ws->ndx;
-
-  while (offset < ws->datend)
+  if (ws->line.len == 0)
     {
-      bool got_nl;
-
-      ws->line[ndx] = ws->buffer[offset++];
-      got_nl = ws->line[ndx] == ISO_NL;
-      if (got_nl || ndx == CONFIG_WEBCLIENT_MAXHTTPLINE - 1)
-        {
-          bool found_extension = false;
-
-          /* We have an entire header line in ws->line, or
-           * our buffer is already full, so we start parsing it.
-           */
-
-          /* Should always be true */
-
-          if (ndx > 0)
-            {
-              FAR char *semicolon;
-
-              ninfo("Got chunk header line%s: %.*s\n",
-                    got_nl ? "" : " (truncated)",
-                    ndx - 1, &ws->line[0]);
-
-              if (ws->line[0] == ISO_CR)
-                {
-                  nerr("ERROR: empty chunk header\n");
-                  ret = -EPROTO;
-                  break;
-                }
-
-              /* Truncate the trailing \r\n */
-
-              if (got_nl)
-                {
-                  ndx--;
-                  if (ws->line[ndx] != ISO_CR)
-                    {
-                      nerr("ERROR: unexpected EOL from the server\n");
-                      ret = -EPROTO;
-                      break;
-                    }
-                }
-
-              ws->line[ndx] = '\0';
-
-              semicolon = strchr(ws->line, ';');
-              if (semicolon != NULL)
-                {
-                  found_extension = true;
-                  ninfo("Ignoring extensions in chunk header\n");
-                  *semicolon = 0;
-                }
-            }
-
-          if (!got_nl && !found_extension)
-            {
-              /* We found something we might care.
-               * but we couldn't process it correctly.
-               */
-
-              nerr("ERROR: truncated a header due to "
-                   "small CONFIG_WEBCLIENT_MAXHTTPLINE\n");
-              ret = -E2BIG;
-              break;
-            }
-
-          ret = wget_parseint(ws->line, &ws->chunk_len, 16);
-          if (ret != 0)
-            {
-              break;
-            }
-
-          if (ws->chunk_len != 0)
-            {
-              ninfo("Receiving a chunk with %ju bytes\n", ws->chunk_len);
-              ws->state = WEBCLIENT_STATE_CHUNKED_DATA;
-              ws->chunk_received = 0;
-            }
-          else
-            {
-              ws->state = WEBCLIENT_STATE_CHUNKED_TRAILER;
-            }
-
-          ndx = 0;
-          break;
-        }
-      else
-        {
-          ndx++;
-        }
+      nerr("ERROR: empty chunk header\n");
+      return -EPROTO;
     }
 
-  ws->offset = offset;
-  ws->ndx    = ndx;
-  return ret;
+  if (line[len] == '\0' && truncated)
+    {
+      nerr("ERROR: truncated a header due to "
+           "small CONFIG_WEBCLIENT_MAXHTTPLINE\n");
+      return -E2BIG;
+    }
+
+  /* Ignore the extensions */
+
+  line[len] = '\0';
+  ret = webcommon_parsenum(line, 16, &ws->chunk_len);
+  if (ret != 0)
+    {
+      return ret;
+    }
+
+  ninfo("Receiving a chunk with %ju bytes\n", ws->chunk_len);
+  ws->chunk_received = 0;
+  ws->state = ws->chunk_len != 0 ? WEBCLIENT_STATE_CHUNKED_DATA :
+                                   WEBCLIENT_STATE_CHUNKED_TRAILER;
+  return OK;
 }
 
 /****************************************************************************
- * Name: wget_parsechunkenddata
+ * Name: wget_parseline
+ *
+ * Description:
+ *   Parse the next line of the response, if the state expects lines.
+ *
+ * Returned Value:
+ *   1 if there was a line, 0 if there was none, or a negated errno value.
+ *
  ****************************************************************************/
 
-static inline int wget_parsechunkenddata(struct webclient_context *ctx,
-                                         struct wget_s *ws)
+static int wget_parseline(FAR struct webclient_context *ctx,
+                          FAR struct wget_s *ws)
 {
-  int offset;
-  int ndx;
+  FAR const char *data = ws->buffer + ws->offset;
+  enum webcommon_line_e type;
+  bool truncated;
   int ret = OK;
 
-  UNUSED(ctx);
-
-  offset = ws->offset;
-  ndx    = ws->ndx;
-
-  while (offset < ws->datend)
+  if (ws->state == WEBCLIENT_STATE_DATA ||
+      ws->state == WEBCLIENT_STATE_CHUNKED_DATA ||
+      ws->state == WEBCLIENT_STATE_WAIT_CLOSE ||
+      ws->state == WEBCLIENT_STATE_TUNNEL_ESTABLISHED)
     {
-      ws->line[ndx] = ws->buffer[offset++];
-      if (ws->line[ndx] == ISO_NL)
-        {
-          if (ndx == 0)
-            {
-              ret = -EPROTO;
-              break;
-            }
-
-          if (ws->line[ndx - 1] != ISO_CR)
-            {
-              ret = -EPROTO;
-              break;
-            }
-
-          if (ndx != 1)
-            {
-              ret = -EPROTO;
-              break;
-            }
-
-          if (ws->chunk_len == 0)
-            {
-              ws->state = WEBCLIENT_STATE_CHUNKED_TRAILER;
-            }
-          else
-            {
-              ws->state = WEBCLIENT_STATE_CHUNKED_HEADER;
-            }
-
-          ndx = 0;
-          break;
-        }
-
-      /* Only an empty line matters: of a longer one, which can be longer
-       * than ws->line, keep the last character to find its CR.
-       */
-
-      if (ndx < 2)
-        {
-          ndx++;
-        }
-      else
-        {
-          ws->line[1] = ws->line[2];
-        }
+      return 0;
     }
 
-  ws->offset = offset;
-  ws->ndx    = ndx;
-  return ret;
-}
-
-/****************************************************************************
- * Name: wget_parsechunktrailer
- ****************************************************************************/
-
-static inline int wget_parsechunktrailer(struct webclient_context *ctx,
-                                         struct wget_s *ws)
-{
-  int offset;
-  int ndx;
-  int ret = OK;
-
-  UNUSED(ctx);
-
-  offset = ws->offset;
-  ndx    = ws->ndx;
-
-  while (offset < ws->datend)
+  type = webcommon_getline(&ws->line, &data, ws->buffer + ws->datend);
+  ws->offset = data - ws->buffer;
+  if (type == WEBCOMMON_LINE_NONE)
     {
-      ws->line[ndx] = ws->buffer[offset++];
-      if (ws->line[ndx] == ISO_NL)
-        {
-          if (ndx == 0)
-            {
-              ret = -EPROTO;
-              break;
-            }
+      /* A server that is not HTTP may never end its first line */
 
-          if (ws->line[ndx - 1] != ISO_CR)
-            {
-              ret = -EPROTO;
-              break;
-            }
-
-          if (ndx != 1)
-            {
-              /* Ignore all non empty lines. */
-
-              ndx = 0;
-              continue;
-            }
-
-          ws->state = WEBCLIENT_STATE_WAIT_CLOSE;
-          break;
-        }
-
-      /* Only an empty line matters: of a longer one, which can be longer
-       * than ws->line, keep the last character to find its CR.
-       */
-
-      if (ndx < 2)
-        {
-          ndx++;
-        }
-      else
-        {
-          ws->line[1] = ws->line[2];
-        }
+      return ws->state == WEBCLIENT_STATE_STATUSLINE &&
+             ws->line.truncated ? -E2BIG : 0;
     }
 
-  ws->offset = offset;
-  ws->ndx    = ndx;
-  return ret;
+  if (type == WEBCOMMON_LINE_LF && ws->state != WEBCLIENT_STATE_STATUSLINE)
+    {
+      nerr("ERROR: unexpected EOL from the server\n");
+      return -EPROTO;
+    }
+
+  truncated = type == WEBCOMMON_LINE_TRUNC;
+  switch (ws->state)
+    {
+      case WEBCLIENT_STATE_STATUSLINE:
+        ret = truncated ? -E2BIG : wget_parsestatus(ctx, ws);
+        break;
+
+      case WEBCLIENT_STATE_HEADERS:
+        ret = wget_parseheader(ctx, ws, truncated);
+        break;
+
+      case WEBCLIENT_STATE_CHUNKED_HEADER:
+        ret = wget_parsechunkheader(ws, truncated);
+        break;
+
+      case WEBCLIENT_STATE_CHUNKED_ENDDATA:
+
+        /* Only the end of a line is valid after the data */
+
+        if (ws->line.len != 0)
+          {
+            ret = -EPROTO;
+          }
+
+        ws->state = WEBCLIENT_STATE_CHUNKED_HEADER;
+        break;
+
+      default:
+
+        /* Ignore all the non empty lines of the trailer */
+
+        if (ws->line.len == 0)
+          {
+            ws->state = WEBCLIENT_STATE_WAIT_CLOSE;
+          }
+        break;
+    }
+
+  return ret < 0 ? ret : 1;
 }
 
 /****************************************************************************
@@ -1515,8 +1192,8 @@ int webclient_perform(FAR struct webclient_context *ctx)
           ws->httpstatus = HTTPSTATUS_NONE;
           ws->offset     = 0;
           ws->datend     = 0;
-          ws->ndx        = 0;
           ws->redirected = 0;
+          webcommon_line_init(&ws->line, ws->linebuf, sizeof(ws->linebuf));
 
           if (conn->tls)
             {
@@ -2177,56 +1854,19 @@ int webclient_perform(FAR struct webclient_context *ctx)
                   ws->datend = ssz;
                 }
 
-              /* Handle initial parsing of the status line */
+              /* Parse the status line, the headers, and what is around the
+               * data of the chunks.
+               */
 
-              if (ws->state == WEBCLIENT_STATE_STATUSLINE)
+              do
                 {
-                  ret = wget_parsestatus(ctx, ws);
+                  ret = wget_parseline(ctx, ws);
                   if (ret < 0)
                     {
                       goto errout_with_errno;
                     }
                 }
-
-              /* Parse the HTTP data */
-
-              if (ws->state == WEBCLIENT_STATE_HEADERS)
-                {
-                  ret = wget_parseheaders(ctx, ws);
-                  if (ret < 0)
-                    {
-                      goto errout_with_errno;
-                    }
-                }
-
-              /* Parse the chunk header */
-
-              if (ws->state == WEBCLIENT_STATE_CHUNKED_HEADER)
-                {
-                  ret = wget_parsechunkheader(ctx, ws);
-                  if (ret < 0)
-                    {
-                      goto errout_with_errno;
-                    }
-                }
-
-              if (ws->state == WEBCLIENT_STATE_CHUNKED_ENDDATA)
-                {
-                  ret = wget_parsechunkenddata(ctx, ws);
-                  if (ret < 0)
-                    {
-                      goto errout_with_errno;
-                    }
-                }
-
-              if (ws->state == WEBCLIENT_STATE_CHUNKED_TRAILER)
-                {
-                  ret = wget_parsechunktrailer(ctx, ws);
-                  if (ret < 0)
-                    {
-                      goto errout_with_errno;
-                    }
-                }
+              while (ret > 0);
 
               if (ws->state == WEBCLIENT_STATE_WAIT_CLOSE)
                 {
@@ -2323,7 +1963,6 @@ int webclient_perform(FAR struct webclient_context *ctx)
                           if (ws->chunk_len == ws->chunk_received)
                             {
                               ws->state = WEBCLIENT_STATE_CHUNKED_ENDDATA;
-                              ws->ndx = 0;
                             }
                         }
                     }
