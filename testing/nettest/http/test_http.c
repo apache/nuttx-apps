@@ -47,6 +47,8 @@ int main(int argc, FAR char *argv[])
       cmocka_unit_test(test_webclient_redirect),
       cmocka_unit_test(test_webclient_longline),
       cmocka_unit_test(test_webclient_sink_error),
+      cmocka_unit_test(test_webclient_host),
+      cmocka_unit_test(test_webclient_proxy),
     };
 
   return cmocka_run_group_tests(http_tests, NULL, NULL);

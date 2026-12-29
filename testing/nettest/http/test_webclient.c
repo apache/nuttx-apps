@@ -31,8 +31,12 @@
 #include <nuttx/config.h>
 
 #include <sys/param.h>
+#include <sys/socket.h>
 
+#include <arpa/inet.h>
 #include <errno.h>
+#include <netinet/in.h>
+#include <pthread.h>
 #include <setjmp.h>
 #include <stdarg.h>
 #include <stdbool.h>
@@ -41,6 +45,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 #include <cmocka.h>
 
 #include "netutils/webclient.h"
@@ -70,6 +75,7 @@ struct test_peer_s
 {
   FAR const char * const *responses; /* One response for each connection */
   size_t nresponses;
+  FAR const char *port;              /* NULL if it is the default one */
   size_t nconnects;
   size_t ncloses;
   size_t pos;                        /* Position in the current response */
@@ -84,6 +90,18 @@ struct test_peer_s
   unsigned int nheaders;
   unsigned int ntruncated;
   int sink_ret;
+};
+
+struct test_proxy_s
+{
+  int sd;                            /* The listening socket */
+  char request[TEST_BUFSIZE];
+};
+
+struct test_first_s
+{
+  FAR const char *url;
+  FAR const char *request;           /* The start of the request */
 };
 
 struct test_case_s
@@ -197,7 +215,7 @@ static int test_connect(FAR void *ctx, FAR const char *hostname,
   FAR struct test_peer_s *peer = ctx;
 
   assert_true(peer->nconnects < peer->nresponses);
-  assert_string_equal(port, "443");
+  assert_string_equal(port, peer->port != NULL ? peer->port : "443");
   peer->nconnects++;
   peer->pos = 0;
   *connp = ctx;
@@ -262,13 +280,62 @@ static int test_close(FAR void *ctx,
   return 0;
 }
 
+/****************************************************************************
+ * Name: test_init_connection
+ ****************************************************************************/
+
+static int test_init_connection(FAR void *ctx,
+                                FAR struct webclient_conn_s *conn,
+                                FAR const char *hostname,
+                                unsigned int timeout_second,
+                                FAR struct webclient_tls_connection **connp)
+{
+  return -ENOTSUP;
+}
+
 static const struct webclient_tls_ops g_peer_ops =
 {
   .connect = test_connect,
   .send    = test_send,
   .recv    = test_recv,
   .close   = test_close,
+  .init_connection = test_init_connection,
 };
+
+/****************************************************************************
+ * Name: test_proxy_thread
+ ****************************************************************************/
+
+static FAR void *test_proxy_thread(FAR void *arg)
+{
+  static const char response[] = "HTTP/1.1 403 Forbidden\r\n\r\n";
+
+  FAR struct test_proxy_s *proxy = arg;
+  size_t len = 0;
+  ssize_t ret;
+  int sd;
+
+  sd = accept4(proxy->sd, NULL, NULL, SOCK_CLOEXEC);
+  if (sd >= 0)
+    {
+      while (strstr(proxy->request, "\r\n\r\n") == NULL)
+        {
+          ret = recv(sd, &proxy->request[len],
+                     sizeof(proxy->request) - 1 - len, 0);
+          if (ret <= 0)
+            {
+              break;
+            }
+
+          len += ret;
+        }
+
+      send(sd, response, sizeof(response) - 1, 0);
+      close(sd);
+    }
+
+  return NULL;
+}
 
 /****************************************************************************
  * Name: test_sink
@@ -606,4 +673,108 @@ void test_webclient_sink_error(FAR void **state)
   peer.sink_ret = -ENOSPC;
   assert_int_equal(test_perform(&ctx, &peer), -ENOSPC);
   assert_int_equal(peer.bodylen, 1);
+}
+
+/****************************************************************************
+ * Name: test_webclient_host
+ *
+ * Description:
+ *   The host header has the port, except the default one of the scheme.
+ *
+ ****************************************************************************/
+
+void test_webclient_host(FAR void **state)
+{
+  static const char * const response = STATUS_OK "\r\n";
+
+  struct webclient_context ctx;
+  struct test_peer_s peer;
+  char buffer[TEST_BUFSIZE];
+
+  test_peer_init(&peer, &response, 1, TEST_BUFSIZE, false);
+  test_context_init(&ctx, &peer, buffer, sizeof(buffer));
+  ctx.url   = "https://host:8443/";
+  peer.port = "8443";
+  assert_int_equal(test_perform(&ctx, &peer), 0);
+  assert_non_null(strstr(peer.request, "\r\nhost: host:8443\r\n"));
+
+  test_peer_init(&peer, &response, 1, TEST_BUFSIZE, false);
+  test_context_init(&ctx, &peer, buffer, sizeof(buffer));
+  ctx.url   = "https://host:80/";
+  peer.port = "80";
+  assert_int_equal(test_perform(&ctx, &peer), 0);
+  assert_non_null(strstr(peer.request, "\r\nhost: host:80\r\n"));
+
+  test_peer_init(&peer, &response, 1, TEST_BUFSIZE, false);
+  test_context_init(&ctx, &peer, buffer, sizeof(buffer));
+  ctx.url = "https://host:443/";
+  assert_int_equal(test_perform(&ctx, &peer), 0);
+  assert_non_null(strstr(peer.request, "\r\nhost: host\r\n"));
+}
+
+/****************************************************************************
+ * Name: test_webclient_proxy
+ *
+ * Description:
+ *   The first request that a proxy receives, for http and for https.
+ *
+ ****************************************************************************/
+
+void test_webclient_proxy(FAR void **state)
+{
+  static const struct test_first_s tests[] =
+    {
+      TEST_CASE("http://host/file", "GET http://host:80/file HTTP/1.1\r\n"
+                "host: host\r\n"),
+      TEST_CASE("http://host:81/file",
+                "GET http://host:81/file HTTP/1.1\r\nhost: host:81\r\n"),
+      TEST_CASE("https://host/file",
+                "CONNECT host:443 HTTP/1.1\r\nhost: host:443\r\n"),
+    };
+
+  struct webclient_context ctx;
+  struct test_proxy_s proxy;
+  struct test_peer_s peer;
+  struct sockaddr_in addr;
+  char buffer[TEST_BUFSIZE];
+  char url[sizeof("http://127.0.0.1:65535")];
+  socklen_t addrlen;
+  pthread_t thread;
+  size_t i;
+
+  for (i = 0; i < nitems(tests); i++)
+    {
+      memset(&proxy, 0, sizeof(proxy));
+      memset(&addr, 0, sizeof(addr));
+      addr.sin_family      = AF_INET;
+      addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+      addrlen              = sizeof(addr);
+
+      proxy.sd = socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
+      assert_true(proxy.sd >= 0);
+      assert_int_equal(bind(proxy.sd, (FAR struct sockaddr *)&addr,
+                            sizeof(addr)), 0);
+      assert_int_equal(listen(proxy.sd, 1), 0);
+      assert_int_equal(getsockname(proxy.sd, (FAR struct sockaddr *)&addr,
+                                   &addrlen), 0);
+      assert_int_equal(pthread_create(&thread, NULL, test_proxy_thread,
+                                      &proxy), 0);
+
+      snprintf(url, sizeof(url), "http://127.0.0.1:%u",
+               ntohs(addr.sin_port));
+      test_peer_init(&peer, NULL, 0, 0, false);
+      test_context_init(&ctx, &peer, buffer, sizeof(buffer));
+      ctx.url   = tests[i].url;
+      ctx.proxy = url;
+
+      /* The proxy refuses the requests.  Only a tunnel needs a success. */
+
+      webclient_perform(&ctx);
+      pthread_join(thread, NULL);
+      close(proxy.sd);
+
+      assert_int_equal(ctx.http_status, i < 2 ? 403 : 0);
+      assert_memory_equal(proxy.request, tests[i].request,
+                          strlen(tests[i].request));
+    }
 }

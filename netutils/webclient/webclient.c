@@ -304,6 +304,18 @@ static char *append(char *dest, char *ep, const char *src)
 }
 
 /****************************************************************************
+ * Name: append_port
+ ****************************************************************************/
+
+static FAR char *append_port(FAR char *dest, FAR char *ep, uint16_t port)
+{
+  char port_str[sizeof(":65535")];
+
+  snprintf(port_str, sizeof(port_str), ":%u", port);
+  return append(dest, ep, port_str);
+}
+
+/****************************************************************************
  * Name: wget_strcpy
  ****************************************************************************/
 
@@ -423,6 +435,15 @@ static int wget_parsestatus(FAR struct webclient_context *ctx,
 }
 
 /****************************************************************************
+ * Name: default_port
+ ****************************************************************************/
+
+static uint16_t default_port(FAR const struct wget_target_s *targ)
+{
+  return strcmp(targ->scheme, "https") == 0 ? 443 : 80;
+}
+
+/****************************************************************************
  * Name: parseurl
  ****************************************************************************/
 
@@ -452,14 +473,7 @@ static int parseurl(FAR const char *url, FAR struct wget_target_s *targ,
           return -EINVAL;
         }
 
-      if (!strcmp(targ->scheme, "https"))
-        {
-          targ->port = 443;
-        }
-      else
-        {
-          targ->port = 80;
-        }
+      targ->port = default_port(targ);
     }
   else
     {
@@ -1538,13 +1552,8 @@ int webclient_perform(FAR struct webclient_context *ctx)
                * https://datatracker.ietf.org/doc/html/rfc7230#section-5.3.3
                */
 
-              char port_str[sizeof("65535")];
-
               dest = append(dest, ep, ctx->tunnel_target_host);
-              dest = append(dest, ep, ":");
-              snprintf(port_str, sizeof(port_str), "%u",
-                       ctx->tunnel_target_port);
-              dest = append(dest, ep, port_str);
+              dest = append_port(dest, ep, ctx->tunnel_target_port);
             }
           else if (ctx->proxy != NULL)
             {
@@ -1553,14 +1562,10 @@ int webclient_perform(FAR struct webclient_context *ctx)
                * https://datatracker.ietf.org/doc/html/rfc7230#section-5.3.2
                */
 
-              char port_str[sizeof("65535")];
-
               dest = append(dest, ep, ws->target.scheme);
               dest = append(dest, ep, "://");
               dest = append(dest, ep, ws->target.hostname);
-              dest = append(dest, ep, ":");
-              snprintf(port_str, sizeof(port_str), "%u", ws->target.port);
-              dest = append(dest, ep, port_str);
+              dest = append_port(dest, ep, ws->target.port);
               dest = append(dest, ep, ws->target.filename);
             }
           else
@@ -1607,10 +1612,25 @@ int webclient_perform(FAR struct webclient_context *ctx)
            * > request-target, the proxy MUST ignore the received Host
            * > header field (if any) and instead replace it with the host
            * > information of the request-target.
+           *
+           * The port is only optional if it is the default of the scheme.
            */
 
           dest = append(dest, ep, g_httphost);
-          dest = append(dest, ep, ws->target.hostname);
+          if ((ctx->flags & WEBCLIENT_FLAG_TUNNEL) != 0)
+            {
+              dest = append(dest, ep, ctx->tunnel_target_host);
+              dest = append_port(dest, ep, ctx->tunnel_target_port);
+            }
+          else
+            {
+              dest = append(dest, ep, ws->target.hostname);
+              if (ws->target.port != default_port(&ws->target))
+                {
+                  dest = append_port(dest, ep, ws->target.port);
+                }
+            }
+
           dest = append(dest, ep, g_httpcrnl);
 
           /* Append user-specified headers.
