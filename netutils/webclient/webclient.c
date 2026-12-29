@@ -347,6 +347,27 @@ static char *wget_urlencode_strcpy(char *dest, const char *src)
 #endif
 
 /****************************************************************************
+ * Name: wget_allheaders
+ *
+ * Description:
+ *   Give the status line or the empty line after the headers to the
+ *   application, if it asked for them.
+ *
+ ****************************************************************************/
+
+static int wget_allheaders(FAR struct webclient_context *ctx,
+                           FAR struct wget_s *ws)
+{
+  if ((ctx->flags & WEBCLIENT_FLAG_ALL_HEADERS) == 0 ||
+      ctx->header_callback == NULL)
+    {
+      return OK;
+    }
+
+  return ctx->header_callback(ws->linebuf, false, ctx->header_callback_arg);
+}
+
+/****************************************************************************
  * Name: wget_parsestatus
  *
  * Description:
@@ -420,7 +441,8 @@ static int wget_parsestatus(FAR struct webclient_context *ctx,
    */
 
   else if (http_status / 100 == 3 && http_status != 304 &&
-           http_status != 305)
+           http_status != 305 &&
+           (ctx->flags & WEBCLIENT_FLAG_NO_REDIRECT) == 0)
     {
       ws->httpstatus = HTTPSTATUS_MOVED;
     }
@@ -431,7 +453,7 @@ static int wget_parsestatus(FAR struct webclient_context *ctx,
   ws->internal_flags &= ~(WGET_FLAG_GOT_CONTENT_LENGTH |
                           WGET_FLAG_CHUNKED |
                           WGET_FLAG_GOT_LOCATION);
-  return OK;
+  return wget_allheaders(ctx, ws);
 }
 
 /****************************************************************************
@@ -630,6 +652,22 @@ static int wget_parseheader(FAR struct webclient_context *ctx,
        * done with the headers and proceed with the actual data.
        */
 
+      ret = wget_allheaders(ctx, ws);
+      if (ret < 0)
+        {
+          return ret;
+        }
+
+      if (ctx->http_status == 304 || strcmp(ctx->method, "HEAD") == 0)
+        {
+          /* There is no body.  These headers are about the body that the
+           * response of a GET would have (RFC 9112 section 6.3).
+           */
+
+          ws->internal_flags &= ~(WGET_FLAG_GOT_CONTENT_LENGTH |
+                                  WGET_FLAG_CHUNKED);
+        }
+
       ws->state = WEBCLIENT_STATE_DATA;
       if ((ws->internal_flags & WGET_FLAG_CHUNKED) != 0)
         {
@@ -681,7 +719,8 @@ static int wget_parseheader(FAR struct webclient_context *ctx,
     }
   else
 #endif
-  if ((value = webcommon_header(line, "location")) != NULL)
+  if ((ctx->flags & WEBCLIENT_FLAG_NO_REDIRECT) == 0 &&
+      (value = webcommon_header(line, "location")) != NULL)
     {
       /* Parse the new host and filename from the URL. */
 
@@ -1074,8 +1113,6 @@ int webclient_perform(FAR struct webclient_context *ctx)
   char *ep;
   struct webclient_conn_s *conn;
   FAR const struct webclient_tls_ops *tls_ops = ctx->tls_ops;
-  FAR const char *method = ctx->method;
-  FAR void *tls_ctx = ctx->tls_ctx;
   unsigned int i;
   int len;
   int ret;
@@ -1386,7 +1423,7 @@ int webclient_perform(FAR struct webclient_context *ctx)
                        * Configuring it again here is redundant.
                        */
 
-                      ret = tls_ops->init_connection(tls_ctx,
+                      ret = tls_ops->init_connection(ctx->tls_ctx,
                                                      tunnel_conn,
                                                      ws->target.hostname,
                                                      ctx->timeout_sec,
@@ -1435,8 +1472,8 @@ int webclient_perform(FAR struct webclient_context *ctx)
 #endif
 
               snprintf(port_str, sizeof(port_str), "%u", ws->target.port);
-              ret = tls_ops->connect(tls_ctx, ws->target.hostname, port_str,
-                                     ctx->timeout_sec,
+              ret = tls_ops->connect(ctx->tls_ctx, ws->target.hostname,
+                                     port_str, ctx->timeout_sec,
                                      &conn->tls_conn);
               if (ret == 0)
                 {
@@ -1541,7 +1578,7 @@ int webclient_perform(FAR struct webclient_context *ctx)
 
           dest = ws->buffer;
           ep = ws->buffer + ws->buflen;
-          dest = append(dest, ep, method);
+          dest = append(dest, ep, ctx->method);
           dest = append(dest, ep, " ");
 
           if ((ctx->flags & WEBCLIENT_FLAG_TUNNEL) != 0)

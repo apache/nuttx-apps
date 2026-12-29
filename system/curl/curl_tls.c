@@ -60,9 +60,15 @@ struct webclient_tls_connection
  * Private Functions
  ****************************************************************************/
 
-static void curl_tls_error(FAR const char *what, int ret)
+static void curl_tls_error(FAR struct curl_tls_s *tls, FAR const char *what,
+                           int ret)
 {
   char msg[96];
+
+  if (tls->silent)
+    {
+      return;
+    }
 
   mbedtls_strerror(ret, msg, sizeof(msg));
   fprintf(stderr, "curl: %s: -0x%04x %s\n", what, -ret, msg);
@@ -138,7 +144,7 @@ static int curl_tls_connect(FAR void *ctx, FAR const char *hostname,
                             MBEDTLS_NET_PROTO_TCP);
   if (ret != 0)
     {
-      curl_tls_error("connect", ret);
+      curl_tls_error(tls, "connect", ret);
       ret = -ECONNREFUSED;
       goto errout;
     }
@@ -146,7 +152,7 @@ static int curl_tls_connect(FAR void *ctx, FAR const char *hostname,
   ret = mbedtls_ssl_setup(&conn->ssl, &tls->conf);
   if (ret != 0)
     {
-      curl_tls_error("ssl setup", ret);
+      curl_tls_error(tls, "ssl setup", ret);
       ret = curl_tls_errno(ret);
       goto errout;
     }
@@ -158,7 +164,7 @@ static int curl_tls_connect(FAR void *ctx, FAR const char *hostname,
   ret = mbedtls_ssl_set_hostname(&conn->ssl, hostname);
   if (ret != 0)
     {
-      curl_tls_error("hostname", ret);
+      curl_tls_error(tls, "hostname", ret);
       ret = curl_tls_errno(ret);
       goto errout;
     }
@@ -178,9 +184,9 @@ static int curl_tls_connect(FAR void *ctx, FAR const char *hostname,
 
   if (ret != 0)
     {
-      curl_tls_error("TLS handshake", ret);
+      curl_tls_error(tls, "TLS handshake", ret);
       flags = mbedtls_ssl_get_verify_result(&conn->ssl);
-      if (flags != 0 && flags != UINT32_MAX)
+      if (!tls->silent && flags != 0 && flags != UINT32_MAX)
         {
           char info[256];
 
@@ -193,9 +199,13 @@ static int curl_tls_connect(FAR void *ctx, FAR const char *hostname,
       goto errout;
     }
 
-  fprintf(stderr, "curl: %s, %s, certificate verified\n",
-          mbedtls_ssl_get_version(&conn->ssl),
-          mbedtls_ssl_get_ciphersuite(&conn->ssl));
+  if (!tls->silent)
+    {
+      fprintf(stderr, "curl: %s, %s, certificate verified\n",
+              mbedtls_ssl_get_version(&conn->ssl),
+              mbedtls_ssl_get_ciphersuite(&conn->ssl));
+    }
+
   *connp = conn;
   return 0;
 
@@ -221,7 +231,7 @@ static ssize_t curl_tls_send(FAR void *ctx,
 
   if (ret < 0)
     {
-      curl_tls_error("TLS send", ret);
+      curl_tls_error(ctx, "TLS send", ret);
       return curl_tls_errno(ret);
     }
 
@@ -252,7 +262,7 @@ static ssize_t curl_tls_recv(FAR void *ctx,
 
   if (ret < 0)
     {
-      curl_tls_error("TLS recv", ret);
+      curl_tls_error(ctx, "TLS recv", ret);
       return curl_tls_errno(ret);
     }
 
@@ -329,7 +339,7 @@ int curl_tls_init(FAR struct curl_tls_s *tls, FAR const char *cafile)
                               &tls->entropy, pers, sizeof(pers) - 1);
   if (ret != 0)
     {
-      curl_tls_error("random seed", ret);
+      curl_tls_error(tls, "random seed", ret);
       return -EIO;
     }
 
@@ -356,7 +366,7 @@ int curl_tls_init(FAR struct curl_tls_s *tls, FAR const char *cafile)
                                     MBEDTLS_SSL_PRESET_DEFAULT);
   if (ret != 0)
     {
-      curl_tls_error("ssl config", ret);
+      curl_tls_error(tls, "ssl config", ret);
       return -EIO;
     }
 

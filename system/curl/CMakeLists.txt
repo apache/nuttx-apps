@@ -23,9 +23,14 @@
 if(CONFIG_SYSTEM_CURL)
   set(SRCS curl_main.c)
   set(DEPS)
+  set(INCDIR)
   if(CONFIG_SYSTEM_CURL_TLS)
     list(APPEND SRCS curl_tls.c)
     list(APPEND DEPS mbedtls)
+  endif()
+  if(CONFIG_SYSTEM_CURL_COMPRESSED)
+    list(APPEND DEPS zlib)
+    list(APPEND INCDIR ${NUTTX_APPS_DIR}/system/zlib/zlib)
   endif()
 
   nuttx_add_application(
@@ -33,6 +38,8 @@ if(CONFIG_SYSTEM_CURL)
     ${CONFIG_SYSTEM_CURL_PROGNAME}
     SRCS
     ${SRCS}
+    INCLUDE_DIRECTORIES
+    ${INCDIR}
     DEPENDS
     ${DEPS}
     STACKSIZE

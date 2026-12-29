@@ -116,6 +116,27 @@
  */
 #define WEBCLIENT_FLAG_TUNNEL 2U
 
+/* WEBCLIENT_FLAG_NO_REDIRECT: Do not follow the redirects
+ *
+ * If this flag is set, a 3xx response is a response like the others: its
+ * body goes to the callback of the data, and http_status has its status.
+ */
+
+#define WEBCLIENT_FLAG_NO_REDIRECT 4U
+
+/* WEBCLIENT_FLAG_ALL_HEADERS: Give the complete header to header_callback
+ *
+ * If this flag is set, header_callback also gets the status line, before the
+ * header lines, and the empty line after them.  http_status is already valid
+ * in these calls.
+ *
+ * In the calls for a redirect to follow, the callback can change the members
+ * method, nheaders, bodylen and tls_ctx of the context: they are then those
+ * of the next request.
+ */
+
+#define WEBCLIENT_FLAG_ALL_HEADERS 8U
+
 /* The following WEBCLIENT_FLAG_xxx constants are for
  * webclient_poll_info::flags.
  */
@@ -174,6 +195,7 @@ typedef CODE int (*webclient_sink_callback_t)(FAR char **buffer, int offset,
  *
  * Input Parameters:
  *   line        - A NULL-terminated string containing a header line.
+ *                 See also WEBCLIENT_FLAG_ALL_HEADERS.
  *   truncated   - Flag for indicating whether the received header line is
  *                 truncated for exceeding the CONFIG_WEBCLIENT_MAXHTTPLINE
  *                 length limit.

@@ -90,6 +90,11 @@ struct test_peer_s
   unsigned int nheaders;
   unsigned int ntruncated;
   int sink_ret;
+
+  /* If not NULL, test_header() adds the lines here */
+
+  FAR char *lines;
+  FAR struct webclient_context *ctx;
 };
 
 struct test_proxy_s
@@ -361,6 +366,19 @@ static int test_header(FAR const char *line, bool truncated, FAR void *arg)
 {
   FAR struct test_peer_s *peer = arg;
 
+  if (peer->lines != NULL)
+    {
+      strlcat(peer->lines, line, TEST_BUFSIZE);
+      strlcat(peer->lines, "|", TEST_BUFSIZE);
+      if (line[0] == '\0' && peer->ctx->http_status == 303)
+        {
+          peer->ctx->method  = "GET";
+          peer->ctx->bodylen = 0;
+        }
+
+      return 0;
+    }
+
   assert_non_null(strchr(line, ':'));
   peer->nheaders++;
   peer->ntruncated += truncated;
@@ -582,6 +600,89 @@ void test_webclient_redirect(FAR void **state)
       test_context_init(&ctx, &peer, buffer, sizeof(buffer));
       assert_int_equal(test_perform(&ctx, &peer), 0);
       assert_int_equal(ctx.http_status, 304);
+    }
+}
+
+/****************************************************************************
+ * Name: test_webclient_flags
+ ****************************************************************************/
+
+void test_webclient_flags(FAR void **state)
+{
+  static const char * const responses[] =
+    {
+      "HTTP/1.1 303 See Other\r\nLocation: /new\r\nContent-Length: 5\r\n"
+      "\r\nmoved",
+      STATUS_OK "Content-Length: 4\r\n\r\nbody"
+    };
+
+  static const char moved[] =
+    "HTTP/1.1 303 See Other|Location: /new|Content-Length: 5||";
+  static const char last[] = "HTTP/1.1 200 OK|Content-Length: 4||";
+
+  /* Responses without a body, which have the headers of one */
+
+  static const char * const nobody[] =
+    {
+      STATUS_OK "Content-Length: 4\r\n\r\n",
+      STATUS_OK CHUNKED,
+      "HTTP/1.1 304 Not Modified\r\nContent-Length: 4\r\n\r\n"
+    };
+
+  struct webclient_context ctx;
+  struct test_peer_s peer;
+  char buffer[TEST_BUFSIZE];
+  char lines[TEST_BUFSIZE];
+  size_t i;
+  size_t j;
+
+  for (i = 0; i < 2 * nitems(g_pieces); i++)
+    {
+      /* The redirect is the response */
+
+      test_peer_init(&peer, responses, nitems(responses), g_pieces[i / 2],
+                     i & 1);
+      test_context_init(&ctx, &peer, buffer, sizeof(buffer));
+      ctx.flags |= WEBCLIENT_FLAG_NO_REDIRECT;
+      assert_int_equal(test_perform(&ctx, &peer), 0);
+      assert_int_equal(ctx.http_status, 303);
+      assert_int_equal(peer.nconnects, 1);
+      assert_int_equal(peer.nheaders, 2);
+      assert_int_equal(peer.bodylen, 5);
+      assert_memory_equal(peer.body, "moved", 5);
+
+      /* All the lines of both responses, and another method after the
+       * redirect
+       */
+
+      test_peer_init(&peer, responses, nitems(responses), g_pieces[i / 2],
+                     i & 1);
+      test_context_init(&ctx, &peer, buffer, sizeof(buffer));
+      webclient_set_static_body(&ctx, "some", 4);
+      lines[0] = '\0';
+      peer.lines = lines;
+      peer.ctx = &ctx;
+      ctx.method = "POST";
+      ctx.flags |= WEBCLIENT_FLAG_ALL_HEADERS;
+      assert_int_equal(test_perform(&ctx, &peer), 0);
+      assert_int_equal(ctx.http_status, 200);
+      assert_memory_equal(lines, moved, sizeof(moved) - 1);
+      assert_string_equal(&lines[sizeof(moved) - 1], last);
+      peer.request[peer.requestlen] = '\0';
+      assert_non_null(strstr(peer.request, "POST /dir/file?q=1 HTTP/1.1"));
+      assert_non_null(strstr(peer.request, "\r\n\r\nsomeGET /new HTTP/1.1"));
+      assert_memory_equal(&peer.request[peer.requestlen - 4], "\r\n\r\n",
+                          4);
+
+      for (j = 0; j < nitems(nobody); j++)
+        {
+          test_peer_init(&peer, &nobody[j], 1, g_pieces[i / 2], i & 1);
+          test_context_init(&ctx, &peer, buffer, sizeof(buffer));
+          ctx.method = j < 2 ? "HEAD" : "GET";
+          assert_int_equal(test_perform(&ctx, &peer), 0);
+          assert_int_equal(peer.nheaders, 1);
+          assert_int_equal(peer.bodylen, 0);
+        }
     }
 }
 
