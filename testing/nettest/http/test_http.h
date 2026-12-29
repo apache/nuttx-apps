@@ -32,5 +32,7 @@ void test_webclient_response(FAR void **state);
 void test_webclient_redirect(FAR void **state);
 void test_webclient_longline(FAR void **state);
 void test_webclient_sink_error(FAR void **state);
+void test_webclient_host(FAR void **state);
+void test_webclient_proxy(FAR void **state);
 
 #endif /* __APPS_TESTING_NETTEST_HTTP_TEST_HTTP_H */
