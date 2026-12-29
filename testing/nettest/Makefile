@@ -141,6 +141,9 @@ endif
 ifneq ($(CONFIG_NETUTILS_HTTPSERVER),)
 CSRCS    += http/test_server.c
 endif
+ifeq ($(CONFIG_NETUTILS_HTTPSERVER_TLS),y)
+CSRCS    += http/test_server_tls.c
+endif
 ifeq ($(CONFIG_NETUTILS_HTTPSERVER_MULTIPART),y)
 CSRCS    += http/test_multipart.c
 endif

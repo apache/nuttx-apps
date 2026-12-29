@@ -181,11 +181,31 @@ struct http_resource_s
   uint8_t methods;
 };
 
+/* The certificate of a server, and its private key.  Each one is DER or,
+ * with CONFIG_MBEDTLS_PEM_PARSE_C, PEM.  With PEM, the length includes the
+ * null character at the end, and there can be other certificates of the
+ * chain after the first one.
+ */
+
+struct http_tls_config_s
+{
+  FAR const void *cert;
+  size_t certlen;
+  FAR const void *key;
+  size_t keylen;
+};
+
 struct http_server_config_s
 {
   FAR const struct http_resource_s *resources;
   size_t nresources;
   uint16_t port;            /* In host byte order.  0: any free port. */
+
+#ifdef CONFIG_NETUTILS_HTTPSERVER_TLS
+  /* If it is not NULL, the server is HTTPS */
+
+  FAR const struct http_tls_config_s *tls;
+#endif
 
   /* If it is not NULL, it is called with each header of a request, and then
    * with NULL, before the resource is used.  A value other than zero is the
@@ -220,7 +240,8 @@ extern "C"
  * Name: http_server_open
  *
  * Description:
- *   Create a server.  All its memory is allocated here.
+ *   Create a server.  All its memory is allocated here, except the one of
+ *   TLS for each client.
  *
  * Input Parameters:
  *   config - The configuration.  It must be valid up to the close.

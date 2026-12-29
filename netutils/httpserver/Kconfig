@@ -101,4 +101,35 @@ config NETUTILS_HTTPSERVER_WEBSOCKET
 		Each open WebSocket keeps one of the NETUTILS_HTTPSERVER_NCONN
 		connections.
 
+config NETUTILS_HTTPSERVER_TLS
+	bool "HTTPS"
+	default n
+	depends on CRYPTO_MBEDTLS && MBEDTLS_SSL_SRV_C
+	depends on MBEDTLS_X509_CRT_PARSE_C && MBEDTLS_PK_PARSE_C
+	depends on MBEDTLS_CTR_DRBG_C && MBEDTLS_ENTROPY_C
+	depends on MBEDTLS_ENTROPY_HARDWARE_ALT || !(DEV_URANDOM_XORSHIFT128 || DEV_URANDOM_CONGRUENTIAL)
+	---help---
+		Servers with TLS, with mbedTLS.  See "tls" in the configuration of
+		the server.
+
+		It needs random numbers that nobody can guess: a hardware generator
+		with MBEDTLS_ENTROPY_HARDWARE_ALT, or a /dev/urandom that is not
+		one of the simple generators.
+
+		The TLS of a client takes MBEDTLS_SSL_IN_CONTENT_LEN and
+		MBEDTLS_SSL_OUT_CONTENT_LEN bytes of the heap, and about 5 KiB
+		more, while it is connected.  2048 is enough for the second one.  Do
+		not reduce the first one if clients send data: a browser can use
+		records of 16 KiB, and a longer record closes the connection.
+
+config NETUTILS_HTTPSERVER_TLS_NCONN
+	int "Number of connections with TLS"
+	default 2 if NETUTILS_HTTPSERVER_NCONN > 1
+	default 1
+	range 1 NETUTILS_HTTPSERVER_NCONN
+	depends on NETUTILS_HTTPSERVER_TLS
+	---help---
+		As NETUTILS_HTTPSERVER_NCONN, for a server with TLS.  An open
+		WebSocket keeps one of them.
+
 endif

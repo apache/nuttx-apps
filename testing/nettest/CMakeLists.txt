@@ -297,6 +297,7 @@ if(CONFIG_TESTING_NET_TEST)
 
   if(CONFIG_TESTING_NET_HTTP)
     set(SRCS ${CMAKE_CURRENT_LIST_DIR}/http/test_http.c)
+    set(DEPS cmocka)
 
     if(CONFIG_NETUTILS_WEBCLIENT)
       list(APPEND SRCS ${CMAKE_CURRENT_LIST_DIR}/http/test_webclient.c)
@@ -304,6 +305,11 @@ if(CONFIG_TESTING_NET_TEST)
 
     if(CONFIG_NETUTILS_HTTPSERVER)
       list(APPEND SRCS ${CMAKE_CURRENT_LIST_DIR}/http/test_server.c)
+    endif()
+
+    if(CONFIG_NETUTILS_HTTPSERVER_TLS)
+      list(APPEND SRCS ${CMAKE_CURRENT_LIST_DIR}/http/test_server_tls.c)
+      list(APPEND DEPS mbedtls)
     endif()
 
     if(CONFIG_NETUTILS_HTTPSERVER_MULTIPART)
@@ -320,7 +326,7 @@ if(CONFIG_TESTING_NET_TEST)
       MODULE
       ${CONFIG_TESTING_NET_TEST}
       DEPENDS
-      cmocka
+      ${DEPS}
       SRCS
       ${SRCS})
   endif()
