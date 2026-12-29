@@ -31,6 +31,11 @@ if(CONFIG_NETUTILS_HTTPSERVER)
     list(APPEND SRCS http_multipart.c)
   endif()
 
+  if(CONFIG_NETUTILS_HTTPSERVER_TLS)
+    list(APPEND SRCS http_tls.c)
+    nuttx_add_dependencies(TARGET apps DEPENDS mbedtls)
+  endif()
+
   if(CONFIG_NETUTILS_HTTPSERVER_WEBSOCKET)
     list(APPEND SRCS http_websocket.c)
   endif()

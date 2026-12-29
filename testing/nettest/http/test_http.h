@@ -24,6 +24,18 @@
 #define __APPS_TESTING_NETTEST_HTTP_TEST_HTTP_H
 
 /****************************************************************************
+ * Pre-processor Definitions
+ ****************************************************************************/
+
+/* The tests of TLS also need the client, and create their certificate */
+
+#if defined(CONFIG_NETUTILS_HTTPSERVER_TLS) && \
+    defined(CONFIG_MBEDTLS_SSL_CLI_C) && \
+    defined(CONFIG_MBEDTLS_X509_CRT_WRITE_C)
+#  define TEST_TLS
+#endif
+
+/****************************************************************************
  * Public Function Prototypes
  ****************************************************************************/
 
@@ -55,5 +67,10 @@ void test_server_ws_frames(FAR void **state);
 void test_server_ws_ready(FAR void **state);
 void test_server_ws_large(FAR void **state);
 void test_server_ws_ping(FAR void **state);
+
+void test_server_tls_open(FAR void **state);
+void test_server_tls_requests(FAR void **state);
+void test_server_tls_session(FAR void **state);
+void test_server_tls_clients(FAR void **state);
 
 #endif /* __APPS_TESTING_NETTEST_HTTP_TEST_HTTP_H */

@@ -34,6 +34,10 @@ ifeq ($(CONFIG_NETUTILS_HTTPSERVER_MULTIPART),y)
 CSRCS += http_multipart.c
 endif
 
+ifeq ($(CONFIG_NETUTILS_HTTPSERVER_TLS),y)
+CSRCS += http_tls.c
+endif
+
 ifeq ($(CONFIG_NETUTILS_HTTPSERVER_WEBSOCKET),y)
 CSRCS += http_websocket.c
 endif

@@ -46,6 +46,7 @@
 #include "netutils/http_server.h"
 #include "netutils/webcommon.h"
 
+#include "http_tls.h"
 #include "http_websocket.h"
 
 /****************************************************************************
@@ -132,6 +133,15 @@
 #  define HTTP_NFDS    (HTTP_NCONN + 1)
 #endif
 
+/* The connections of a server.  One with TLS takes much more memory. */
+
+#ifdef CONFIG_NETUTILS_HTTPSERVER_TLS
+#  define HTTP_NCONNS(c) ((c)->tls != NULL ? \
+                          CONFIG_NETUTILS_HTTPSERVER_TLS_NCONN : HTTP_NCONN)
+#else
+#  define HTTP_NCONNS(c) HTTP_NCONN
+#endif
+
 /****************************************************************************
  * Private Types
  ****************************************************************************/
@@ -145,6 +155,7 @@ enum http_state_e
   HTTP_STATE_BODY,
   HTTP_STATE_SEND,
   HTTP_STATE_LINGER,             /* Wait for the client to close */
+  HTTP_STATE_HANDSHAKE,          /* TLS starts, before any request */
   HTTP_STATE_SOCKET              /* Wait for frames of a WebSocket */
 };
 
@@ -165,6 +176,12 @@ struct http_conn_s
                                   */
   time_t deadline;
   int sd;
+#ifdef CONFIG_NETUTILS_HTTPSERVER_TLS
+  FAR struct mbedtls_ssl_context *ssl;
+  short wait;                    /* What the handshake waits for, or 0 after
+                                  * its end
+                                  */
+#endif
   uint8_t state;
   bool more;                     /* The handler has more to send */
   uint16_t flags;
@@ -186,9 +203,12 @@ struct http_server_s
 {
   FAR const struct http_server_config_s *config;
   int sd;
+#ifdef CONFIG_NETUTILS_HTTPSERVER_TLS
+  FAR struct http_tls_s *tls;
+#endif
   struct pollfd fds[HTTP_NFDS];
-  struct http_conn_s conns[HTTP_NCONN];
   char rxbuf[HTTP_BUFSIZE / 2];
+  struct http_conn_s conns[];
 };
 
 /****************************************************************************
@@ -261,12 +281,75 @@ static void http_end(FAR struct http_conn_s *conn, enum http_event_e event)
 }
 
 /****************************************************************************
+ * Name: http_recv
+ ****************************************************************************/
+
+static ssize_t http_recv(FAR struct http_conn_s *conn, FAR void *buffer,
+                         size_t len)
+{
+#ifdef CONFIG_NETUTILS_HTTPSERVER_TLS
+  /* After the last response, only the end of the connection matters */
+
+  if (conn->ssl != NULL && conn->state != HTTP_STATE_LINGER)
+    {
+      return http_tls_recv(conn->ssl, buffer, len);
+    }
+#endif
+
+  return recv(conn->sd, buffer, len, 0);
+}
+
+/****************************************************************************
+ * Name: http_send
+ ****************************************************************************/
+
+static ssize_t http_send(FAR struct http_conn_s *conn, FAR const void *data,
+                         size_t len)
+{
+#ifdef CONFIG_NETUTILS_HTTPSERVER_TLS
+  if (conn->ssl != NULL)
+    {
+      return http_tls_send(conn->ssl, data, len);
+    }
+#endif
+
+  return send(conn->sd, data, len, MSG_NOSIGNAL);
+}
+
+#ifdef CONFIG_NETUTILS_HTTPSERVER_TLS
+
+/****************************************************************************
+ * Name: http_pending
+ *
+ * Description:
+ *   Check if there is data to use, that poll() does not know.
+ *
+ ****************************************************************************/
+
+static bool http_pending(FAR struct http_conn_s *conn)
+{
+  return conn->sd >= 0 && conn->ssl != NULL && conn->wait == 0 &&
+         conn->state != HTTP_STATE_SEND &&
+         conn->state != HTTP_STATE_LINGER && http_tls_pending(conn->ssl);
+}
+
+#endif
+
+/****************************************************************************
  * Name: http_close
  ****************************************************************************/
 
 static void http_close(FAR struct http_conn_s *conn)
 {
   http_end(conn, HTTP_EVENT_ABORTED);
+#ifdef CONFIG_NETUTILS_HTTPSERVER_TLS
+  if (conn->ssl != NULL)
+    {
+      http_tls_free(conn->ssl);
+      conn->ssl = NULL;
+    }
+#endif
+
   close(conn->sd);
   conn->sd = -1;
 }
@@ -283,6 +366,13 @@ static void http_close(FAR struct http_conn_s *conn)
 
 static int http_linger(FAR struct http_conn_s *conn)
 {
+#ifdef CONFIG_NETUTILS_HTTPSERVER_TLS
+  if (conn->ssl != NULL)
+    {
+      http_tls_shutdown(conn->ssl);
+    }
+#endif
+
   if (shutdown(conn->sd, SHUT_WR) < 0)
     {
       return -errno;
@@ -1168,8 +1258,7 @@ static int http_begin(FAR struct http_server_s *server,
     }
 
   if ((conn->flags & HTTP_CONTINUE) != 0 &&
-      send(conn->sd, cont, sizeof(cont) - 1,
-           MSG_NOSIGNAL) != sizeof(cont) - 1)
+      http_send(conn, cont, sizeof(cont) - 1) != sizeof(cont) - 1)
     {
       return -EIO;
     }
@@ -1289,7 +1378,7 @@ static int http_output(FAR struct http_conn_s *conn)
       len = MIN(len, HTTP_SENDSIZE);
 #endif
 
-      ret = send(conn->sd, out[i].data, len, MSG_NOSIGNAL);
+      ret = http_send(conn, out[i].data, len);
       if (ret < 0)
         {
 #ifndef HTTP_SENDWAITS
@@ -1520,7 +1609,7 @@ static int http_ws_receive(FAR struct http_server_s *server,
   ssize_t len;
   int ret;
 
-  len = recv(conn->sd, server->rxbuf, MIN(want, sizeof(server->rxbuf)), 0);
+  len = http_recv(conn, server->rxbuf, MIN(want, sizeof(server->rxbuf)));
   if (len <= 0)
     {
       return len < 0 && errno == EAGAIN ? 0 : -ECONNRESET;
@@ -1621,6 +1710,40 @@ static time_t http_busytime(FAR struct http_conn_s *conn, time_t now)
   return HTTP_TIMEOUT;
 }
 
+#ifdef CONFIG_NETUTILS_HTTPSERVER_TLS
+
+/****************************************************************************
+ * Name: http_handshake
+ *
+ * Description:
+ *   Do a step of the start of TLS.
+ *
+ ****************************************************************************/
+
+static int http_handshake(FAR struct http_conn_s *conn)
+{
+  int ret = http_tls_handshake(conn->ssl);
+
+  if (ret < 0)
+    {
+      return ret;
+    }
+
+  conn->state = HTTP_STATE_HANDSHAKE;
+  conn->wait  = ret;
+  if (ret == 0)
+    {
+      /* Now it is a new connection, as one without TLS */
+
+      conn->state    = HTTP_STATE_NEW;
+      conn->deadline = http_now() + HTTP_TIMEOUT;
+    }
+
+  return 0;
+}
+
+#endif
+
 /****************************************************************************
  * Name: http_accept
  ****************************************************************************/
@@ -1643,7 +1766,7 @@ static void http_accept(FAR struct http_server_s *server)
    * taken.
    */
 
-  for (i = 0; i < HTTP_NCONN; i++)
+  for (i = 0; i < HTTP_NCONNS(server->config); i++)
     {
       FAR struct http_conn_s *other = &server->conns[i];
 
@@ -1683,6 +1806,18 @@ static void http_accept(FAR struct http_server_s *server)
   conn->sd = sd;
   http_reset(conn);
   conn->state = HTTP_STATE_NEW;
+
+#ifdef CONFIG_NETUTILS_HTTPSERVER_TLS
+  if (server->tls != NULL)
+    {
+      conn->ssl  = http_tls_new(server->tls, sd);
+      conn->wait = POLLIN;
+      if (conn->ssl == NULL)
+        {
+          http_close(conn);
+        }
+    }
+#endif
 }
 
 /****************************************************************************
@@ -1698,28 +1833,45 @@ int http_server_open(FAR const struct http_server_config_s *config,
 {
   FAR struct http_server_s *priv;
   struct sockaddr_in addr;
+  size_t nconns = HTTP_NCONNS(config);
   int optval = 1;
   int ret;
   size_t i;
 
-  priv = calloc(1, sizeof(*priv));
+  priv = calloc(1, sizeof(*priv) + nconns * sizeof(priv->conns[0]));
   if (priv == NULL)
     {
       return -ENOMEM;
     }
 
   priv->config = config;
-  for (i = 0; i < HTTP_NCONN; i++)
+  for (i = 0; i < nconns; i++)
     {
       priv->conns[i].sd = -1;
     }
+
+  for (i = 0; i < HTTP_NFDS; i++)
+    {
+      priv->fds[i].fd = -1;
+    }
+
+#ifdef CONFIG_NETUTILS_HTTPSERVER_TLS
+  if (config->tls != NULL)
+    {
+      ret = http_tls_open(config->tls, &priv->tls);
+      if (ret < 0)
+        {
+          free(priv);
+          return ret;
+        }
+    }
+#endif
 
   priv->sd = socket(AF_INET, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
   if (priv->sd < 0)
     {
       ret = -errno;
-      free(priv);
-      return ret;
+      goto errout;
     }
 
   memset(&addr, 0, sizeof(addr));
@@ -1738,12 +1890,22 @@ int http_server_open(FAR const struct http_server_config_s *config,
     {
       ret = -errno;
       close(priv->sd);
-      free(priv);
-      return ret;
+      goto errout;
     }
 
   *server = priv;
   return 0;
+
+errout:
+#ifdef CONFIG_NETUTILS_HTTPSERVER_TLS
+  if (priv->tls != NULL)
+    {
+      http_tls_close(priv->tls);
+    }
+#endif
+
+  free(priv);
+  return ret;
 }
 
 /****************************************************************************
@@ -1781,12 +1943,23 @@ int http_server_poll(FAR struct http_server_s *server, int timeout)
   struct timespec ts;
 #endif
 
-  for (i = 0; i < HTTP_NCONN; i++)
+  for (i = 0; i < HTTP_NCONNS(server->config); i++)
     {
       conn = &server->conns[i];
       fds[i].fd     = conn->sd;
       fds[i].events = conn->state == HTTP_STATE_SEND ? POLLOUT : POLLIN;
       busy          = MIN(busy, http_busytime(conn, now));
+
+#ifdef CONFIG_NETUTILS_HTTPSERVER_TLS
+      if (conn->sd >= 0 && conn->wait != 0)
+        {
+          fds[i].events = conn->wait;
+        }
+      else if (http_pending(conn))
+        {
+          timeout = 0;
+        }
+#endif
 
 #ifdef CONFIG_NETUTILS_HTTPSERVER_WEBSOCKET
       if (conn->state == HTTP_STATE_SOCKET && conn->more)
@@ -1821,8 +1994,8 @@ int http_server_poll(FAR struct http_server_s *server, int timeout)
       timeout = busy * 1000;
     }
 
-  fds[i].fd     = busy == 0 ? server->sd : -1;
-  fds[i].events = POLLIN;
+  fds[HTTP_NCONN].fd     = busy == 0 ? server->sd : -1;
+  fds[HTTP_NCONN].events = POLLIN;
 
 #ifndef CONFIG_DISABLE_ALL_SIGNALS
   ts.tv_sec  = timeout / 1000;
@@ -1838,7 +2011,7 @@ int http_server_poll(FAR struct http_server_s *server, int timeout)
     }
 
   now = http_now();
-  for (i = 0; i < HTTP_NCONN; i++)
+  for (i = 0; i < HTTP_NCONNS(server->config); i++)
     {
       conn = &server->conns[i];
       ret  = 0;
@@ -1846,6 +2019,13 @@ int http_server_poll(FAR struct http_server_s *server, int timeout)
         {
           continue;
         }
+
+#ifdef CONFIG_NETUTILS_HTTPSERVER_TLS
+      if (http_pending(conn))
+        {
+          fds[i].revents |= POLLIN;
+        }
+#endif
 
 #ifdef CONFIG_NETUTILS_HTTPSERVER_WEBSOCKET
       if (conn->state == HTTP_STATE_SOCKET)
@@ -1863,13 +2043,19 @@ int http_server_poll(FAR struct http_server_s *server, int timeout)
         {
           continue;
         }
+#ifdef CONFIG_NETUTILS_HTTPSERVER_TLS
+      else if (conn->ssl != NULL && conn->wait != 0)
+        {
+          ret = http_handshake(conn);
+        }
+#endif
       else if (conn->state == HTTP_STATE_SEND)
         {
           ret = http_output(conn);
         }
       else
         {
-          len = recv(conn->sd, server->rxbuf, sizeof(server->rxbuf), 0);
+          len = http_recv(conn, server->rxbuf, sizeof(server->rxbuf));
           if (len > 0)
             {
               if (conn->state == HTTP_STATE_BODY)
@@ -1910,13 +2096,20 @@ void http_server_close(FAR struct http_server_s *server)
 {
   size_t i;
 
-  for (i = 0; i < HTTP_NCONN; i++)
+  for (i = 0; i < HTTP_NCONNS(server->config); i++)
     {
       if (server->conns[i].sd >= 0)
         {
           http_close(&server->conns[i]);
         }
     }
+
+#ifdef CONFIG_NETUTILS_HTTPSERVER_TLS
+  if (server->tls != NULL)
+    {
+      http_tls_close(server->tls);
+    }
+#endif
 
   close(server->sd);
   free(server);
