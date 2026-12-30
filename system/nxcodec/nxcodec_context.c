@@ -183,8 +183,6 @@ static int nxcodec_context_read_h264_data(FAR nxcodec_context_t *ctx,
   ssize_t ret;
   int size;
 
-  memset(start_code, 0, 4);
-
   ret = read(ctx->fd, buf, 4);
   if (ret < 0)
     {
@@ -199,6 +197,11 @@ static int nxcodec_context_read_h264_data(FAR nxcodec_context_t *ctx,
   if (buf[0] == 0x00 && buf[1] == 0x00 &&
       buf[2] == 0x00 && buf[3] == 0x01)
     {
+      /* The window starts on this start code: a zeroed one would match
+       * "00 00 00 01" on a NAL header byte of 0x01 (a non-reference slice).
+       */
+
+      memcpy(start_code, buf, 4);
       size = 4;
       while (1)
         {
