@@ -68,7 +68,7 @@ else
 	)
 endif
 
-depend:: builtin_list.h builtin_proto.h
+$(PREFIX).depend: builtin_list.h builtin_proto.h
 
 clean::
 	$(call DELFILE, builtin_list.h)
