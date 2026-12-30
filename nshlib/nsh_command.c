@@ -697,6 +697,10 @@ static const struct cmdmap_s g_cmdmap[] =
           "dump [type] | ping <name> <times> <len> <period(ms)>"),
 #endif
 
+#if defined(CONFIG_FS_PERMISSION) && !defined(CONFIG_NSH_DISABLE_UMASK)
+  CMD_MAP("umask",    cmd_umask,    1, 3, "[-S] [<octal-mask>]"),
+#endif
+
 #if !defined(CONFIG_DISABLE_MOUNTPOINT)
 #  ifndef CONFIG_NSH_DISABLE_UMOUNT
   CMD_MAP("umount",   cmd_umount,   2, 3, "[-f] <dir-path>"),
