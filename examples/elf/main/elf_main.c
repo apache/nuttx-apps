@@ -307,6 +307,7 @@ int main(int argc, FAR char *argv[])
       if (ret < 0)
         {
           int errcode = errno;
+
           if (errcode == ENOENT)
             {
               printf("%s does not exist.  Waiting...\n", devname);
