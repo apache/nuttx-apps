@@ -70,6 +70,7 @@ static const luaL_Reg g_loadedlibs[] =
 void luaL_openlibs(lua_State *L)
 {
   const luaL_Reg *lib;
+
   for (lib = g_loadedlibs; lib->func; lib++)
     {
       luaL_requiref(L, lib->name, lib->func, 1);
