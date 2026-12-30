@@ -29,6 +29,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdbool.h>
+#include <string.h>
 #include <unistd.h>
 #include <fcntl.h>
 #include <errno.h>
@@ -122,9 +123,14 @@ static int nxcodec_context_read_yuv_data(FAR nxcodec_context_t *ctx,
   ssize_t ret;
 
   ret = read(ctx->fd, buf, buflen);
-  if (ret <= 0)
+  if (ret < 0)
     {
       return -errno;
+    }
+
+  if (ret == 0)
+    {
+      return -ENODATA;
     }
 
   *bytesused = ret;
@@ -180,9 +186,14 @@ static int nxcodec_context_read_h264_data(FAR nxcodec_context_t *ctx,
   memset(start_code, 0, 4);
 
   ret = read(ctx->fd, buf, 4);
-  if (ret <= 0)
+  if (ret < 0)
     {
       return -errno;
+    }
+
+  if (ret == 0)
+    {
+      return -ENODATA;
     }
 
   if (buf[0] == 0x00 && buf[1] == 0x00 &&
@@ -226,6 +237,26 @@ static int nxcodec_context_read_h264_data(FAR nxcodec_context_t *ctx,
   return 0;
 }
 
+static void nxcodec_context_unmap(FAR nxcodec_context_t *ctx)
+{
+  int i;
+
+  for (i = 0; i < ctx->nbuffers; i++)
+    {
+      FAR nxcodec_context_buf_t *buf = &ctx->buf[i];
+
+      if (buf->addr != NULL && buf->length > 0)
+        {
+          if (munmap(buf->addr, buf->length) < 0)
+            {
+              printf("nxcodec type: %s, unmap plane (%s))\n",
+                     V4L2_TYPE_IS_OUTPUT(ctx->type) ? "output" : "capture",
+                     strerror(errno));
+            }
+        }
+    }
+}
+
 /****************************************************************************
  * Public Functions
  ****************************************************************************/
@@ -233,8 +264,20 @@ static int nxcodec_context_read_h264_data(FAR nxcodec_context_t *ctx,
 int nxcodec_context_set_status(FAR nxcodec_context_t *ctx, uint32_t cmd)
 {
   FAR nxcodec_t *codec = nxcodec_context_to_nxcodec(ctx);
+  int ret;
 
-  return ioctl(codec->fd, cmd, &ctx->type) < 0 ? -errno : 0;
+  ret = ioctl(codec->fd, cmd, &ctx->type) < 0 ? -errno : 0;
+
+  if (cmd == VIDIOC_STREAMOFF)
+    {
+      ctx->streaming = false;
+    }
+  else if (cmd == VIDIOC_STREAMON && ret == 0)
+    {
+      ctx->streaming = true;
+    }
+
+  return ret;
 }
 
 int nxcodec_context_enqueue_frame(FAR nxcodec_context_t *ctx)
@@ -299,7 +342,8 @@ int nxcodec_context_dequeue_frame(FAR nxcodec_context_t *ctx)
 {
   FAR nxcodec_t *codec = nxcodec_context_to_nxcodec(ctx);
   FAR nxcodec_context_buf_t *buf;
-  int ret;
+  bool last;
+  int ret = 0;
 
   buf = nxcodec_context_dequeue_buf(ctx);
   if (!buf)
@@ -309,17 +353,24 @@ int nxcodec_context_dequeue_frame(FAR nxcodec_context_t *ctx)
 
   if (buf->buf.length > 0)
     {
-      nxcodec_context_write_data(ctx, buf->addr, buf->buf.bytesused);
+      ret = nxcodec_context_write_data(ctx, buf->addr, buf->buf.bytesused);
     }
 
-  ret = ioctl(codec->fd, VIDIOC_QBUF, &buf->buf);
-  if (ret < 0)
+  last = (buf->buf.flags & V4L2_BUF_FLAG_LAST) != 0;
+
+  if (ioctl(codec->fd, VIDIOC_QBUF, &buf->buf) < 0)
     {
       return -errno;
     }
 
   buf->free = false;
-  return 0;
+
+  if (ret < 0)
+    {
+      return ret;
+    }
+
+  return last ? 1 : 0;
 }
 
 int nxcodec_context_get_format(FAR nxcodec_context_t *ctx)
@@ -390,7 +441,8 @@ int nxcodec_context_init(FAR nxcodec_context_t *ctx)
     {
       printf("nxcodec type: %s, alloc memory error\n",
              V4L2_TYPE_IS_OUTPUT(ctx->type) ? "output" : "capture");
-      return -ENOMEM;
+      ret = -ENOMEM;
+      goto err_out;
     }
 
   for (i = 0; i < ctx->nbuffers; i++)
@@ -404,7 +456,8 @@ int nxcodec_context_init(FAR nxcodec_context_t *ctx)
       ret = ioctl(codec->fd, VIDIOC_QUERYBUF, &buf->buf);
       if (ret < 0)
         {
-          goto error;
+          ret = -errno;
+          goto err_out;
         }
 
       buf->length = buf->buf.length;
@@ -417,7 +470,9 @@ int nxcodec_context_init(FAR nxcodec_context_t *ctx)
 
       if (buf->addr == MAP_FAILED)
         {
-          goto error;
+          buf->addr = NULL;
+          ret = -errno;
+          goto err_out;
         }
 
       buf->free = true;
@@ -430,8 +485,8 @@ int nxcodec_context_init(FAR nxcodec_context_t *ctx)
       ret = ioctl(codec->fd, VIDIOC_QBUF, &buf->buf);
       if (ret < 0)
         {
-          munmap(buf->addr, buf->length);
-          goto error;
+          ret = -errno;
+          goto err_out;
         }
 
       buf->free = false;
@@ -439,34 +494,48 @@ int nxcodec_context_init(FAR nxcodec_context_t *ctx)
 
   return 0;
 
-error:
-  free(ctx->buf);
-  return -errno;
+err_out:
+
+  nxcodec_context_uninit(ctx);
+  return ret;
 }
 
 void nxcodec_context_uninit(FAR nxcodec_context_t *ctx)
 {
-  int i;
+  FAR nxcodec_t *codec;
+  struct v4l2_requestbuffers req;
 
-  if (!ctx->buf)
+  if (!V4L2_TYPE_IS_OUTPUT(ctx->type) &&
+      ctx->type != V4L2_BUF_TYPE_VIDEO_CAPTURE &&
+      ctx->type != V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE)
     {
       return;
     }
 
-  for (i = 0; i < ctx->nbuffers; i++)
-    {
-      FAR nxcodec_context_buf_t *buf = &ctx->buf[i];
+  codec = nxcodec_context_to_nxcodec(ctx);
 
-      if (buf->addr && buf->length)
+  if (ctx->buf != NULL)
+    {
+      nxcodec_context_unmap(ctx);
+
+      free(ctx->buf);
+      ctx->buf = NULL;
+    }
+
+  if (ctx->nbuffers > 0 && codec->fd >= 0)
+    {
+      memset(&req, 0, sizeof(req));
+      req.count = 0;
+      req.memory = V4L2_MEMORY_MMAP;
+      req.type = ctx->type;
+
+      if (ioctl(codec->fd, VIDIOC_REQBUFS, &req) < 0)
         {
-          if (munmap(buf->addr, buf->length) < 0)
-            {
-              printf("nxcodec type: %s, unmap plane (%s))\n",
-                     V4L2_TYPE_IS_OUTPUT(ctx->type) ? "output" : "capture",
-                     strerror(errno));
-            }
+          printf("nxcodec type: %s, release buffers failed: %s\n",
+                 V4L2_TYPE_IS_OUTPUT(ctx->type) ? "output" : "capture",
+                 strerror(errno));
         }
     }
 
-  free(ctx->buf);
+  ctx->nbuffers = 0;
 }

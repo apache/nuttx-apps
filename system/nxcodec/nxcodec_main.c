@@ -43,6 +43,9 @@
 #define NXCODEC_WIDTH  640
 #define NXCODEC_HEIGHT 480
 
+#define NXCODEC_POLL_TIMEOUT_MS 1000
+#define NXCODEC_IDLE_POLL_LIMIT 3
+
 /****************************************************************************
  * Private Data
  ****************************************************************************/
@@ -78,7 +81,7 @@ static void usage(FAR const char *progname)
          "-f | --format  Format of stream\n"
          "-i | --infile  Input filename for M2M devices\n"
          "-o | --outfile Outputs stream to filename\n"
-         "-t | --timeout Decode timeout in ms (default: infinite)\n",
+         "-t | --timeout Wait for one frame in ms (default: 1000)\n",
          progname);
 
   exit(EXIT_SUCCESS);
@@ -89,27 +92,6 @@ static inline bool nxcodec_is_jpeg(FAR nxcodec_t *codec)
   uint32_t fmt = codec->output.format.fmt.pix.pixelformat;
 
   return fmt == V4L2_PIX_FMT_JPEG || fmt == V4L2_PIX_FMT_MJPEG;
-}
-
-static int nxcodec_jpeg_wait_decode(FAR nxcodec_t *codec, int timeout_ms)
-{
-  struct pollfd cpfd =
-  {
-    .events = POLLIN,
-    .fd = codec->fd,
-  };
-
-  /* Wait for the final decoded frame.  A timeout guards against the
-   * decoder hanging on a single-frame JPEG when the lower layer fails.
-   */
-
-  poll(&cpfd, 1, timeout_ms);
-  if (cpfd.revents & POLLIN)
-    {
-      return nxcodec_context_dequeue_frame(&codec->capture);
-    }
-
-  return -ETIMEDOUT;
 }
 
 /****************************************************************************
@@ -124,6 +106,9 @@ int main(int argc, FAR char **argv)
 {
   nxcodec_t codec;
   int timeout_ms = -1;
+  bool input_done = false;
+  int idle_polls = 0;
+  int poll_timeout;
   int ret;
   char cc[5] =
     {
@@ -235,6 +220,11 @@ int main(int argc, FAR char **argv)
         }
     }
 
+  if (argc < 2)
+    {
+      usage(argv[0]);
+    }
+
   ret = nxcodec_init(&codec);
   if (ret < 0)
     {
@@ -243,6 +233,8 @@ int main(int argc, FAR char **argv)
     }
 
   printf("nxcodec init DONE.\n");
+
+  poll_timeout = timeout_ms < 0 ? NXCODEC_POLL_TIMEOUT_MS : timeout_ms;
 
   ret = nxcodec_start(&codec);
   if (ret < 0)
@@ -257,18 +249,46 @@ int main(int argc, FAR char **argv)
     {
       struct pollfd pfd =
       {
-        .events =  POLLIN | POLLOUT,
+        .events = input_done ? POLLIN : (POLLIN | POLLOUT),
         .fd = codec.fd,
       };
 
-      poll(&pfd, 1, -1);
+      bool progress = false;
+
+      ret = poll(&pfd, 1, poll_timeout);
+      if (ret < 0)
+        {
+          if (errno == EINTR)
+            {
+              continue;
+            }
+
+          ret = -errno;
+          printf("nxcodec poll failed: %s\n", strerror(errno));
+          break;
+        }
+
+      if (pfd.revents & (POLLERR | POLLHUP | POLLNVAL))
+        {
+          printf("nxcodec poll error events: 0x%x\n", pfd.revents);
+          ret = -EIO;
+          break;
+        }
 
       if (pfd.revents & POLLIN)
         {
           ret = nxcodec_context_dequeue_frame(&codec.capture);
           if (ret < 0 && ret != -EAGAIN)
             {
-              printf("nxcodec dequeue frame failed: %s\n", strerror(errno));
+              printf("nxcodec dequeue frame failed: %s\n", strerror(-ret));
+              break;
+            }
+
+          progress = ret >= 0;
+
+          if (ret > 0)
+            {
+              ret = 0;
               break;
             }
 
@@ -277,36 +297,71 @@ int main(int argc, FAR char **argv)
            * dequeuing the output.
            */
 
-          if (ret == 0 && nxcodec_is_jpeg(&codec))
+          if (progress && nxcodec_is_jpeg(&codec))
             {
               break;
             }
         }
 
-      if (pfd.revents & POLLOUT)
+      if ((pfd.revents & POLLOUT) && !input_done)
         {
           ret = nxcodec_context_enqueue_frame(&codec.output);
-          if (ret < 0 && ret != -EAGAIN)
+          if (ret == -ENODATA)
             {
-              /* For JPEG, reaching EOF after the first frame is
-               * expected.  Don't treat it as a fatal error — just
-               * stop feeding and wait for the decoder to finish.
-               */
+              input_done = true;
 
-              if (nxcodec_is_jpeg(&codec))
+              ret = nxcodec_context_set_status(&codec.output,
+                                               VIDIOC_STREAMOFF);
+              if (ret < 0)
                 {
-                  nxcodec_jpeg_wait_decode(&codec, timeout_ms);
+                  printf("nxcodec set output VIDIOC_STREAMOFF failed\n");
                   break;
                 }
-
+            }
+          else if (ret < 0 && ret != -EAGAIN)
+            {
               printf("nxcodec enqueue frame failed: %s\n",
-                     strerror(errno));
+                     strerror(-ret));
               break;
             }
+          else if (ret == 0)
+            {
+              progress = true;
+            }
         }
+
+      if (progress)
+        {
+          idle_polls = 0;
+          continue;
+        }
+
+      if (++idle_polls < NXCODEC_IDLE_POLL_LIMIT)
+        {
+          continue;
+        }
+
+      ret = 0;
+
+      if (!input_done)
+        {
+          printf("nxcodec no progress for %d polls\n",
+                 NXCODEC_IDLE_POLL_LIMIT);
+          ret = -ETIMEDOUT;
+        }
+
+      break;
     }
 
-  nxcodec_stop(&codec);
+  if (ret < 0)
+    {
+      nxcodec_stop(&codec);
+    }
+  else
+    {
+      ret = nxcodec_stop(&codec);
+    }
+
   printf("nxcodec stop DONE.\n");
 
 end0:

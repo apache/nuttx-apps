@@ -50,6 +50,7 @@ typedef struct nxcodec_context_s
   struct v4l2_format        format;
   FAR nxcodec_context_buf_t *buf;
   int                       nbuffers;
+  bool                      streaming;
 } nxcodec_context_t;
 
 /****************************************************************************
