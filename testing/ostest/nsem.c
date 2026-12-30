@@ -40,8 +40,8 @@
  * Pre-processor Definitions
  ****************************************************************************/
 
-#define SEM1_NAME "foo"
-#define SEM2_NAME "bar"
+#define SEM1_NAME "/foo"
+#define SEM2_NAME "/bar"
 
 /****************************************************************************
  * Private Data
