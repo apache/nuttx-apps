@@ -56,6 +56,17 @@
 #  include <sys/mman.h>
 #endif
 
+#if defined(CONFIG_FS_PERMISSION) && defined(CONFIG_FS_TMPFS) && \
+    defined(CONFIG_NSH_LIBRARY) && !defined(CONFIG_NSH_DISABLE_UMASK) && \
+    !defined(CONFIG_NSH_DISABLESCRIPT) && \
+    !defined(CONFIG_NSH_DISABLE_ECHO) && \
+    !defined(CONFIG_NSH_DISABLE_MKDIR) && defined(CONFIG_SCHED_WAITPID) && \
+    !defined(CONFIG_BUILD_KERNEL) && CONFIG_TESTING_OSTEST != CONFIG_m
+#  define MU_HAVE_UMASK_TEST 1
+#  include <sched.h>
+#  include "nshlib/nshlib.h"
+#endif
+
 #include "ostest.h"
 
 /****************************************************************************
@@ -79,6 +90,15 @@
 #define MU_TMPFS_SECRET CONFIG_LIBC_TMPDIR "/ostest_mu_secret"
 
 #define MU_CHILD_PRIORITY 100
+
+#ifdef MU_HAVE_UMASK_TEST
+#  define MU_UMASK_SCRIPT CONFIG_LIBC_TMPDIR "/ostest_umask_script"
+#  define MU_UMASK_FILE   CONFIG_LIBC_TMPDIR "/ostest_umask_file"
+#  define MU_UMASK_DIR    CONFIG_LIBC_TMPDIR "/ostest_umask_dir"
+#  define MU_UMASK_OPEN   CONFIG_LIBC_TMPDIR "/ostest_umask_open"
+#  define MU_UMASK_OUTPUT CONFIG_LIBC_TMPDIR "/ostest_umask_output"
+#  define MU_UMASK_BAD    CONFIG_LIBC_TMPDIR "/ostest_umask_bad"
+#endif
 
 /****************************************************************************
  * Private Types
@@ -386,59 +406,59 @@ static int multiuser_groups_test(FAR struct mu_ctx_s *ctx)
    * NGROUPS_MAX.  Temporarily replace the group file for this check.
    */
 
-    {
-      char bak[128];
-      FILE *fp;
-      int i;
-      int need;
-      gid_t gbuf[NGROUPS_MAX];
-      int ng;
-      int saved_errno;
+  {
+    char bak[128];
+    FILE *fp;
+    int i;
+    int need;
+    gid_t gbuf[NGROUPS_MAX];
+    int ng;
+    int saved_errno;
 
-      snprintf(bak, sizeof(bak), "%s.bak", CONFIG_LIBC_GROUP_FILEPATH);
-      unlink(bak);
-      rename(CONFIG_LIBC_GROUP_FILEPATH, bak);
+    snprintf(bak, sizeof(bak), "%s.bak", CONFIG_LIBC_GROUP_FILEPATH);
+    unlink(bak);
+    rename(CONFIG_LIBC_GROUP_FILEPATH, bak);
 
-      fp = fopen(CONFIG_LIBC_GROUP_FILEPATH, "w");
-      if (fp == NULL)
-        {
-          mu_fail(ctx, "fopen(%s) for overflow test",
-                  CONFIG_LIBC_GROUP_FILEPATH);
-          rename(bak, CONFIG_LIBC_GROUP_FILEPATH);
-          return ctx->failures;
-        }
+    fp = fopen(CONFIG_LIBC_GROUP_FILEPATH, "w");
+    if (fp == NULL)
+      {
+        mu_fail(ctx, "fopen(%s) for overflow test",
+                CONFIG_LIBC_GROUP_FILEPATH);
+        rename(bak, CONFIG_LIBC_GROUP_FILEPATH);
+        return ctx->failures;
+      }
 
-      /* Primary MU_GID1 plus NGROUPS_MAX distinct supplementary gids. */
+    /* Primary MU_GID1 plus NGROUPS_MAX distinct supplementary gids. */
 
-      for (i = 0; i < NGROUPS_MAX; i++)
-        {
-          fprintf(fp, "g%d:*:%d:mu_overflow\n", i, (int)(MU_GID2 + i));
-        }
+    for (i = 0; i < NGROUPS_MAX; i++)
+      {
+        fprintf(fp, "g%d:*:%d:mu_overflow\n", i, (int)(MU_GID2 + i));
+      }
 
-      fclose(fp);
+    fclose(fp);
 
-      ng = NGROUPS_MAX;
-      need = getgrouplist("mu_overflow", MU_GID1, gbuf, &ng);
-      mu_check_eq(ctx, "getgrouplist overflow returns -1", need, -1);
-      mu_check_eq(ctx, "getgrouplist reports required size", ng,
-                  NGROUPS_MAX + 1);
+    ng = NGROUPS_MAX;
+    need = getgrouplist("mu_overflow", MU_GID1, gbuf, &ng);
+    mu_check_eq(ctx, "getgrouplist overflow returns -1", need, -1);
+    mu_check_eq(ctx, "getgrouplist reports required size", ng,
+                NGROUPS_MAX + 1);
 
-      saved_errno = 0;
-      ret = initgroups("mu_overflow", MU_GID1);
-      if (ret == 0)
-        {
-          mu_fail(ctx, "initgroups should fail when groups > NGROUPS_MAX");
-        }
-      else
-        {
-          saved_errno = errno;
-          mu_pass("initgroups fails when groups > NGROUPS_MAX (errno=%d)",
-                  saved_errno);
-        }
+    saved_errno = 0;
+    ret = initgroups("mu_overflow", MU_GID1);
+    if (ret == 0)
+      {
+        mu_fail(ctx, "initgroups should fail when groups > NGROUPS_MAX");
+      }
+    else
+      {
+        saved_errno = errno;
+        mu_pass("initgroups fails when groups > NGROUPS_MAX (errno=%d)",
+                saved_errno);
+      }
 
-      unlink(CONFIG_LIBC_GROUP_FILEPATH);
-      rename(bak, CONFIG_LIBC_GROUP_FILEPATH);
-    }
+    unlink(CONFIG_LIBC_GROUP_FILEPATH);
+    rename(bak, CONFIG_LIBC_GROUP_FILEPATH);
+  }
 #endif /* CONFIG_LIBC_GROUP_FILE */
 
   return ctx->failures;
@@ -1392,6 +1412,173 @@ static int multiuser_sudo_setuid_test(FAR struct mu_ctx_s *ctx)
 
 #endif /* CONFIG_LIBC_EXECFUNCS && CONFIG_SYSTEM_SUDO && CONFIG_SCHED_WAITPID */
 
+#ifdef MU_HAVE_UMASK_TEST
+
+static void mu_umask_cleanup(void)
+{
+  unlink(MU_UMASK_SCRIPT);
+  unlink(MU_UMASK_FILE);
+  rmdir(MU_UMASK_DIR);
+  unlink(MU_UMASK_OPEN);
+  unlink(MU_UMASK_OUTPUT);
+  unlink(MU_UMASK_BAD);
+}
+
+/* Run a script in a child shell.  nsh_system() exits its task, so it
+ * cannot run in the ostest task.  ostest_main() sets SA_NOCLDWAIT on
+ * SIGCHLD, so waitpid() may give ECHILD.  The files created by the script
+ * show whether the commands ran.
+ */
+
+static int mu_umask_run(FAR struct mu_ctx_s *ctx, FAR const char *script)
+{
+  FAR char *argv[2];
+  size_t size = strlen(script);
+  ssize_t len;
+  pid_t pid;
+  int status;
+  int fd;
+
+  fd = open(MU_UMASK_SCRIPT, O_WRONLY | O_CREAT | O_TRUNC, 0600);
+  if (fd < 0)
+    {
+      mu_fail(ctx, "create %s errno=%d", MU_UMASK_SCRIPT, errno);
+      return ERROR;
+    }
+
+  len = write(fd, script, size);
+  close(fd);
+  if (len < 0 || (size_t)len != size)
+    {
+      mu_fail(ctx, "write %s failed", MU_UMASK_SCRIPT);
+      return ERROR;
+    }
+
+  argv[0] = MU_UMASK_SCRIPT;
+  argv[1] = NULL;
+  pid = task_create("mu_umask", MU_CHILD_PRIORITY, STACKSIZE,
+                    nsh_system, argv);
+  if (pid < 0)
+    {
+      mu_fail(ctx, "task_create(mu_umask) failed");
+      return ERROR;
+    }
+
+  if (waitpid(pid, &status, 0) != pid && errno != ECHILD)
+    {
+      mu_fail(ctx, "waitpid(mu_umask) failed errno=%d", errno);
+      return ERROR;
+    }
+
+  return OK;
+}
+
+static void mu_umask_test(FAR struct mu_ctx_s *ctx)
+{
+  static const char script[] =
+    "umask > " MU_UMASK_OUTPUT "\n"
+    "umask 077\n"
+    "echo private > " MU_UMASK_FILE "\n"
+    "mkdir " MU_UMASK_DIR "\n"
+    "umask >> " MU_UMASK_OUTPUT "\n"
+    "umask -S >> " MU_UMASK_OUTPUT "\n"
+    "umask 0\n"
+    "echo public > " MU_UMASK_OPEN "\n"
+    "echo more >> " MU_UMASK_FILE "\n";
+  static const char expected[] =
+    "0022\n"
+    "0077\n"
+    "u=rwx,g=,o=\n";
+
+  /* A rejected command stops the script before the file is created. */
+
+  static FAR const char * const bad[] =
+  {
+    "umask 888\necho bad > " MU_UMASK_BAD "\n",
+    "umask 1000\necho bad > " MU_UMASK_BAD "\n",
+    "umask -x\necho bad > " MU_UMASK_BAD "\n",
+    "umask 022 077\necho bad > " MU_UMASK_BAD "\n",
+  };
+
+  char output[64];
+  struct stat st;
+  mode_t saved;
+  ssize_t len;
+  size_t i;
+  int fd;
+
+  printf("multiuser: NSH umask command\n");
+  mu_restore_root(ctx);
+  mu_umask_cleanup();
+
+  saved = umask(0022);
+  if (mu_umask_run(ctx, script) < 0)
+    {
+      goto out;
+    }
+
+  mu_check_eq(ctx, "parent umask after child", getumask(), 0022);
+  mu_verify_mode(ctx, MU_UMASK_FILE, 0600);
+  mu_verify_mode(ctx, MU_UMASK_DIR, 0700);
+  mu_verify_mode(ctx, MU_UMASK_OPEN, 0666);
+
+  for (i = 0; i < sizeof(bad) / sizeof(bad[0]); i++)
+    {
+      if (mu_umask_run(ctx, bad[i]) < 0)
+        {
+          goto out;
+        }
+
+      if (stat(MU_UMASK_BAD, &st) == 0)
+        {
+          mu_fail(ctx, "umask accepted invalid input %zu", i);
+          unlink(MU_UMASK_BAD);
+        }
+      else
+        {
+          mu_pass("umask rejected invalid input %zu", i);
+        }
+    }
+
+  fd = open(MU_UMASK_OUTPUT, O_RDONLY);
+  if (fd < 0)
+    {
+      mu_fail(ctx, "open %s errno=%d", MU_UMASK_OUTPUT, errno);
+    }
+  else
+    {
+      len = read(fd, output, sizeof(output) - 1);
+      close(fd);
+      if (len >= 0)
+        {
+          output[len] = '\0';
+        }
+
+      if (len == sizeof(expected) - 1 && strcmp(output, expected) == 0)
+        {
+          mu_pass("umask output");
+        }
+      else
+        {
+          mu_fail(ctx, "unexpected umask output: %s",
+                  len >= 0 ? output : "");
+        }
+    }
+
+  if (mu_set_effective(ctx, MU_UID1, MU_GID1) == 0)
+    {
+      multiuser_open_secret(ctx, MU_UMASK_FILE, 0);
+      multiuser_open_secret(ctx, MU_UMASK_OPEN, 1);
+    }
+
+out:
+  mu_restore_root(ctx);
+  umask(saved);
+  mu_umask_cleanup();
+}
+
+#endif /* MU_HAVE_UMASK_TEST */
+
 #endif /* CONFIG_SCHED_USER_IDENTITY */
 
 /****************************************************************************
@@ -1440,6 +1627,10 @@ int multiuser_test(void)
 #else
   printf("multiuser: skipping tmpfs permission tests "
          "(need FS_PERMISSION and FS_TMPFS)\n");
+#endif
+
+#ifdef MU_HAVE_UMASK_TEST
+  mu_umask_test(&ctx);
 #endif
 
 #if defined(CONFIG_FS_PERMISSION) && defined(CONFIG_PSEUDOFS_ATTRIBUTES)

@@ -956,6 +956,99 @@ int cmd_cat(FAR struct nsh_vtbl_s *vtbl, int argc, FAR char **argv)
 #endif
 
 /****************************************************************************
+ * Name: cmd_umask
+ *
+ * Description:
+ *   umask [-S] [<octal-mask>]
+ *
+ ****************************************************************************/
+
+#if defined(CONFIG_FS_PERMISSION) && !defined(CONFIG_NSH_DISABLE_UMASK)
+int cmd_umask(FAR struct nsh_vtbl_s *vtbl, int argc, FAR char **argv)
+{
+  char perms[3][4];
+  FAR const char *arg;
+  unsigned int mask;
+  unsigned int bits;
+  bool symbolic = false;
+  int index = 1;
+  int i;
+  int n;
+
+  if (index < argc && strcmp(argv[index], "-S") == 0)
+    {
+      symbolic = true;
+      index++;
+    }
+
+  if (index == argc)
+    {
+      mask = getumask() & 0777;
+      if (symbolic)
+        {
+          for (i = 0; i < 3; i++)
+            {
+              bits = (~mask >> (6 - 3 * i)) & 7;
+              n = 0;
+              if ((bits & 4) != 0)
+                {
+                  perms[i][n++] = 'r';
+                }
+
+              if ((bits & 2) != 0)
+                {
+                  perms[i][n++] = 'w';
+                }
+
+              if ((bits & 1) != 0)
+                {
+                  perms[i][n++] = 'x';
+                }
+
+              perms[i][n] = '\0';
+            }
+
+          nsh_output(vtbl, "u=%s,g=%s,o=%s\n",
+                     perms[0], perms[1], perms[2]);
+        }
+      else
+        {
+          nsh_output(vtbl, "%04o\n", mask);
+        }
+
+      return OK;
+    }
+
+  arg = argv[index];
+  if (index + 1 != argc || *arg == '\0')
+    {
+      nsh_error(vtbl, g_fmtarginvalid, argv[0]);
+      return ERROR;
+    }
+
+  mask = 0;
+  for (; *arg != '\0'; arg++)
+    {
+      if (*arg < '0' || *arg > '7')
+        {
+          nsh_error(vtbl, g_fmtarginvalid, argv[0]);
+          return ERROR;
+        }
+
+      mask = (mask << 3) | (unsigned int)(*arg - '0');
+      if (mask > 0777)
+        {
+          nsh_error(vtbl, g_fmtarginvalid, argv[0]);
+          return ERROR;
+        }
+    }
+
+  umask((mode_t)mask);
+  return OK;
+}
+#endif
+
+/****************************************************************************
  * Name: cmd_chmod
  *
  * Description:

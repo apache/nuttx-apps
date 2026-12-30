@@ -784,6 +784,11 @@ config NSH_DISABLE_TRUNCATE
 	bool "Disable truncate"
 	default DEFAULT_SMALL
 
+config NSH_DISABLE_UMASK
+	bool "Disable umask"
+	default DEFAULT_SMALL
+	depends on FS_PERMISSION
+
 config NSH_DISABLE_UMOUNT
 	bool "Disable umount"
 	default DEFAULT_SMALL
