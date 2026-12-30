@@ -72,7 +72,7 @@ int main(int argc, FAR char *argv[])
 
   /* Read both t and rh */
 
-  ret = ioctl(fd, SNIOC_SET_OPERATIONAL_MODE, HDC1008_MEAS_T_AND_RH);
+  ret = ioctl(fd, SNIOC_HDC1008_SET_OPERATIONAL_MODE, HDC1008_MEAS_T_AND_RH);
   if (ret < 0)
     {
       printf("Failed to set temperature and humidity measurement mode: %d\n",
@@ -93,7 +93,7 @@ int main(int argc, FAR char *argv[])
 
   /* Measure using ioctl */
 
-  ret = ioctl(fd, SNIOC_MEASURE, (unsigned long)&data);
+  ret = ioctl(fd, SNIOC_HDC1008_MEASURE, (unsigned long)&data);
   if (ret < 0)
     {
       printf("Failed to measure using ioctl: %d\n", errno);
@@ -108,7 +108,7 @@ int main(int argc, FAR char *argv[])
 
   /* Enable heater */
 
-  ret = ioctl(fd, SNIOC_SET_HEATER_MODE, 1);
+  ret = ioctl(fd, SNIOC_HDC1008_SET_HEATER_MODE, 1);
   if (ret < 0)
     {
       printf("Failed to enable heater: %d\n", errno);
@@ -117,7 +117,8 @@ int main(int argc, FAR char *argv[])
 
   /* Read only t */
 
-  ret = ioctl(fd, SNIOC_SET_OPERATIONAL_MODE, HDC1008_MEAS_TEMPERATURE);
+  ret = ioctl(fd, SNIOC_HDC1008_SET_OPERATIONAL_MODE,
+              HDC1008_MEAS_TEMPERATURE);
   if (ret < 0)
     {
       printf("Failed to set temperature measurement only: %d\n", errno);
@@ -126,7 +127,7 @@ int main(int argc, FAR char *argv[])
 
   for (i = 1; i < 3; ++i)
     {
-      ret = ioctl(fd, SNIOC_SET_RESOLUTION_T, res[i]);
+      ret = ioctl(fd, SNIOC_HDC1008_SET_RESOLUTION_T, res[i]);
       if (ret < 0)
         {
           printf("Failed to set temperature resolution: %d\n", errno);
@@ -141,7 +142,7 @@ int main(int argc, FAR char *argv[])
 
   /* Disable heater */
 
-  ret = ioctl(fd, SNIOC_SET_HEATER_MODE, 0);
+  ret = ioctl(fd, SNIOC_HDC1008_SET_HEATER_MODE, 0);
   if (ret < 0)
     {
       printf("Failed to disable heater: %d\n", errno);
@@ -150,7 +151,7 @@ int main(int argc, FAR char *argv[])
 
   /* Read only rh */
 
-  ret = ioctl(fd, SNIOC_SET_OPERATIONAL_MODE, HDC1008_MEAS_HUMIDITY);
+  ret = ioctl(fd, SNIOC_HDC1008_SET_OPERATIONAL_MODE, HDC1008_MEAS_HUMIDITY);
   if (ret < 0)
     {
       printf("Failed to set humidity measurement only: %d\n", errno);
@@ -159,7 +160,7 @@ int main(int argc, FAR char *argv[])
 
   for (i = 0; i < 3; ++i)
     {
-      ret = ioctl(fd, SNIOC_SET_RESOLUTION_RH, res[i]);
+      ret = ioctl(fd, SNIOC_HDC1008_SET_RESOLUTION_RH, res[i]);
       if (ret < 0)
         {
           printf("Failed to set humidity resolution: %d\n", errno);
