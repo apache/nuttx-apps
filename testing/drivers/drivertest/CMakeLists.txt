@@ -119,6 +119,22 @@ if(CONFIG_TESTING_DRIVER_TEST)
       drivertest_oneshot.c)
   endif()
 
+  if(CONFIG_TESTING_ONESHOT_CANCEL_TEST)
+    nuttx_add_application(
+      NAME
+      cmocka_driver_oneshot_cancel
+      PRIORITY
+      ${CONFIG_TESTING_DRIVER_TEST_PRIORITY}
+      STACKSIZE
+      ${CONFIG_TESTING_DRIVER_TEST_STACKSIZE}
+      MODULE
+      ${CONFIG_TESTING_DRIVER_TEST}
+      DEPENDS
+      cmocka
+      SRCS
+      drivertest_oneshot_cancel.c)
+  endif()
+
   if(NOT CONFIG_DISABLE_POSIX_TIMERS AND CONFIG_SIG_EVTHREAD)
     nuttx_add_application(
       NAME
