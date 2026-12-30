@@ -570,6 +570,17 @@ err_out:
 
   pthread_mutex_lock(&pcam->mutex);  /* Lock the mutex */
 
+  /* The display mapping is taken per stream, so release this one before
+   * the next stream re-maps it.
+   */
+
+  if (pcam->display_pinfo.fbmem != NULL &&
+      pcam->display_pinfo.fbmem != MAP_FAILED)
+    {
+      munmap(pcam->display_pinfo.fbmem, pcam->display_pinfo.fblen);
+      pcam->display_pinfo.fbmem = NULL;
+    }
+
   close(pcam->display_fd);           /* Close the display device */
   close(pcam->capture_fd);           /* Close the capture device */
   pcam->display_fd = -1;             /* Mark display device as closed */
@@ -584,7 +595,14 @@ err_out:
 
   free(pcam->bufs);
   free(pcam->buf_sizes);
+  pcam->bufs      = NULL;
+  pcam->buf_sizes = NULL;
+  pcam->nbuffers  = 0;
   pthread_mutex_unlock(&pcam->mutex);     /* Unlock the mutex */
+
+  /* Drop the reference nxcamera_stream() took for this thread */
+
+  nxcamera_release(pcam);
 
   vinfo("Exit\n");
 
@@ -818,6 +836,9 @@ int nxcamera_stream(FAR struct nxcamera_s *pcam,
   struct v4l2_buffer         buf;
   struct v4l2_requestbuffers req;
   struct v4l2_streamparm     param;
+  bool                       thread_ref = false;
+  bool                       mq_created = false;
+  bool                       bufs_alloc = false;
 
   DEBUGASSERT(pcam != NULL);
 
@@ -858,7 +879,7 @@ int nxcamera_stream(FAR struct nxcamera_s *pcam,
     {
       ret = -errno;
       verr("VIDIOC_S_FMT failed: %d\n", ret);
-      return ret;
+      goto err_out;
     }
 
   memset(&param, 0, sizeof(param));
@@ -870,7 +891,7 @@ int nxcamera_stream(FAR struct nxcamera_s *pcam,
     {
       ret = -errno;
       verr("VIDIOC_S_PARM failed: %d\n", ret);
-      return ret;
+      goto err_out;
     }
 
   /* VIDIOC_REQBUFS initiate user pointer I/O */
@@ -885,18 +906,20 @@ int nxcamera_stream(FAR struct nxcamera_s *pcam,
     {
       ret = -errno;
       verr("VIDIOC_REQBUFS failed: %d\n", ret);
-      return ret;
+      goto err_out;
     }
 
   if (req.count < 2)
     {
       verr("VIDIOC_REQBUFS failed: not enough buffers\n");
-      return -ENOMEM;
+      ret = -ENOMEM;
+      goto err_out;
     }
 
   pcam->nbuffers  = req.count;
   pcam->bufs      = calloc(req.count, sizeof(*pcam->bufs));
   pcam->buf_sizes = calloc(req.count, sizeof(*pcam->buf_sizes));
+  bufs_alloc      = true;
   if (pcam->bufs == NULL || pcam->buf_sizes == NULL)
     {
       verr("Cannot allocate buffer pointers\n");
@@ -953,6 +976,8 @@ int nxcamera_stream(FAR struct nxcamera_s *pcam,
       goto err_out;
     }
 
+  mq_created = true;
+
   /* Check if there was a previous thread and join it if there was
    * to perform clean-up.
    */
@@ -970,6 +995,7 @@ int nxcamera_stream(FAR struct nxcamera_s *pcam,
    */
 
   nxcamera_reference(pcam);
+  thread_ref = true;
   ret = pthread_create(&pcam->loop_id, &tattr, nxcamera_loopthread,
                        (pthread_addr_t)pcam);
   pthread_attr_destroy(&tattr);
@@ -986,22 +1012,60 @@ int nxcamera_stream(FAR struct nxcamera_s *pcam,
   return OK;
 
 err_out:
-  if (pcam->bufs)
+
+  /* Only the mappings and arrays this call allocated are released here. */
+
+  if (bufs_alloc)
     {
-      for (i = 0; i < pcam->nbuffers; i++)
+      if (pcam->bufs != NULL)
         {
-          if (pcam->bufs[i] != NULL && pcam->bufs[i] != MAP_FAILED)
+          for (i = 0; i < pcam->nbuffers; i++)
             {
-              munmap(pcam->bufs[i], pcam->buf_sizes[i]);
+              if (pcam->bufs[i] != NULL && pcam->bufs[i] != MAP_FAILED)
+                {
+                  munmap(pcam->bufs[i], pcam->buf_sizes[i]);
+                }
             }
         }
 
       free(pcam->bufs);
+      free(pcam->buf_sizes);
+      pcam->bufs = NULL;
+      pcam->buf_sizes = NULL;
+      pcam->nbuffers = 0;
     }
 
-  if (pcam->buf_sizes)
+  if (mq_created)
     {
-      free(pcam->buf_sizes);
+      mq_close(pcam->mq);
+      mq_unlink(pcam->mqname);
+      pcam->mq = (mqd_t)-1;
+    }
+
+  if (thread_ref)
+    {
+      pthread_mutex_lock(&pcam->mutex);
+      pcam->crefs--;
+      pthread_mutex_unlock(&pcam->mutex);
+    }
+
+  if (pcam->display_pinfo.fbmem != NULL &&
+      pcam->display_pinfo.fbmem != MAP_FAILED)
+    {
+      munmap(pcam->display_pinfo.fbmem, pcam->display_pinfo.fblen);
+      pcam->display_pinfo.fbmem = NULL;
+    }
+
+  if (pcam->display_fd >= 0)
+    {
+      close(pcam->display_fd);
+      pcam->display_fd = -1;
+    }
+
+  if (pcam->capture_fd >= 0)
+    {
+      close(pcam->capture_fd);
+      pcam->capture_fd = -1;
     }
 
   return ret;
@@ -1079,6 +1143,7 @@ FAR struct nxcamera_s *nxcamera_create(void)
   pcam->loopstate = NXCAMERA_STATE_IDLE;
   pcam->display_fd = -1;
   pcam->capture_fd = -1;
+  pcam->crefs = 1;
   err = pthread_mutex_init(&pcam->mutex, NULL);
   if (err)
     {
