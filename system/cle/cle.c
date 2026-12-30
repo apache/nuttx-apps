@@ -116,6 +116,7 @@ struct cle_s
   uint16_t coloffs;         /* Left cursor offset */
   uint16_t linelen;         /* Size of the line buffer */
   uint16_t nchars;          /* Size of data in the line buffer */
+  bool     overflow;        /* Discarding an overlong line until EOL */
   int infd;                 /* Input file handle */
   int outfd;                /* Output file handle */
   FAR char *line;           /* Line buffer */
@@ -248,6 +249,7 @@ static void cle_write(FAR struct cle_s *priv, FAR const char *buffer,
            */
 
           int errcode = errno;
+
           if (nwritten == 0 || errcode != EINTR)
             {
               cledbg("ERROR: write to stdout failed: %d\n", errcode);
@@ -313,6 +315,7 @@ static int cle_getch(FAR struct cle_s *priv)
            */
 
           int errcode = errno;
+
           if (nread == 0 || errcode != EINTR)
             {
               cledbg("ERROR: read from stdin failed: %d\n", errcode);
@@ -550,6 +553,7 @@ static void cle_closetext(FAR struct cle_s *priv, uint16_t pos,
   /* Adjust sizes and positions */
 
   priv->nchars -= size;
+  priv->overflow = false;
 
   if (priv->curpos > pos)
     {
@@ -783,7 +787,7 @@ static int cle_editloop(FAR struct cle_s *priv)
                     }
 
                   break; /* Break the 'for' loop */
-               }
+                }
               else if (state == '3')
                 {
                   if (ch == '~')
@@ -861,6 +865,7 @@ static int cle_editloop(FAR struct cle_s *priv)
             {
               priv->nchars = 0;
               priv->curpos = 0;
+              priv->overflow = false;
 
               if (g_cmd_history_steps_from_head != 1)
                 {
@@ -893,139 +898,188 @@ static int cle_editloop(FAR struct cle_s *priv)
 
       switch (ch)
         {
-        case KEY_BEGINLINE: /* Move cursor to start of current line */
-          {
-            priv->curpos = 0;
-          }
-          break;
+          case KEY_BEGINLINE: /* Move cursor to start of current line */
+            {
+              priv->curpos = 0;
+            }
+            break;
 
-        case KEY_LEFT: /* Move the cursor left 1 character */
-          {
-            if (priv->curpos > 0)
-              {
-                priv->curpos--;
-              }
-            else
-              {
-                CLE_BEL(priv);
-              }
-          }
-          break;
+          case KEY_LEFT: /* Move the cursor left 1 character */
+            {
+              if (priv->curpos > 0)
+                {
+                  priv->curpos--;
+                }
+              else
+                {
+                  CLE_BEL(priv);
+                }
+            }
+            break;
 
-        case KEY_DEL: /* Delete 1 character at the cursor */
-          {
-            if (priv->curpos < priv->nchars)
-              {
-                cle_closetext(priv, priv->curpos, 1);
-              }
-            else
-              {
-                CLE_BEL(priv);
-              }
-          }
-          break;
+          case KEY_DEL: /* Delete 1 character at the cursor */
+            {
+              if (priv->curpos < priv->nchars)
+                {
+                  cle_closetext(priv, priv->curpos, 1);
+                }
+              else
+                {
+                  CLE_BEL(priv);
+                }
+            }
+            break;
 
-        case KEY_ENDLINE: /* Move cursor to end of current line */
-          {
-            priv->curpos = priv->nchars;
-          }
-          break;
+          case KEY_ENDLINE: /* Move cursor to end of current line */
+            {
+              priv->curpos = priv->nchars;
+            }
+            break;
 
-        case KEY_RIGHT: /* Move the cursor right one character */
-          {
-            if (priv->curpos < priv->nchars)
-              {
-                priv->curpos++;
-              }
-            else
-              {
-                CLE_BEL(priv);
-              }
-          }
-          break;
+          case KEY_RIGHT: /* Move the cursor right one character */
+            {
+              if (priv->curpos < priv->nchars)
+                {
+                  priv->curpos++;
+                }
+              else
+                {
+                  CLE_BEL(priv);
+                }
+            }
+            break;
 
-        case ASCII_DEL:
-        case KEY_DELLEFT:  /* Delete 1 character before the cursor */
-          {
-            if (priv->curpos > 0)
-              {
-                cle_closetext(priv, --priv->curpos, 1);
-              }
-            else
-              {
-                CLE_BEL(priv);
-              }
-          }
-          break;
+          case ASCII_DEL:
+          case KEY_DELLEFT:  /* Delete 1 character before the cursor */
+            {
+              if (priv->curpos > 0)
+                {
+                  cle_closetext(priv, --priv->curpos, 1);
+                }
+              else
+                {
+                  CLE_BEL(priv);
+                }
+            }
+            break;
 
-        case KEY_DELEOL:  /* Delete to the end of the line */
-          {
-            priv->nchars = (priv->nchars > 0 ? priv->curpos : 0);
-          }
-          break;
+          case KEY_DELEOL:  /* Delete to the end of the line */
+            {
+              priv->nchars = (priv->nchars > 0 ? priv->curpos : 0);
+              priv->overflow = false;
+            }
+            break;
 
-        case KEY_DELLINE:  /* Delete to the end of the line */
-          {
-            priv->nchars = 0;
-            priv->curpos = 0;
-          }
-          break;
+          case KEY_DELLINE:  /* Delete to the end of the line */
+            {
+              priv->nchars = 0;
+              priv->curpos = 0;
+              priv->overflow = false;
+            }
+            break;
 
-        case KEY_CLRSCR: /* Clear the screen & return cursor to top */
-          cle_clrscr(priv);
-          break;
+          case KEY_CLRSCR: /* Clear the screen & return cursor to top */
+            cle_clrscr(priv);
+            break;
 
-        case KEY_QUOTE: /* Quoted character follows */
-          {
-            ch = cle_getch(priv);
-            if (ch < 0)
-              {
-                return -EIO;
-              }
+          case KEY_QUOTE: /* Quoted character follows */
+            {
+              ch = cle_getch(priv);
+              if (ch < 0)
+                {
+                  return -EIO;
+                }
 
-            /* Insert the next character unconditionally */
+              if (priv->overflow)
+                {
+                  /* Already discarding: consume until EOL. */
+                }
+              else if (priv->nchars + 1 >= priv->linelen)
+                {
+                  /* Buffer full: do not keep a truncated prefix that
+                   * will be submitted at EOL.  Mark overflow and
+                   * discard.
+                   */
 
-            cle_insertch(priv, ch);
-          }
-          break;
+                  priv->overflow = true;
+                  CLE_BEL(priv);
+                }
+              else
+                {
+                  /* Insert the next character unconditionally */
 
-        /* Newline terminates editing.  But what is a newline? */
+                  cle_insertch(priv, ch);
+                }
+            }
+            break;
 
-        case '\n': /* LF terminates line */
-          {
-            /* Add the newline to the buffer at the end of the line */
+          /* Newline terminates editing.  But what is a newline? */
 
-            priv->curpos = priv->nchars;
-            cle_insertch(priv, '\n');
-            return OK;
-          }
-          break;
+          case '\n': /* LF terminates line */
+            {
+              if (priv->overflow)
+                {
+                  /* Discard the whole overlong line; never submit its
+                   * truncated prefix as a command.
+                   */
 
-        /* Text to insert or unimplemented/invalid keypresses */
+                  priv->overflow = false;
+                  priv->nchars   = 0;
+                  priv->curpos   = 0;
+                  cle_write(priv, "\r\n", 2);
+                  return OK;
+                }
 
-        default:
-          {
-            /* Ignore all control characters except for tab and newline */
+              /* Add the newline to the buffer at the end of the line */
 
-            if (!iscntrl(ch) || ch == '\t')
-              {
-                /* Insert the filtered character into the buffer */
+              priv->curpos = priv->nchars;
+              cle_insertch(priv, '\n');
+              return OK;
+            }
+            break;
 
-                cle_insertch(priv, ch);
+          /* Text to insert or unimplemented/invalid keypresses */
 
-                /* Printable character will change the cursor position in */
+          default:
+            {
+              /* Ignore all control characters except for tab and newline */
 
-                if (ch != '\t')
-                  {
-                    priv->realpos++;
-                  }
-              }
-            else
-              {
-                CLE_BEL(priv);
-              }
-          }
-          break;
+              if (!iscntrl(ch) || ch == '\t')
+                {
+                  if (priv->overflow)
+                    {
+                      /* Already discarding: consume until EOL. */
+                    }
+                  else if (priv->nchars + 1 >= priv->linelen)
+                    {
+                      /* Buffer full: do not keep a truncated prefix that
+                       * will be submitted at EOL.  Mark overflow and
+                       * discard.
+                       */
+
+                      priv->overflow = true;
+                      CLE_BEL(priv);
+                    }
+                  else
+                    {
+                      /* Insert the filtered character into the buffer */
+
+                      cle_insertch(priv, ch);
+
+                      /* Printable character will change cursor position */
+
+                      if (ch != '\t')
+                        {
+                          priv->realpos++;
+                        }
+                    }
+                }
+              else
+                {
+                  CLE_BEL(priv);
+                }
+            }
+            break;
         }
     }
 
