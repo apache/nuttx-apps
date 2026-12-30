@@ -110,6 +110,10 @@ if(CONFIG_TESTING_OSTEST)
          schedlock.c)
     list(APPEND SRCS pthread_setstack.c)
 
+    if(CONFIG_TESTING_OSTEST_PTHREAD_DETACHED)
+      list(APPEND SRCS pthread_detached.c)
+    endif()
+
     if(CONFIG_TESTING_OSTEST_PTHREAD_SIGQUEUE)
       list(APPEND SRCS pthread_sigqueue.c)
     endif()

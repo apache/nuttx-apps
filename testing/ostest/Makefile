@@ -118,6 +118,10 @@ CSRCS += open_cancel.c
 CSRCS += accept_cancel.c
 CSRCS += timedwait.c pthread_rwlock.c pthread_rwlock_cancel.c schedlock.c
 CSRCS += pthread_setstack.c
+ifeq ($(CONFIG_TESTING_OSTEST_PTHREAD_DETACHED),y)
+CSRCS += pthread_detached.c
+endif
+
 ifeq ($(CONFIG_TESTING_OSTEST_PTHREAD_SIGQUEUE),y)
 CSRCS += pthread_sigqueue.c
 endif

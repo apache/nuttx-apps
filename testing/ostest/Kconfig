@@ -182,6 +182,14 @@ config TESTING_OSTEST_POLL_CLOSE
 		Test that close() of a descriptor while another thread is in poll()
 		on it leaves nothing behind.
 
+config TESTING_OSTEST_PTHREAD_DETACHED
+	bool "detached pthread test"
+	default !DEFAULT_SMALL
+	depends on !DISABLE_PTHREAD
+	---help---
+		Test the errors of pthread_detach() and pthread_join() for the ID
+		of a detached thread, while the thread is alive and after it ended.
+
 config TESTING_OSTEST_PTHREAD_SIGQUEUE
 	bool "pthread_sigqueue test"
 	default !DEFAULT_SMALL

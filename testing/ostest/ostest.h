@@ -316,6 +316,12 @@ void pthread_setstack_test(void);
 
 void pthread_cleanup_test(void);
 
+/* pthread_detached.c *******************************************************/
+
+#ifdef CONFIG_TESTING_OSTEST_PTHREAD_DETACHED
+void pthread_detached_test(void);
+#endif
+
 /* pthread_sigqueue.c *******************************************************/
 
 #ifdef CONFIG_TESTING_OSTEST_PTHREAD_SIGQUEUE

@@ -651,6 +651,14 @@ static int user_main(int argc, char *argv[])
       pthread_setstack_test();
       check_test_memory_usage();
 
+#ifdef CONFIG_TESTING_OSTEST_PTHREAD_DETACHED
+      /* Verify pthread_detach() and pthread_join() of a detached thread */
+
+      printf("\nuser_main: pthread_detached test\n");
+      pthread_detached_test();
+      check_test_memory_usage();
+#endif
+
 #if CONFIG_TLS_NCLEANUP > 0
       /* Verify pthread cancellation cleanup handlers */
 
