@@ -98,6 +98,18 @@ int nxcodec_init(FAR nxcodec_t *codec)
 {
   int ret;
 
+  codec->fd = -1;
+  codec->output.fd = -1;
+  codec->output.buf = NULL;
+  codec->output.nbuffers = 0;
+  codec->output.streaming = false;
+  codec->output.type = V4L2_BUF_TYPE_VIDEO_OUTPUT_MPLANE;
+  codec->capture.fd = -1;
+  codec->capture.buf = NULL;
+  codec->capture.nbuffers = 0;
+  codec->capture.streaming = false;
+  codec->capture.type = V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE;
+
   codec->fd = open(codec->devname, O_RDWR | O_NONBLOCK);
   if (codec->fd < 0)
     {
@@ -170,95 +182,150 @@ int nxcodec_init(FAR nxcodec_t *codec)
   return 0;
 
 err1:
-  close(codec->output.fd);
+  if (codec->output.fd >= 0)
+    {
+      close(codec->output.fd);
+      codec->output.fd = -1;
+    }
+
 err0:
-  close(codec->fd);
+  if (codec->fd >= 0)
+    {
+      close(codec->fd);
+      codec->fd = -1;
+    }
+
   return ret;
 }
 
 int nxcodec_start(FAR nxcodec_t *codec)
 {
+  bool output_on = false;
+  bool capture_on = false;
   int ret;
 
   ret = nxcodec_context_init(&codec->output);
   if (ret < 0)
     {
       printf("nxcodec can't request output buffers\n");
-      return ret;
+      goto err_out;
     }
 
   ret = nxcodec_context_set_status(&codec->output, VIDIOC_STREAMON);
   if (ret < 0)
     {
       printf("nxcodec set output VIDIOC_STREAMON failed\n");
-      goto err0;
+      goto err_out;
     }
+
+  output_on = true;
 
   ret = nxcodec_context_init(&codec->capture);
   if (ret < 0)
     {
       printf("nxcodec can't request capture buffers\n");
-      goto err0;
+      goto err_out;
     }
 
   ret = nxcodec_context_set_status(&codec->capture, VIDIOC_STREAMON);
   if (ret < 0)
     {
       printf("nxcodec set capture VIDIOC_STREAMON failed\n");
-      goto err1;
+      goto err_out;
     }
+
+  capture_on = true;
 
   ret = nxcodec_context_enqueue_frame(&codec->output);
   if (ret < 0 && ret != -EAGAIN)
     {
       printf("nxcodec enqueue frame failed %d\n", errno);
-      goto err1;
+      goto err_out;
     }
 
   return 0;
 
-err1:
+err_out:
+
+  if (capture_on)
+    {
+      nxcodec_context_set_status(&codec->capture, VIDIOC_STREAMOFF);
+    }
+
+  if (output_on)
+    {
+      nxcodec_context_set_status(&codec->output, VIDIOC_STREAMOFF);
+    }
+
   nxcodec_context_uninit(&codec->capture);
-err0:
   nxcodec_context_uninit(&codec->output);
   return ret;
 }
 
 int nxcodec_stop(FAR nxcodec_t *codec)
 {
-  int ret;
+  int ret = 0;
+  int err;
 
-  if (!codec)
+  if (codec == NULL)
     {
       return 0;
     }
 
+  if (codec->output.streaming)
+    {
+      err = nxcodec_context_set_status(&codec->output, VIDIOC_STREAMOFF);
+      if (err < 0)
+        {
+          printf("nxcodec set output VIDIOC_STREAMOFF failed\n");
+          ret = err;
+        }
+    }
+
   nxcodec_context_uninit(&codec->output);
 
-  ret = nxcodec_context_set_status(&codec->output, VIDIOC_STREAMOFF);
-  if (ret < 0)
+  err = nxcodec_context_set_status(&codec->capture, VIDIOC_STREAMOFF);
+  if (err < 0)
     {
-      printf("nxcodec set output VIDIOC_STREAMOFF failed\n");
-      return ret;
+      printf("nxcodec set capture VIDIOC_STREAMOFF failed\n");
+      if (ret == 0)
+        {
+          ret = err;
+        }
     }
 
   nxcodec_context_uninit(&codec->capture);
 
-  ret = nxcodec_context_set_status(&codec->capture, VIDIOC_STREAMOFF);
-  if (ret < 0)
-    {
-      printf("nxcodec set capture VIDIOC_STREAMOFF failed\n");
-      return ret;
-    }
-
-  return 0;
+  return ret;
 }
 
 int nxcodec_uninit(FAR nxcodec_t *codec)
 {
-  close(codec->capture.fd);
-  close(codec->output.fd);
-  close(codec->fd);
+  if (codec == NULL)
+    {
+      return 0;
+    }
+
+  nxcodec_context_uninit(&codec->capture);
+  nxcodec_context_uninit(&codec->output);
+
+  if (codec->capture.fd >= 0)
+    {
+      close(codec->capture.fd);
+      codec->capture.fd = -1;
+    }
+
+  if (codec->output.fd >= 0)
+    {
+      close(codec->output.fd);
+      codec->output.fd = -1;
+    }
+
+  if (codec->fd >= 0)
+    {
+      close(codec->fd);
+      codec->fd = -1;
+    }
 
   return 0;
 }
