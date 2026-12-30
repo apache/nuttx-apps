@@ -270,7 +270,7 @@ int main(int argc, FAR char **argv)
 
       if (pfd.revents & (POLLERR | POLLHUP | POLLNVAL))
         {
-          printf("nxcodec poll error events: 0x%x\n", pfd.revents);
+          printf("nxcodec poll error events: 0x%" PRIx32 "\n", pfd.revents);
           ret = -EIO;
           break;
         }
