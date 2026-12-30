@@ -115,8 +115,11 @@ int main(int argc, FAR char **argv)
       0
     };
 
-  /* Default settings for decoder parameters */
+  /* Default settings for decoder parameters; sizeimage and the rest of
+   * the format are left 0 for the driver to choose.
+   */
 
+  memset(&codec, 0, sizeof(codec));
   codec.output.format.fmt.pix.width =
   codec.capture.format.fmt.pix.width = NXCODEC_WIDTH;
 
