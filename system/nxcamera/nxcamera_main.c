@@ -529,7 +529,7 @@ static int nxcamera_cmd_query(FAR struct nxcamera_s *pcam, FAR char *parg)
   else
     {
       printf("%s: min=%" PRId32 " max=%" PRId32
-             " step=%" PRIu32 " default=%" PRId32 "\n",
+             " step=%" PRId32 " default=%" PRId32 "\n",
              name, qctrl.minimum, qctrl.maximum,
              qctrl.step, qctrl.default_value);
     }
