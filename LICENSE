@@ -1165,6 +1165,7 @@ apps/netutils/netlib
 apps/netutils/dhcpc
 apps/netutitls/smtp
 apps/netutils/webclient
+apps/netutils/webclient_ng (the files with this license in their header)
 ==========================================
 
   Copyright (C) 2007, 2009, 2011, 2016 Gregory Nutt. All rights reserved.

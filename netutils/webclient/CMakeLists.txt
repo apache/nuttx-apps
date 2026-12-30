@@ -20,6 +20,6 @@
 #
 # ##############################################################################
 
-if(CONFIG_NETUTILS_WEBCLIENT AND CONFIG_NET_TCP)
+if(CONFIG_NETUTILS_WEBCLIENT_UIP)
   target_sources(apps PRIVATE webclient.c)
 endif()

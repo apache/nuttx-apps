@@ -1,0 +1,84 @@
+############################################################################
+# apps/netutils/webclient_ng/Kconfig
+#
+# SPDX-License-Identifier: Apache-2.0
+#
+# Licensed to the Apache Software Foundation (ASF) under one or more
+# contributor license agreements.  See the NOTICE file distributed with
+# this work for additional information regarding copyright ownership.  The
+# ASF licenses this file to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance with the
+# License.  You may obtain a copy of the License at
+#
+#   http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS, WITHOUT
+# WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.  See the
+# License for the specific language governing permissions and limitations
+# under the License.
+#
+############################################################################
+
+#
+# For a description of the syntax of this configuration file,
+# see the file kconfig-language.txt in the NuttX tools repository.
+#
+
+# The other options are in netutils/webclient/Kconfig, because both
+# implementations use them.
+
+if NETUTILS_WEBCLIENT_NG
+
+config WEBCLIENT_MAXHEADERS
+	int "Max size of the header"
+	default 65536
+	range 0 2147483647
+	---help---
+		The most bytes that the header of an answer can have, with all
+		its lines.  After that the request fails with E2BIG.  A single
+		line can be longer than WEBCLIENT_MAXHTTPLINE, if the library
+		does not need its value.  The memory for a request does not
+		depend on this number.  0 means no limit.
+
+config WEBCLIENT_PROXY
+	bool "Support for a proxy"
+	default y
+	---help---
+		Requests through an HTTP proxy, https in a tunnel through it, and
+		tunnels for an application (WEBCLIENT_FLAG_TUNNEL).
+		Without this option the library is about 300 bytes smaller, and a
+		request with a proxy fails with ENOTSUP.
+
+config WEBCLIENT_TLS
+	bool "Support for https"
+	default CRYPTO_MBEDTLS || CRYPTO_WOLFSSL
+	---help---
+		The library has no TLS of its own: the application gives it an
+		implementation (struct webclient_tls_ops).  This is on by default
+		if the configuration has a TLS library that can be used for one.
+		If yours is not a part of nuttx-apps, set it.
+		Without this option the library is about 440 bytes smaller, and a
+		request with https fails with ENOTSUP.
+
+config WEBCLIENT_NONBLOCKING
+	bool "Support for requests that do not block"
+	default y
+	---help---
+		WEBCLIENT_FLAG_NON_BLOCKING, for an application that waits for
+		more than the server in one thread.
+		Without this option the library is about 150 bytes smaller, and a
+		request with this flag fails with ENOTSUP.
+
+config WEBCLIENT_UPLOAD
+	bool "Support for sending data"
+	default y
+	---help---
+		Requests with a body, such as POST and PUT with data.
+		Without this option the library is about 280 bytes smaller, and a
+		request with a body fails with ENOTSUP.  It also does not write
+		"Content-Length: 0" then: a POST without data is still possible,
+		but some servers need this line, and the application has to give
+		it as one of its headers.
+
+endif # NETUTILS_WEBCLIENT_NG

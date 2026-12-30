@@ -25,16 +25,46 @@
 #
 
 config NETUTILS_WEBCLIENT
-	bool "uIP web client"
+	bool "Web client"
 	default n
 	depends on NET_TCP
 	select LIBC_NETDB
 	select NET_SOCKOPTS
 	select NETUTILS_NETLIB_GENERICURLPARSER
 	---help---
-		Enable support for the uIP web client.
+		Enable support for a web client.  The interface is in
+		netutils/webclient.h.
 
 if NETUTILS_WEBCLIENT
+
+choice
+	prompt "Implementation of the web client"
+	default NETUTILS_WEBCLIENT_NG
+	---help---
+		Both have the same functions, so the source of an application
+		does not depend on this choice.
+
+config NETUTILS_WEBCLIENT_NG
+	bool "Web client in small parts"
+	---help---
+		A web client in several files with small functions
+		(netutils/webclient_ng).  One parser reads all of the answer.  It
+		has no sockets and allocates no memory, so that unit tests can
+		run it alone.
+
+		An answer that does not follow RFC 9112 is an error, for example
+		one with two different lengths.
+
+config NETUTILS_WEBCLIENT_UIP
+	bool "uIP web client (deprecated)"
+	---help---
+		The web client that began with the one of uIP
+		(netutils/webclient).
+
+		Deprecated: use the other one.  This one is still here for
+		applications that depend on a difference between them.
+
+endchoice
 
 config NSH_WGET_USERAGENT
 	string "wget User Agent"
@@ -43,21 +73,36 @@ config NSH_WGET_USERAGENT
 config WEBCLIENT_TIMEOUT
 	int "Request and receive timeouts"
 	default 10
+	range 0 2147483
+	---help---
+		In seconds.  0 means no timeout.
 
 config WEBCLIENT_MAXHTTPLINE
 	int "Max http line size"
 	default 200
+	range 28 65535
+
+config WEBCLIENT_MAXREDIRECT
+	int "Max number of redirections"
+	default 50
+	range 0 1000000
+	---help---
+		How many redirections a request follows.  After that it fails
+		with ELOOP.  0 leaves out the code for them, about 700 bytes.
 
 config WEBCLIENT_MAXMIMESIZE
 	int "Max mime size"
 	default 32
+	range 1 65535
 
 config WEBCLIENT_MAXHOSTNAME
 	int "Max host name size"
 	default 40
+	range 16 65535
 
 config WEBCLIENT_MAXFILENAME
 	int "Max file name size"
 	default 100
+	range 2 65535
 
 endif
