@@ -1,0 +1,72 @@
+############################################################################
+# apps/testing/net/webclient/Kconfig
+#
+# SPDX-License-Identifier: Apache-2.0
+#
+# Licensed to the Apache Software Foundation (ASF) under one or more
+# contributor license agreements.  See the NOTICE file distributed with
+# this work for additional information regarding copyright ownership.  The
+# ASF licenses this file to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance with the
+# License.  You may obtain a copy of the License at
+#
+#   http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS, WITHOUT
+# WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.  See the
+# License for the specific language governing permissions and limitations
+# under the License.
+#
+############################################################################
+#
+# For a description of the syntax of this configuration file,
+# see the file kconfig-language.txt in the NuttX tools repository.
+#
+
+config TESTING_WEBCLIENT
+	tristate "Web client test"
+	default n
+	depends on TESTING_CMOCKA && NETUTILS_WEBCLIENT_NG
+	depends on NET_IPv4 && NET_LOOPBACK && NET_TCPBACKLOG
+	depends on NET_SOLINGER
+	depends on !DISABLE_PTHREAD
+	select WEBCLIENT_TLS
+	---help---
+		Test the web client of netutils/webclient_ng and its private
+		functions (cmocka_webclient).  Most cases use a scripted
+		connection in place of TLS: it gives exactly chosen
+		pieces of an answer to the library and keeps the request, without
+		any network.  The others use a small server of the program on the
+		loopback device.  Nothing outside of the device is needed.
+
+		The loopback device needs the address 127.0.0.1, and each of the
+		about 40 connections stays for CONFIG_NET_TCP_WAIT_TIMEOUT: set
+		CONFIG_NET_TCP_ALLOC_CONNS and CONFIG_NET_ALLOC_DEVIF_CALLBACKS
+		to 1, or their preallocated numbers high enough.
+
+		CONFIG_WEBCLIENT_MAXHTTPLINE must be at least 64, and
+		CONFIG_WEBCLIENT_MAXHEADERS must be 0 or at least 16384, because
+		some answers of the tests have long lines and long headers.
+
+if TESTING_WEBCLIENT
+
+config TESTING_WEBCLIENT_FULL
+	bool "All cuts and changes of the answers"
+	default n
+	---help---
+		Split each answer at each position, and change each byte of the
+		ones for the parser.  This is the complete set, and takes more
+		than a minute on a small device.  Without it the same tests use
+		only some positions.  The tests on a computer in
+		testing/net/webclient/host always use the complete set.
+
+config TESTING_WEBCLIENT_PRIORITY
+	int "Task priority"
+	default 100
+
+config TESTING_WEBCLIENT_STACKSIZE
+	int "Stack size"
+	default 16384
+
+endif
