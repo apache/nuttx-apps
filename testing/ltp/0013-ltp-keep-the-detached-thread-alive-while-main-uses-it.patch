@@ -1,0 +1,124 @@
+From: Marco Casaroli <marco.casaroli@gmail.com>
+Date: Wed, 30 Dec 2026 11:00:00 +0100
+Subject: [PATCH] ltp: keep the detached thread alive while main uses its ID
+
+pthread_attr_setdetachstate/2-1 and pthread_join/speculative/6-1 create a
+detached thread that exits at once, and expect EINVAL from pthread_detach()
+and pthread_join() for its ID.  The lifetime of this ID ends when the thread
+ends.  When the thread ends first, the calls return ESRCH and the test fails.
+
+Block the thread on a semaphore until the calls are done.  In 2-1 call
+pthread_detach() first: it does not block if the thread is joinable by
+mistake.
+
+Signed-off-by: Marco Casaroli <marco.casaroli@gmail.com>
+---
+ .../interfaces/pthread_attr_setdetachstate/2-1.c      | 19 +++++++++++++++++--
+ .../interfaces/pthread_join/speculative/6-1.c         | 16 ++++++++++++++++
+ 2 files changed, 33 insertions(+), 2 deletions(-)
+
+diff --git a/testcases/open_posix_testsuite/conformance/interfaces/pthread_attr_setdetachstate/2-1.c b/testcases/open_posix_testsuite/conformance/interfaces/pthread_attr_setdetachstate/2-1.c
+index bda3831..49c25a9 100644
+--- a/testcases/open_posix_testsuite/conformance/interfaces/pthread_attr_setdetachstate/2-1.c
++++ b/testcases/open_posix_testsuite/conformance/interfaces/pthread_attr_setdetachstate/2-1.c
+@@ -23,10 +23,17 @@
+ #include <pthread.h>
+ #include <stdio.h>
+ #include <errno.h>
++#include <semaphore.h>
+ #include "posixtest.h"
+ 
++static sem_t sem;
++
+ static void *a_thread_func()
+ {
++	/* The ID of a detached thread is valid only until the thread ends:
++	 * stay alive while main uses it. */
++	while (sem_wait(&sem) == -1 && errno == EINTR)
++		;
+ 
+ 	pthread_exit(0);
+ 	return NULL;
+@@ -51,6 +58,11 @@ int main(void)
+ 		return PTS_UNRESOLVED;
+ 	}
+ 
++	if (sem_init(&sem, 0, 0) != 0) {
++		perror("Cannot initialize semaphore\n");
++		return PTS_UNRESOLVED;
++	}
++
+ 	/* Create a new thread passing it the new attribute object */
+ 	if (pthread_create(&new_th, &new_attr, a_thread_func, NULL) != 0) {
+ 		perror("Error creating thread\n");
+@@ -59,20 +71,23 @@ int main(void)
+ 
+ 	/* If pthread_join() or pthread_detach fail, that means that the
+ 	 * test fails as well. */
+-	ret_val = pthread_join(new_th, NULL);
++	ret_val = pthread_detach(new_th);
+ 
+ 	if (ret_val != EINVAL) {
+ 		printf("Test FAILED\n");
+ 		return PTS_FAIL;
+ 	}
+ 
+-	ret_val = pthread_detach(new_th);
++	ret_val = pthread_join(new_th, NULL);
+ 
+ 	if (ret_val != EINVAL) {
+ 		printf("Test FAILED\n");
+ 		return PTS_FAIL;
+ 	}
+ 
++	/* Let the thread end */
++	sem_post(&sem);
++
+ 	printf("Test PASSED\n");
+ 	return PTS_PASS;
+ }
+diff --git a/testcases/open_posix_testsuite/conformance/interfaces/pthread_join/speculative/6-1.c b/testcases/open_posix_testsuite/conformance/interfaces/pthread_join/speculative/6-1.c
+index 0a48139..9a9c617 100644
+--- a/testcases/open_posix_testsuite/conformance/interfaces/pthread_join/speculative/6-1.c
++++ b/testcases/open_posix_testsuite/conformance/interfaces/pthread_join/speculative/6-1.c
+@@ -33,10 +33,18 @@
+ #include <stdio.h>
+ #include <unistd.h>
+ #include <errno.h>
++#include <semaphore.h>
+ #include "posixtest.h"
+ 
++static sem_t sem;
++
+ static void *a_thread_func()
+ {
++	/* The ID of a detached thread is valid only until the thread ends:
++	 * stay alive while main uses it. */
++	while (sem_wait(&sem) == -1 && errno == EINTR)
++		;
++
+ 	pthread_exit(0);
+ 	return NULL;
+ }
+@@ -47,6 +55,11 @@ int main(void)
+ 	pthread_attr_t attr;
+ 	int ret;
+ 
++	if (sem_init(&sem, 0, 0) != 0) {
++		perror("Error initializing semaphore\n");
++		return PTS_UNRESOLVED;
++	}
++
+ 	pthread_attr_init(&attr);
+ 	pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+ 
+@@ -62,6 +75,9 @@ int main(void)
+ 		return PTS_FAIL;
+ 	}
+ 
++	/* Let the thread end */
++	sem_post(&sem);
++
+ 	printf("Test PASSED\n");
+ 	return PTS_PASS;
+ }
