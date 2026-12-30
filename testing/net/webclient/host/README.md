@@ -76,6 +76,20 @@ again after a change.
 | `coverage` | 99.7 % of the lines, 97.1 % of the branches |
 | `https` | 36 of 36 |
 
+### Proofs
+
+They are about `webclient_parser.c` only. With CBMC 6.11.0, all of them pass
+for a line of 28 bytes: from any valid state of the parser, one more byte leads
+to a valid state again or to an error, without an access outside of an object
+and without the undefined behavior that CBMC checks. So this is true for an
+answer of any length, if the data comes byte by byte.
+
+The same is true for a line of 200 bytes, the default. There, two of the proofs
+need about 21 GB of memory. Only the proofs for two bytes in one call, and for
+the numbers, were not done with 200 bytes. `../cbmc/run.sh` has the details,
+and what the proofs do not show. The other files of the library have
+no proofs.
+
 ### Memory
 
 With `-Os`, next to the numbers of `netutils/webclient`, the current client
