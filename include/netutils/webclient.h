@@ -148,7 +148,7 @@
  *   arg    - User argument passed to callback.
  *
  * Note: changing buffer address and/or size is only allowed for HTTP 1.0.
- * It's not allowed for HTTP 1.1.
+ * It's not allowed for HTTP 1.1. The new buffer cannot be NULL or empty.
  */
 
 typedef void (*wget_callback_t)(FAR char **buffer, int offset,
@@ -235,6 +235,21 @@ struct webclient_conn_s;
 
 struct webclient_tls_ops
 {
+  /* connect: Make a TLS connection to a server
+   *
+   * After a success *connp is the connection, for the other methods.
+   *
+   * With WEBCLIENT_FLAG_NON_BLOCKING this method can return -EAGAIN,
+   * -EINPROGRESS or -EALREADY while the connection is not ready.
+   * It can already set *connp then.  webclient_get_poll_info() gives this
+   * value to get_poll_info, and the next webclient_perform() calls connect
+   * again with it.
+   *
+   * After any other error, and after each error without
+   * WEBCLIENT_FLAG_NON_BLOCKING, there is no connection: the method has to
+   * free it, and close is not called.
+   */
+
   CODE int (*connect)(FAR void *ctx,
                       FAR const char *hostname, FAR const char *port,
                       unsigned int timeout_second,
@@ -367,6 +382,8 @@ struct webclient_context
    *   url              - A pointer to a string containing the full URL.
    *                      (e.g., http://www.nutt.org/index.html, or
    *                       http://192.168.23.1:80/index.html)
+   *                      It is not used any more after the first call of
+   *                      webclient_perform().
    *   proxy            - A pointer to a string containing the proxy string.
    *                      (e.g., http://myproxy:1080)
    *                      NULL means no proxy. This is the default.

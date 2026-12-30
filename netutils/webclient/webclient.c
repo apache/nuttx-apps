@@ -107,9 +107,9 @@
 #  define CONFIG_WEBCLIENT_TIMEOUT 10
 #endif
 
-#ifndef CONFIG_WEBCLIENT_MAX_REDIRECT
+#ifndef CONFIG_WEBCLIENT_MAXREDIRECT
 /* The default value 50 is taken from curl's --max-redirs option. */
-#  define CONFIG_WEBCLIENT_MAX_REDIRECT 50
+#  define CONFIG_WEBCLIENT_MAXREDIRECT 50
 #endif
 
 #define HTTPSTATUS_NONE            0
@@ -2318,7 +2318,7 @@ int webclient_perform(FAR struct webclient_context *ctx)
                         }
 
                       ws->nredirect++;
-                      if (ws->nredirect > CONFIG_WEBCLIENT_MAX_REDIRECT)
+                      if (ws->nredirect > CONFIG_WEBCLIENT_MAXREDIRECT)
                         {
                           nerr("ERROR: too many redirects (%u)\n",
                                ws->nredirect);

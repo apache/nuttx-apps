@@ -24,8 +24,6 @@ include $(APPDIR)/Make.defs
 
 # Web client library
 
-ifeq ($(CONFIG_NET_TCP),y)
 CSRCS = webclient.c
-endif
 
 include $(APPDIR)/Application.mk

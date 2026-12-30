@@ -20,6 +20,6 @@
 #
 ############################################################################
 
-ifneq ($(CONFIG_NETUTILS_WEBCLIENT),)
+ifneq ($(CONFIG_NETUTILS_WEBCLIENT_UIP),)
 CONFIGURED_APPS += $(APPDIR)/netutils/webclient
 endif
