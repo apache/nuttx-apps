@@ -1,0 +1,160 @@
+# Changes of the library that mutants.py makes and that no test finds,
+# because they are no error.  For each one there are three lines: the file,
+# the function and the line of code; the changed line; the reason.  A line
+# that is in the function twice has an entry for each change.
+
+webclient.c: webclient_static_body_func: return 0;
+return 1;
+The caller only looks for a negative value.
+
+webclient.c: wget_own_path: return 0;
+return 1;
+The caller only looks for a negative value.
+
+webclient.c: wget_init: if (ws->buflen <= 0)
+if (ws->buflen <= 1)
+A request never fits in one byte: this is the same error, but before the URL is looked at.
+
+webclient.c: wget_init: (uintptr_t)ws->path - (uintptr_t)ws->buffer < ws->buflen)
+(uintptr_t)ws->path - (uintptr_t)ws->buffer <= ws->buflen)
+A path directly behind the buffer is copied too.  This only needs memory.
+
+webclient.c: wget_init: if (size > ws->buflen)
+if (size >= ws->buflen)
+Both have the same value then.
+
+webclient.c: wget_init: if (ret < 0)
+if (ret <= 0)
+The function returns 0 after this anyway.
+
+webclient.c: wget_init: if (ret > 0 && (size_t)ret >= size)
+if (ret >= 0 && (size_t)ret >= size)
+The size is at least 1, so 0 is never too long.
+
+webclient.c: wget_get_body: if (size > ws->body_left)
+if (size >= ws->body_left)
+Both have the same value then.
+
+webclient.c: state_send: if (ssz < 0)
+if (ssz <= 0)
+Nothing was sent, and 0 is returned: the same state tries it again in both cases.
+
+webclient.c: webclient_set_defaults: ctx->protocol_version = WEBCLIENT_PROTOCOL_VERSION_HTTP_1_0;
+;
+HTTP/1.0 is 0 in the enumeration, and memset() has written this before.
+
+webclient_conn.c: get_address: return 0;
+return 1;
+The caller only looks for a negative value.
+
+webclient_conn.c: get_address: return 0;
+return 1;
+The caller only looks for a negative value.
+
+webclient_conn.c: wait_socket: if (timeout > 0)
+if (timeout >= 0)
+For a timeout of 0 the calculation has the result 0 too.
+
+webclient_conn.c: wait_socket: left   = passed < (uint32_t)timeout ? timeout - (int)passed : 0;
+left   = passed <= (uint32_t)timeout ? timeout - (int)passed : 0;
+If both are the same, the difference is 0 too.
+
+webclient_conn.c: wait_again: return 1;
+return 2;
+The caller goes on for each positive value.
+
+webclient_conn.c: transfer: while (ret > 0);
+while (ret >= 0);
+The result is not 0 here: 1 to go on, or a negative value.
+
+webclient_conn.c: end_connect: if (ret > 0)
+if (ret >= 0)
+The function has already returned for 0.
+
+webclient_conn.c: webclient_open_socket: flags = fcntl(conn->sockfd, F_GETFL, 0);
+flags = fcntl(conn->sockfd, F_GETFL, 1);
+F_GETFL does not use the argument (POSIX).
+
+webclient_conn.c: webclient_connect: return end_connect(sockfd, 0, 0);
+return end_connect(sockfd, 1, 0);
+The start is not used if the timeout is 0.
+
+webclient_conn.c: webclient_connect: return 0;
+return 1;
+The caller only looks for a negative value.
+
+webclient_conn.c: webclient_connect_tunnel: return 0;
+return 1;
+The caller only looks for a negative value.
+
+webclient_parser.c: line_put: return 1;
+return 2;
+The caller only looks for 0 and for a negative value.
+
+webclient_parser.c: parse_number: return 0;
+return 1;
+The caller only looks for a negative value.
+
+webclient_parser.c: parse_header: if (colon > p->line && is_space(*(colon - 1)))
+if (colon >= p->line && is_space(*(colon - 1)))
+With an empty name this reads the byte before the line.  That is the member 'truncated', 0 or 1, and so never a space.
+
+webclient_parser.c: parse_byte: break;
+;
+After the status line the next case only acts on an empty line, and an empty status line was an error.
+
+webclient_parser.c: parse_byte: break;
+;
+This is the last case.
+
+webclient_parser.c: parse_body: if (len > p->left)
+if (len >= p->left)
+Both have the same value then.
+
+webclient_request.c: put: if (len >= ws->buflen - ws->send_len)
+if (len > ws->buflen - ws->send_len)
+A text that fills the buffer also makes send_len equal to buflen, which is the mark for an error.
+
+webclient_url.c: parse_scheme: return len < 4 || len > 5 || strncasecmp(src, "https", len) != 0 ?
+return len < 4 || len > 6 || strncasecmp(src, "https", len) != 0 ?
+A scheme with 6 characters is not equal to "https" either.
+
+webclient_url.c: parse_scheme: -ENOTSUP : 0;
+-ENOTSUP : 1;
+The caller only looks for a negative value.
+
+webclient_url.c: remove_dot_segments: memmove(dest, src, len + 1);
+memmove(dest, src, len + 2);
+The additional byte goes to the place of the next segment, or of the rest, which replaces it.
+
+webclient_url.c: webclient_parse_proxy: return ret < 0 ? ret : -EINVAL;
+return ret <= 0 ? ret : -EINVAL;
+The function has already gone on for 0.
+
+webclient_url.c: webclient_parse_proxy: return *path != '\0' || proxy->https ? -ENOTSUP : 0;
+return *path != '\0' || proxy->https ? -ENOTSUP : 1;
+The caller only looks for a negative value.
+
+webclient_url.c: webclient_copy_path: if (len + n >= size)
+if (len + n > size)
+The text still fits without its end, and the check behind the loop finds that.
+
+webclient_url.c: webclient_follow_location: ret = 0;
+ret = 1;
+The value is only compared with 0, and replaced after that.
+
+webclient_url.c: webclient_follow_location: if (ret < 0)
+if (ret <= 0)
+The Location has no path and no query, so the old path stays.  RFC 3986 5.2.2 does not remove dot segments from it then.
+
+webclient_compat.c: wget_strcpy: dest[len] = '\0';
+;
+The caller always appends something that ends with a NUL: urlencode() writes one.
+
+webclient_compat.c: wget_urlencode_strcpy: d_len = urlencode_len(src, len);
+;
+urlencode() does not read this value, it only writes it.
+
+webclient_compat.c: web_posts_str: wlen    = *size;
+;
+web_post_str() does not read this value, it only writes it.
