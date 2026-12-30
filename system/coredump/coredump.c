@@ -34,12 +34,18 @@
 #include <elf.h>
 #include <fcntl.h>
 #include <getopt.h>
+#include <stdint.h>
 #include <stdio.h>
+#include <time.h>
+#include <unistd.h>
+#include <sys/param.h>
 
 #include <nuttx/binfmt/binfmt.h>
 #include <nuttx/streams.h>
 #include <nuttx/sched.h>
 #include <nuttx/coredump.h>
+
+#include <limits.h>
 
 /****************************************************************************
  * Pre-processor Definitions
@@ -64,12 +70,12 @@ typedef CODE void (*dumpfile_cb_t)(FAR char *path, FAR const char *filename,
  * Private Data
  ****************************************************************************/
 
-#ifdef CONFIG_BOARD_MEMORY_RANGE
-static struct memory_region_s g_memory_region[] =
-  {
-    CONFIG_BOARD_MEMORY_RANGE
-  };
-#endif
+static FAR const char * const g_levelname[] =
+{
+  "full",
+  "threads",
+  "current"
+};
 
 /****************************************************************************
  * Private Functions
@@ -377,19 +383,35 @@ blkfd_err:
  * coredump_now
  ****************************************************************************/
 
-static int coredump_now(int pid, FAR char *filename)
+static int coredump_now(FAR char *filename, int pid, bool hex,
+                        uint32_t level)
 {
   FAR struct lib_stdoutstream_s *outstream;
   FAR struct lib_hexdumpstream_s *hstream;
 #ifdef CONFIG_BOARD_COREDUMP_COMPRESSION
   FAR struct lib_lzfoutstream_s *lstream;
 #endif
+  char path[PATH_MAX];
   FAR void *stream;
   FAR FILE *file;
   int logmask;
+  int ret;
 
   if (filename != NULL)
     {
+      struct stat sb;
+
+      if (stat(filename, &sb) == 0 && S_ISDIR(sb.st_mode))
+        {
+          struct timespec ts;
+
+          clock_gettime(CLOCK_REALTIME, &ts);
+          snprintf(path, sizeof(path), "%s/%d-%jx.core",
+                   filename, pid < 0 ? getpid() : pid,
+                   (uintmax_t)ts.tv_sec);
+          filename = path;
+        }
+
       file = fopen(filename, "w");
       if (file == NULL)
         {
@@ -410,12 +432,8 @@ static int coredump_now(int pid, FAR char *filename)
 
   if (hstream == NULL)
     {
-      if (filename != NULL)
-        {
-          fclose(file);
-        }
-
-      return -ENOMEM;
+      ret = -ENOMEM;
+      goto err;
     }
 
 #ifdef CONFIG_BOARD_COREDUMP_COMPRESSION
@@ -431,7 +449,7 @@ static int coredump_now(int pid, FAR char *filename)
   /* Initialize hex output stream */
 
   lib_stdoutstream(outstream, file);
-  if (file == stdout)
+  if (file == stdout || hex)
     {
       lib_hexdumpstream(hstream, (FAR void *)outstream);
       stream = hstream;
@@ -450,28 +468,24 @@ static int coredump_now(int pid, FAR char *filename)
 
 #endif
 
-  /* Do core dump */
-
-#ifdef CONFIG_BOARD_MEMORY_RANGE
-  coredump(g_memory_region, stream, pid);
-#else
-  coredump(NULL, stream, pid);
-#endif
+  ret = coredump(NULL, stream, pid, level);
 
   setlogmask(logmask);
-#  ifdef CONFIG_BOARD_COREDUMP_COMPRESSION
+#ifdef CONFIG_BOARD_COREDUMP_COMPRESSION
   printf("Coredump finish (Compression Enabled).\n");
-#  else
+#else
   printf("Coredump finish.\n");
-#  endif
+#endif
 
   free(hstream);
+
+err:
   if (filename != NULL)
     {
       fclose(file);
     }
 
-  return 0;
+  return ret;
 }
 
 /****************************************************************************
@@ -483,7 +497,9 @@ static void usage(FAR const char *progname, int exitcode)
   fprintf(stderr, "%s [option]:\n", progname);
   fprintf(stderr, "Default usage, will coredump directly\n");
   fprintf(stderr, "\t -p, --pid <pid>, Default, all thread\n");
-  fprintf(stderr, "\t -f, --filename <filename>, Default stdout\n");
+  fprintf(stderr, "\t -f, --filename <file or dir>, Default stdout\n");
+  fprintf(stderr, "\t -x, --hex, force hex output\n");
+  fprintf(stderr, "\t -l, --level <current|threads|full>\n");
 
 #ifdef CONFIG_SYSTEM_COREDUMP_RESTORE
   fprintf(stderr, "Second usage, will restore coredump"
@@ -512,12 +528,16 @@ int main(int argc, FAR char *argv[])
 #endif
   char *name = NULL;
   int pid = INVALID_PROCESS_ID;
+  uint32_t level = COREDUMP_LEVEL_FULL;
+  bool hex = false;
   int ret;
 
   struct option options[] =
     {
       {"pid", 1, NULL, 'p'},
       {"filename", 1, NULL, 'f'},
+      {"hex", 0, NULL, 'x'},
+      {"level", 1, NULL, 'l'},
 #ifdef CONFIG_SYSTEM_COREDUMP_RESTORE
       {"savepath", 1, NULL, 's'},
       {"maxfile", 1, NULL, 'm'},
@@ -525,7 +545,7 @@ int main(int argc, FAR char *argv[])
       {"help", 0, NULL, 'h'}
     };
 
-  while ((ret = getopt_long(argc, argv, "p:f:s:m:h", options, NULL))
+  while ((ret = getopt_long(argc, argv, "p:f:s:m:xl:h", options, NULL))
          != ERROR)
     {
       switch (ret)
@@ -535,6 +555,30 @@ int main(int argc, FAR char *argv[])
             break;
           case 'f':
             name = optarg;
+            break;
+          case 'x':
+            hex = true;
+            break;
+          case 'l':
+            {
+              size_t i;
+
+              for (i = 0; i < nitems(g_levelname); i++)
+                {
+                  if (strcmp(optarg, g_levelname[i]) == 0)
+                    {
+                      level = i;
+                      break;
+                    }
+                }
+
+              if (i == nitems(g_levelname))
+                {
+                  fprintf(stderr, "Invalid level: %s\n", optarg);
+                  return EXIT_FAILURE;
+                }
+            }
+
             break;
 #ifdef CONFIG_SYSTEM_COREDUMP_RESTORE
           case 's':
@@ -559,7 +603,7 @@ int main(int argc, FAR char *argv[])
   else
 #endif
     {
-      coredump_now(pid, name);
+      coredump_now(name, pid, hex, level);
     }
 
   return 0;
