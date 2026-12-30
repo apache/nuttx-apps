@@ -61,7 +61,9 @@ if(CONFIG_TESTING_LTP)
         -d ${LTP_UNPACK} <
         ${CMAKE_CURRENT_LIST_DIR}/0011-ltp-fix-the-proc.h-header-file-duplicate-inclusion.patch
         && patch -p1 -d ${LTP_UNPACK} <
-        ${CMAKE_CURRENT_LIST_DIR}/0012-ltp-fix-build-error.patch
+        ${CMAKE_CURRENT_LIST_DIR}/0012-ltp-fix-build-error.patch && patch -p1 -d
+        ${LTP_UNPACK} <
+        ${CMAKE_CURRENT_LIST_DIR}/0013-ltp-keep-the-detached-thread-alive-while-main-uses-it.patch
       DOWNLOAD_NO_PROGRESS true
       TIMEOUT 30)
 
