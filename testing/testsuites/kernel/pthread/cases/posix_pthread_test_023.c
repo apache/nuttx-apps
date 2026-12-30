@@ -44,9 +44,9 @@ static FAR void *test_nuttx_pthread_prio_thread(FAR void *arg)
  *
  * Description:
  *   Create a thread with explicit attributes of the policy and the
- *   priority, and return the result of pthread_create().  A thread that
- *   starts at a priority out of the range gets a normal priority, so that
- *   the join ends.
+ *   priority, and return the error of pthread_attr_setschedparam() or the
+ *   result of pthread_create().  A thread that starts at a priority out of
+ *   the range gets a normal priority, so that the join ends.
  *
  ****************************************************************************/
 
@@ -64,7 +64,13 @@ static int test_nuttx_pthread_prio_create(int policy, int priority)
   assert_int_equal(pthread_attr_setinheritsched(&attr,
                                                 PTHREAD_EXPLICIT_SCHED), 0);
   assert_int_equal(pthread_attr_setschedpolicy(&attr, policy), 0);
-  assert_int_equal(pthread_attr_setschedparam(&attr, &param), 0);
+
+  ret = pthread_attr_setschedparam(&attr, &param);
+  if (ret != 0)
+    {
+      pthread_attr_destroy(&attr);
+      return ret;
+    }
 
   ret = pthread_create(&thread, &attr, test_nuttx_pthread_prio_thread,
                        NULL);
@@ -91,7 +97,7 @@ static int test_nuttx_pthread_prio_create(int policy, int priority)
  *
  * Description:
  *   pthread_attr_setschedparam() refuses a priority that pthread_attr_t
- *   cannot hold, and pthread_create() refuses a priority that the policy
+ *   cannot hold.  It or pthread_create() refuses a priority that the policy
  *   does not take.  The lowest priority of the policy is taken.
  *
  ****************************************************************************/
