@@ -338,11 +338,21 @@ static bool inifile_read_variable(FAR struct inifile_state_s *priv,
 
       int nbytes = inifile_read_noncomment_line(priv);
 
-      /* Make sure that the line is non-NULL and that this is not the
-       * beginning of a new section
-       */
+      /* A blank line does not end the section, the end of the file does */
 
-      if (!nbytes || priv->line[0] == '[')
+      if (nbytes == 0)
+        {
+          if (priv->nextch == EOF)
+            {
+              return false;
+            }
+
+          continue;
+        }
+
+      /* Make sure that this is not the beginning of a new section */
+
+      if (priv->line[0] == '[')
         {
           return false;
         }
