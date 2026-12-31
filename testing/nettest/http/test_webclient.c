@@ -67,6 +67,18 @@
 
 #define TEST_CASE(...)  { __VA_ARGS__ }
 
+/* The two implementations of the client do not have the same result for all
+ * responses: the first one is for NETUTILS_WEBCLIENT_NG.  There, the end of
+ * the body is the end of the response, the space after the status can be
+ * missing, and Location only matters for a redirect.
+ */
+
+#ifdef CONFIG_NETUTILS_WEBCLIENT_NG
+#  define TEST_RESULT(ng, uip) (ng)
+#else
+#  define TEST_RESULT(ng, uip) (uip)
+#endif
+
 /****************************************************************************
  * Private Types
  ****************************************************************************/
@@ -144,7 +156,8 @@ static const struct test_case_s g_cases[] =
   TEST_CASE("HTTP/1.0 200 OK\r\n\r\nhello", "hello", 0, 200),
   TEST_CASE("HTTP/1.1 404 Not Found\r\n\r\nno", "no", 0, 404),
   TEST_CASE(STATUS_OK "Content-Length: 6\r\n\r\nhello", NULL, -EPROTO, 200),
-  TEST_CASE(STATUS_OK "Content-Length: 4\r\n\r\nhello", NULL, -EPROTO, 200),
+  TEST_CASE(STATUS_OK "Content-Length: 4\r\n\r\nhello", NULL,
+            TEST_RESULT(0, -EPROTO), 200),
   TEST_CASE(STATUS_OK "Content-Length: x\r\n\r\nhello", NULL, -EINVAL, 200),
   TEST_CASE(STATUS_OK "Content-Length: -1\r\n\r\nhello", NULL, -EINVAL, 200),
   TEST_CASE(STATUS_OK "Content-Length: 5 5\r\n\r\nhello", NULL, -EINVAL,
@@ -152,7 +165,8 @@ static const struct test_case_s g_cases[] =
   TEST_CASE(STATUS_OK "Content-Length: \r\n\r\nhello", NULL, -EINVAL, 200),
   TEST_CASE(STATUS_OK "Content-Length: 99999999999999999999\r\n\r\nhello",
             NULL, -ERANGE, 200),
-  TEST_CASE(STATUS_OK "Content-Length:4\r\n\r\nhello", NULL, -EPROTO, 200),
+  TEST_CASE(STATUS_OK "Content-Length:4\r\n\r\nhello", NULL,
+            TEST_RESULT(0, -EPROTO), 200),
   TEST_CASE(STATUS_OK "CONTENT-LENGTH: \t 5 \t\r\n\r\nhello", "hello", 0,
             200),
 
@@ -161,7 +175,8 @@ static const struct test_case_s g_cases[] =
   TEST_CASE("", NULL, -ECONNABORTED, 0),
   TEST_CASE("HTTP/1.1 200", NULL, -ECONNABORTED, 0),
   TEST_CASE("HTTP/2.0 200 OK\r\n\r\n", NULL, -ECONNABORTED, 0),
-  TEST_CASE("HTTP/1.1 200\r\n\r\n", NULL, -EINVAL, 0),
+  TEST_CASE("HTTP/1.1 200\r\n\r\n", NULL, TEST_RESULT(0, -EINVAL),
+            TEST_RESULT(200, 0)),
   TEST_CASE("HTTP/1.1 OK\r\n\r\n", NULL, -EINVAL, 0),
   TEST_CASE("HTTP/1.1200 OK\r\n\r\n", NULL, -EINVAL, 0),
 
@@ -169,7 +184,8 @@ static const struct test_case_s g_cases[] =
 
   TEST_CASE(STATUS_OK "Server: x\r\n", NULL, -ECONNABORTED, 200),
   TEST_CASE(STATUS_OK "Server: x\n\r\n", NULL, -EPROTO, 200),
-  TEST_CASE(STATUS_OK "Server\r\n\r\n", NULL, -E2BIG, 200),
+  TEST_CASE(STATUS_OK "Server\r\n\r\n", NULL,
+            TEST_RESULT(-EPROTO, -E2BIG), 200),
   TEST_CASE(STATUS_OK "Transfer-Encoding: gzip\r\n\r\n", NULL, -EPROTO, 200),
 
   /* Chunks */
@@ -190,7 +206,8 @@ static const struct test_case_s g_cases[] =
   TEST_CASE(STATUS_OK CHUNKED "0x1\r\nx\r\n0\r\n\r\n", NULL, -EINVAL, 200),
   TEST_CASE(STATUS_OK CHUNKED "11111111111111111\r\n", NULL, -ERANGE, 200),
   TEST_CASE(STATUS_OK CHUNKED "1\r\nxy\r\n0\r\n\r\n", NULL, -EPROTO, 200),
-  TEST_CASE(STATUS_OK CHUNKED "1\r\nx\r\n0\r\n\r\nmore", NULL, -EPROTO, 200),
+  TEST_CASE(STATUS_OK CHUNKED "1\r\nx\r\n0\r\n\r\nmore", NULL,
+            TEST_RESULT(0, -EPROTO), 200),
 };
 
 /****************************************************************************
@@ -700,9 +717,11 @@ void test_webclient_longline(FAR void **state)
   static const struct test_line_s tests[] =
     {
       TEST_CASE("HTTP/1.1 200 ", "\r\n\r\n", -E2BIG, 0),
-      TEST_CASE("HTTP/1.1 200 ", "", -E2BIG, 0),
+      TEST_CASE("HTTP/1.1 200 ", "",
+                TEST_RESULT(-ECONNABORTED, -E2BIG), 0),
       TEST_CASE(STATUS_OK "X-Long: ", "\r\n\r\nx", 0, 1),
-      TEST_CASE(STATUS_OK "Location: https://a/", "\r\n\r\nx", -E2BIG, 1),
+      TEST_CASE(STATUS_OK "Location: https://a/", "\r\n\r\nx",
+                TEST_RESULT(0, -E2BIG), 1),
       TEST_CASE(STATUS_OK CHUNKED "1;", "\r\nx\r\n0\r\n\r\n", 0, 0),
       TEST_CASE(STATUS_OK CHUNKED "1\r\nx", "\r\n0\r\n\r\n", -EPROTO, 0),
       TEST_CASE(STATUS_OK CHUNKED "1\r\nx\r\n0\r\nX-Long: ", "\r\n\r\n", 0,
