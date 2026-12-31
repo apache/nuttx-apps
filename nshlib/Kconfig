@@ -1091,7 +1091,7 @@ config NSH_USBCONDEV
 		NSH console.  This should be set to the quoted name of a
 		read-/write-able USB driver.  Default: "/dev/ttyACM0".
 
-config USBDEV_MINOR
+config NSH_USBDEV_MINOR
 	int "USB serial console device minor number"
 	default 0
 	---help---
