@@ -27,6 +27,10 @@
 #include <nuttx/config.h>
 #include <unistd.h>
 #include <sys/boardctl.h>
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <errno.h>
 
 #include <lvgl/lvgl.h>
 #include <lvgl/demos/lv_demos.h>
@@ -46,15 +50,37 @@
  * Private Data
  ****************************************************************************/
 
+/* A signal handler may only set a flag; the loop thread polls it to stop. */
+
+static volatile sig_atomic_t g_lvgldemo_quit;
+
 /****************************************************************************
  * Private Functions
  ****************************************************************************/
 
+/* NuttX ignores unhandled signals; install handlers so kill can stop us. */
+
+static void lvgldemo_on_signal(int signo)
+{
+  g_lvgldemo_quit = 1;
+}
+
 #ifdef CONFIG_LV_USE_NUTTX_LIBUV
+static void lvgldemo_quit_check_cb(uv_check_t *handle)
+{
+  /* Loop thread: safe to call uv_stop() here. */
+
+  if (g_lvgldemo_quit)
+    {
+      uv_stop(handle->loop);
+    }
+}
+
 static void lv_nuttx_uv_loop(uv_loop_t *loop, lv_nuttx_result_t *result)
 {
   lv_nuttx_uv_t uv_info;
   void *data;
+  uv_check_t quit_check;
 
   uv_loop_init(loop);
 
@@ -67,7 +93,16 @@ static void lv_nuttx_uv_loop(uv_loop_t *loop, lv_nuttx_result_t *result)
 #endif
 
   data = lv_nuttx_uv_init(&uv_info);
+
+  uv_check_init(loop, &quit_check);
+  uv_check_start(&quit_check, lvgldemo_quit_check_cb);
+
   uv_run(loop, UV_RUN_DEFAULT);
+
+  uv_check_stop(&quit_check);
+  uv_close((uv_handle_t *)&quit_check, NULL);
+  uv_run(loop, UV_RUN_NOWAIT); /* run the close callback */
+
   lv_nuttx_uv_deinit(&data);
 }
 #endif
@@ -96,14 +131,29 @@ int main(int argc, FAR char *argv[])
 
 #ifdef CONFIG_LV_USE_NUTTX_LIBUV
   uv_loop_t ui_loop;
+
   lv_memzero(&ui_loop, sizeof(ui_loop));
 #endif
 
   if (lv_is_initialized())
     {
       LV_LOG_ERROR("LVGL already initialized! aborting.");
-      return -1;
+      return EXIT_FAILURE;
     }
+
+  if (signal(SIGTERM, lvgldemo_on_signal) == SIG_ERR)
+    {
+      fprintf(stderr, "signal(SIGTERM) failed: %d\n", errno);
+      return EXIT_FAILURE;
+    }
+
+  if (signal(SIGINT, lvgldemo_on_signal) == SIG_ERR)
+    {
+      fprintf(stderr, "signal(SIGINT) failed: %d\n", errno);
+      return EXIT_FAILURE;
+    }
+
+  g_lvgldemo_quit = 0;
 
   lv_init();
 
@@ -122,7 +172,7 @@ int main(int argc, FAR char *argv[])
   if (result.disp == NULL)
     {
       LV_LOG_ERROR("lv_demos initialization failure!");
-      return 1;
+      return EXIT_FAILURE;
     }
 
   if (!lv_demos_create(&argv[1], argc - 1))
@@ -137,9 +187,10 @@ int main(int argc, FAR char *argv[])
 #ifdef CONFIG_LV_USE_NUTTX_LIBUV
   lv_nuttx_uv_loop(&ui_loop, &result);
 #else
-  while (1)
+  while (!g_lvgldemo_quit)
     {
       uint32_t idle;
+
       idle = lv_timer_handler();
 
       /* Minimum sleep of 1ms */
@@ -153,5 +204,5 @@ demo_end:
   lv_nuttx_deinit(&result);
   lv_deinit();
 
-  return 0;
+  return EXIT_SUCCESS;
 }
