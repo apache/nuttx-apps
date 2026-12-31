@@ -7,6 +7,10 @@ webclient.c: webclient_static_body_func: return 0;
 return 1;
 The caller only looks for a negative value.
 
+webclient.c: wget_call_header: return ret < 0 ? ret : 0;
+return ret <= 0 ? ret : 0;
+Both are 0 for 0.
+
 webclient.c: wget_own_path: return 0;
 return 1;
 The caller only looks for a negative value.

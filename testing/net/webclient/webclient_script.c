@@ -50,6 +50,7 @@
 
 struct webclient_tls_connection
 {
+  FAR struct wct_script_s *script;  /* The argument of all functions */
   FAR const struct wct_answer_s *answer;
   size_t offset;
   size_t sent;
@@ -187,6 +188,7 @@ static int wct_connect(FAR void *ctx, FAR const char *hostname,
           return -ENOMEM;
         }
 
+      conn->script    = script;
       *connp          = conn;
       script->pending = conn;
       script->nconnect++;
@@ -242,6 +244,7 @@ static ssize_t wct_send(FAR void *ctx,
 {
   FAR struct wct_script_s *script = ctx;
 
+  script->nmisuse += conn->script != script;
   if (wct_again(script))
     {
       return -EAGAIN;
@@ -291,6 +294,7 @@ static ssize_t wct_recv(FAR void *ctx,
   FAR const struct wct_answer_s *answer = conn->answer;
   size_t left = answer->len - conn->offset;
 
+  script->nmisuse += conn->script != script;
   if (wct_again(script))
     {
       return -EAGAIN;
@@ -348,6 +352,7 @@ static int wct_close(FAR void *ctx,
 {
   FAR struct wct_script_s *script = ctx;
 
+  script->nmisuse += conn->script != script;
   script->nclose++;
   script->pending = NULL;
   wct_event(script, 'X', NULL, 0);
@@ -363,6 +368,9 @@ static int wct_get_poll_info(FAR void *ctx,
                              FAR struct webclient_tls_connection *conn,
                              FAR struct webclient_poll_info *info)
 {
+  FAR struct wct_script_s *script = ctx;
+
+  script->nmisuse += conn->script != script;
   info->fd    = 1234;
   info->flags = WEBCLIENT_POLL_INFO_WANT_READ;
   return 0;

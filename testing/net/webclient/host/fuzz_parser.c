@@ -153,6 +153,8 @@ static void feed(FAR struct webclient_parser_s *p, FAR struct result_s *r,
             FAKE_CHECK(ev.status == 101 ||
                        (ev.status >= 200 && ev.status <= 999));
             FAKE_CHECK(strlen(ev.data) == ev.len);
+            FAKE_CHECK(ev.value >= ev.data + 12);
+            FAKE_CHECK(ev.value + ev.valuelen == ev.data + ev.len);
             r->status = ev.status;
             r->hash   = mix(r->hash, ev.data, ev.len + 1);
             break;

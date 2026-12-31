@@ -250,7 +250,7 @@ static int parse_number(FAR const char **text, unsigned int base,
 static int parse_status(FAR struct webclient_parser_s *p,
                         FAR struct webclient_event_s *ev)
 {
-  FAR const char *line = p->line;
+  FAR char *line = p->line;
   unsigned int status = 0;
   int i;
 
@@ -305,11 +305,13 @@ static int parse_status(FAR struct webclient_parser_s *p,
       p->flags |= PARSER_NOBODY;
     }
 
-  p->state   = PARSER_HEADER;
-  ev->type   = WEBCLIENT_EVENT_STATUS;
-  ev->status = status;
-  ev->data   = line + (line[12] == ' ' ? 13 : 12);
-  ev->len    = strlen(ev->data);
+  p->state     = PARSER_HEADER;
+  ev->type     = WEBCLIENT_EVENT_STATUS;
+  ev->status   = status;
+  ev->data     = line;
+  ev->len      = p->len;
+  ev->value    = line + (line[12] == ' ' ? 13 : 12);
+  ev->valuelen = strlen(ev->value);
   return 0;
 }
 

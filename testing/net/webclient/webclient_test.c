@@ -111,6 +111,37 @@ struct wct_later_s
   char line[2][64];           /* What the last two calls got */
 };
 
+/* An application that gets the complete header, and changes the request
+ * after a redirection
+ */
+
+struct wct_change_s
+{
+  FAR struct webclient_context *ctx;
+  FAR struct wct_script_s *script;
+  webclient_header_callback_t next;
+  unsigned int status;        /* The one of the last status line */
+
+  /* What the callback does, once: at this line, or never if it is NULL */
+
+  FAR const char *at;
+  int ret;                    /* The result */
+  FAR const char *method;
+  unsigned int nheaders;
+  size_t bodylen;
+  FAR void *tls_ctx;
+};
+
+/* The request that it wants after the redirection */
+
+struct wct_second_s
+{
+  FAR const char *method;
+  unsigned int nheaders;
+  size_t bodylen;
+  FAR const char *length;     /* NULL: no Content-Length */
+};
+
 /* What the server does after a signal has interrupted connect() */
 
 enum wct_signal_e
@@ -358,6 +389,73 @@ static int wct_stop_sink(FAR char **buffer, int offset, int datend,
                          FAR int *buflen, FAR void *arg)
 {
   return -ENOSPC;
+}
+
+/****************************************************************************
+ * Name: wct_change_header
+ ****************************************************************************/
+
+static int wct_change_header(FAR const char *line, bool truncated,
+                             FAR void *arg)
+{
+  FAR struct wct_change_s *change = arg;
+  FAR struct webclient_context *ctx = change->ctx;
+
+  if (strncmp(line, "HTTP/1.", 7) == 0)
+    {
+      change->status = atoi(line + 9);
+    }
+
+  /* The status is already valid */
+
+  assert_int_equal(ctx->http_status, change->status);
+  change->next(line, truncated, change->script);
+  if (change->at == NULL || strcmp(line, change->at) != 0)
+    {
+      return 0;
+    }
+
+  change->at    = NULL;
+  ctx->method   = change->method;
+  ctx->nheaders = change->nheaders;
+  ctx->bodylen  = change->bodylen;
+  ctx->tls_ctx  = change->tls_ctx;
+  return change->ret;
+}
+
+/****************************************************************************
+ * Name: wct_begin_change
+ *
+ * Description:
+ *   Prepare a request with WEBCLIENT_FLAG_ALL_HEADERS and with the callback
+ *   wct_change_header(), which changes nothing yet.
+ *
+ ****************************************************************************/
+
+static FAR struct webclient_context *
+wct_begin_change(FAR struct wct_state_s *s, FAR struct wct_change_s *change,
+                 FAR const struct wct_answer_s *answers, int nanswers,
+                 bool nonblock)
+{
+  FAR struct webclient_context *ctx;
+
+  ctx = wct_begin(s, answers, nanswers, NULL);
+  s->script.nonblock = nonblock;
+  s->script.piece    = nonblock;
+  wct_prepare(ctx, &s->script, s->buffer, sizeof(s->buffer));
+
+  memset(change, 0, sizeof(*change));
+  change->ctx     = ctx;
+  change->script  = &s->script;
+  change->next    = ctx->header_callback;
+  change->method  = ctx->method;
+  change->tls_ctx = ctx->tls_ctx;
+
+  ctx->url                 = "https://a.test/";
+  ctx->flags              |= WEBCLIENT_FLAG_ALL_HEADERS;
+  ctx->header_callback     = wct_change_header;
+  ctx->header_callback_arg = change;
+  return ctx;
 }
 
 /****************************************************************************
@@ -1293,6 +1391,281 @@ static void test_redirect_long_header(FAR void **state)
 }
 
 /****************************************************************************
+ * Name: test_no_redirect
+ *
+ * Description:
+ *   With WEBCLIENT_FLAG_NO_REDIRECT a redirection is an answer like the
+ *   others, also without Location, or if that is longer than a line.
+ *
+ ****************************************************************************/
+
+static void test_no_redirect(FAR void **state)
+{
+  FAR struct wct_state_s *s = *state;
+  FAR struct webclient_context *ctx = &s->ctx;
+  struct wct_answer_s answers[3] =
+  {
+    WCT_ANSWER("HTTP/1.1 302 Found\r\nLocation: /x\r\n"
+               "Content-Length: 5\r\n\r\nmoved"),
+    WCT_ANSWER("HTTP/1.1 303 See Other\r\nTransfer-Encoding: chunked\r\n"
+               "\r\n5\r\nmoved\r\n0\r\n\r\n")
+  };
+
+  size_t len;
+  int i;
+
+  len = snprintf(s->text, sizeof(s->text),
+                 "HTTP/1.1 304 Not Modified\r\nLocation: /");
+  s->text[11] = '1';
+  memset(s->text + len, 'x', WCT_TOOLONG);
+  len += WCT_TOOLONG;
+  strlcpy(s->text + len, "\r\n\r\nmoved", 16);
+  answers[2].data = s->text;
+  answers[2].len  = strlen(s->text);
+
+  for (i = 0; i < 6; i++)
+    {
+      wct_begin(s, &answers[i / 2], 1, NULL);
+      s->script.nonblock = (i & 1) != 0;
+      wct_prepare(ctx, &s->script, s->buffer, sizeof(s->buffer));
+      ctx->url    = "https://a.test/";
+      ctx->flags |= WEBCLIENT_FLAG_NO_REDIRECT;
+      assert_int_equal(wct_perform(ctx, &s->script), 0);
+      assert_int_equal(ctx->http_status, i < 4 ? 302 + i / 2 : 301);
+      assert_string_equal(s->script.body, "moved");
+      assert_int_equal(s->script.nheaders, i < 2 ? 2 : 1);
+      assert_int_equal(s->script.ntruncated, i / 4);
+      assert_int_equal(s->script.nconnect, 1);
+    }
+}
+
+/****************************************************************************
+ * Name: test_all_headers
+ *
+ * Description:
+ *   With WEBCLIENT_FLAG_ALL_HEADERS the callback also gets the status line
+ *   and the empty line, of each final answer.
+ *
+ ****************************************************************************/
+
+static void test_all_headers(FAR void **state)
+{
+  static const struct wct_answer_s answers[] =
+  {
+    WCT_ANSWER("HTTP/1.1 100 Continue\r\nX-Test: 1\r\n\r\n"
+               "HTTP/1.1 200 OK\r\nX-Test: 2\r\nX-Fold: a\r\n b\r\n"
+               "Transfer-Encoding: chunked\r\n\r\n"
+               "5\r\nhello\r\n0\r\nX-Test: 3\r\n\r\n"),
+    WCT_ANSWER("HTTP/1.0 404\nX-Test: 1\r\n\r\nhello"),
+    WCT_ANSWER("HTTP/1.1 302 Found\r\nLocation: /x\r\n\r\nmoved"),
+    WCT_ANSWER(WCT_HELLO)
+  };
+
+  static const char * const headers[] =
+  {
+    "HTTP/1.1 200 OK\nX-Test: 2\nX-Fold: a b\n"
+    "Transfer-Encoding: chunked\n\n",
+    "HTTP/1.0 404\nX-Test: 1\n\n",
+    "HTTP/1.1 302 Found\nLocation: /x\n\n"
+    "HTTP/1.1 200 OK\nContent-Length: 5\n\n"
+  };
+
+  FAR struct wct_state_s *s = *state;
+  FAR struct webclient_context *ctx;
+  struct wct_change_s change;
+  int n = WCT_MAX_REDIRECT > 0 ? 6 : 4;
+  int i;
+
+  for (i = 0; i < n; i++)
+    {
+      ctx = wct_begin_change(s, &change, &answers[i / 2], i < 4 ? 1 : 2,
+                             (i & 1) != 0);
+      assert_int_equal(wct_perform(ctx, &s->script), 0);
+      assert_string_equal(s->script.headers, headers[i / 2]);
+      assert_string_equal(s->script.body, "hello");
+      assert_int_equal(s->script.ntruncated, 0);
+    }
+
+  /* Without a callback there is nobody to get them */
+
+  ctx = wct_begin_change(s, &change, &answers[0], 1, false);
+  ctx->header_callback = NULL;
+  assert_int_equal(wct_perform(ctx, &s->script), 0);
+  assert_string_equal(s->script.body, "hello");
+
+  /* An error of the callback ends the request, at both lines */
+
+  for (i = 0; i < 2; i++)
+    {
+      ctx = wct_begin_change(s, &change, &answers[0], 1, false);
+      change.at  = i == 0 ? "HTTP/1.1 200 OK" : "";
+      change.ret = -ECANCELED;
+      assert_int_equal(wct_perform(ctx, &s->script), -ECANCELED);
+      assert_int_equal(s->script.nheaders, i == 0 ? 1 : 5);
+      assert_int_equal(s->script.bodylen, 0);
+
+      /* Another result changes nothing */
+
+      ctx = wct_begin_change(s, &change, &answers[0], 1, false);
+      change.at  = i == 0 ? "HTTP/1.1 200 OK" : "";
+      change.ret = 1;
+      assert_int_equal(wct_perform(ctx, &s->script), 0);
+      assert_string_equal(s->script.body, "hello");
+    }
+}
+
+/****************************************************************************
+ * Name: test_redirect_change
+ *
+ * Description:
+ *   With WEBCLIENT_FLAG_ALL_HEADERS the callback decides what the request
+ *   after a redirection is.
+ *
+ ****************************************************************************/
+
+static void test_redirect_change(FAR void **state)
+{
+  static const struct wct_answer_s answers[][2] =
+  {
+    {
+      WCT_ANSWER("HTTP/1.1 303 See Other\r\nLocation: /x\r\n"
+                 "X-Test: 1\r\n\r\n"),
+      WCT_ANSWER(WCT_HELLO)
+    },
+    {
+      WCT_ANSWER("HTTP/1.1 307 Temporary Redirect\r\nLocation: /x\r\n"
+                 "X-Test: 1\r\n\r\n"),
+      WCT_ANSWER(WCT_HELLO)
+    }
+  };
+
+  static const char * const headers[] =
+  {
+    "X-Test: 1", "Content-Type: text/plain"
+  };
+
+  /* The first one is what the request already has: it changes nothing */
+
+  static const struct wct_second_s changes[] =
+  {
+    {
+      "POST", 2, 4, "\r\nContent-Length: 4\r\n"
+    },
+    {
+      "GET", 1, 0, NULL
+    },
+    {
+      "PUT", 2, 0, "\r\nContent-Length: 0\r\n"
+    },
+    {
+      "POST", 0, 2, "\r\nContent-Length: 2\r\n"
+    }
+  };
+
+  FAR struct wct_state_s *s = *state;
+  FAR struct webclient_context *ctx;
+  struct wct_change_s change;
+  char line[32];
+  int i;
+
+  WCT_NEEDS_REDIRECT();
+  WCT_NEEDS_UPLOAD();
+
+  for (i = 0; i < 8 * nitems(changes); i++)
+    {
+      int n = i / 8;
+
+      ctx = wct_begin_change(s, &change, answers[i & 1], 2, (i & 2) != 0);
+      ctx->method   = "POST";
+      ctx->headers  = headers;
+      ctx->nheaders = 2;
+      webclient_set_static_body(ctx, "data", 4);
+
+      change.at       = (i & 4) != 0 ? "" : "Location: /x";
+      change.method   = changes[n].method;
+      change.nheaders = changes[n].nheaders;
+      change.bodylen  = changes[n].bodylen;
+      assert_int_equal(wct_perform(ctx, &s->script), 0);
+      assert_int_equal(s->script.nconnect, 2);
+      assert_string_equal(s->script.body, "hello");
+
+      snprintf(line, sizeof(line), "%s /x HTTP/1.1\r\n",
+               changes[n].method);
+      assert_int_equal(strncmp(s->script.request, line, strlen(line)), 0);
+      assert_int_equal(strstr(s->script.request, headers[0]) != NULL,
+                       changes[n].nheaders > 0);
+      assert_int_equal(strstr(s->script.request, headers[1]) != NULL,
+                       changes[n].nheaders > 1);
+      assert_int_equal(strstr(s->script.request, "Content-Length") != NULL,
+                       changes[n].length != NULL);
+      if (changes[n].length != NULL)
+        {
+          assert_non_null(strstr(s->script.request, changes[n].length));
+        }
+
+      assert_int_equal(strlen(strstr(s->script.request, "\r\n\r\n") + 4),
+                       changes[n].bodylen);
+    }
+
+  /* Without a callback, the rule for 303 is as without the flag */
+
+  ctx = wct_begin_change(s, &change, answers[0], 2, false);
+  ctx->header_callback = NULL;
+  ctx->method          = "POST";
+  webclient_set_static_body(ctx, "data", 4);
+  assert_int_equal(wct_perform(ctx, &s->script), 0);
+  assert_int_equal(strncmp(s->script.request, "GET /x ", 7), 0);
+}
+
+/****************************************************************************
+ * Name: test_redirect_tls_ctx
+ *
+ * Description:
+ *   The callback gives another TLS context for the next connection.  The
+ *   one that is open keeps its own until its end.
+ *
+ ****************************************************************************/
+
+static void test_redirect_tls_ctx(FAR void **state)
+{
+  static const struct wct_answer_s answers[] =
+  {
+    WCT_ANSWER("HTTP/1.1 302 Found\r\nLocation: https://b.test/x\r\n"
+               "X-Test: 1\r\n\r\n"),
+    WCT_ANSWER(WCT_HELLO)
+  };
+
+  FAR struct wct_state_s *s = *state;
+  FAR struct webclient_context *ctx;
+  FAR struct wct_script_s *other;
+  struct wct_change_s change;
+  int i;
+
+  WCT_NEEDS_REDIRECT();
+
+  other = malloc(sizeof(*other));
+  assert_non_null(other);
+  for (i = 0; i < 4; i++)
+    {
+      ctx = wct_begin_change(s, &change, &answers[0], 1, (i & 1) != 0);
+      wct_script_init(other, &answers[1], 1);
+      other->nonblock = s->script.nonblock;
+      change.at      = (i & 2) != 0 ? "" : "Location: https://b.test/x";
+      change.tls_ctx = other;
+      assert_int_equal(wct_perform(ctx, &s->script), 0);
+      assert_string_equal(s->script.last, "a.test:443");
+      assert_string_equal(s->script.body, "hello");
+      assert_int_equal(s->script.nconnect, 1);
+      assert_string_equal(other->last, "b.test:443");
+      assert_int_equal(other->nconnect, 1);
+      assert_int_equal(other->nclose, 1);
+      assert_int_equal(other->nmisuse, 0);
+    }
+
+  free(other);
+}
+
+/****************************************************************************
  * Name: test_errors
  *
  * Description:
@@ -1676,6 +2049,24 @@ static void test_callbacks_later(FAR void **state)
       assert_string_equal(later.line[0], later.line[1]);
       assert_string_equal(s->script.body, "hello");
 
+      /* The same for the status line and the empty line */
+
+      wct_begin(s, &answers[i & 1], 1, NULL);
+      s->script.nonblock = true;
+      s->script.piece    = piece;
+      wct_prepare(ctx, &s->script, s->buffer, sizeof(s->buffer));
+      memset(&later, 0, sizeof(later));
+      later.script             = &s->script;
+      ctx->url                 = "https://a.test/";
+      ctx->flags              |= WEBCLIENT_FLAG_ALL_HEADERS;
+      ctx->header_callback     = wct_later_header;
+      ctx->header_callback_arg = &later;
+      assert_int_equal(wct_perform(ctx, &s->script), 0);
+      assert_int_equal(later.ncalls, 8);
+      assert_string_equal(later.line[0], "");
+      assert_string_equal(later.line[1], "");
+      assert_string_equal(s->script.body, "hello");
+
       wct_begin(s, &answers[i & 1], 1, NULL);
       s->script.nonblock = true;
       s->script.piece    = piece;
@@ -1796,6 +2187,16 @@ static void test_without_nonblocking(FAR void **state)
 
 static void test_without_upload(FAR void **state)
 {
+#if defined(CONFIG_WEBCLIENT_TLS) && WCT_MAX_REDIRECT > 0
+  static const struct wct_answer_s answers[] =
+  {
+    WCT_ANSWER("HTTP/1.1 302 Found\r\nLocation: /x\r\n\r\n"),
+    WCT_ANSWER(WCT_HELLO)
+  };
+
+  struct wct_change_s change;
+#endif
+
   FAR struct wct_state_s *s = *state;
   FAR struct webclient_context *ctx;
   FAR const char *header = "Content-Length: 0";
@@ -1827,6 +2228,16 @@ static void test_without_upload(FAR void **state)
                              wct_old_sink, &s->script), -1);
   assert_int_equal(errno, ENOTSUP);
   wct_server_stop(&s->server);
+
+#if defined(CONFIG_WEBCLIENT_TLS) && WCT_MAX_REDIRECT > 0
+  /* The same if a callback asks for it after a redirection */
+
+  ctx = wct_begin_change(s, &change, answers, 2, false);
+  change.at      = "";
+  change.bodylen = 4;
+  assert_int_equal(wct_perform(ctx, &s->script), -ENOTSUP);
+  assert_int_equal(s->script.nconnect, 1);
+#endif
 }
 #endif
 
@@ -2606,6 +3017,7 @@ static void test_net_https_proxy(FAR void **state)
       ctx->proxy_headers  = &proxy_header;
       ctx->proxy_nheaders = 1;
       ctx->timeout_sec    = 11;
+      ctx->flags         |= WEBCLIENT_FLAG_ALL_HEADERS;
       assert_int_equal(webclient_perform(ctx), g_proxies[i].ret);
       wct_server_stop(&s->server);
       assert_int_equal(s->server.naccept, 1);
@@ -2618,6 +3030,11 @@ static void test_net_https_proxy(FAR void **state)
 
           assert_string_equal(s->script.body, "hello");
           assert_string_equal(s->script.last, "a.test");
+
+          /* The answer to CONNECT is not for the application */
+
+          assert_string_equal(s->script.headers,
+                              "HTTP/1.1 200 OK\nContent-Length: 5\n\n");
           assert_int_equal(strncmp(s->server.requests,
                                    "CONNECT a.test:443 HTTP/1.1\r\n", 29),
                            0);
@@ -2800,7 +3217,8 @@ static void test_net_tunnel_answers(FAR void **state)
 
   ctx = wct_begin_net(s, redirect, 2);
   strlcpy(strrchr(s->url, '/'), "", 2);
-  ctx->flags             |= WEBCLIENT_FLAG_TUNNEL;
+  ctx->flags             |= WEBCLIENT_FLAG_TUNNEL |
+                            WEBCLIENT_FLAG_ALL_HEADERS;
   ctx->method             = "CONNECT";
   ctx->proxy              = s->url;
   ctx->tunnel_target_host = "a.test";
@@ -2809,10 +3227,16 @@ static void test_net_tunnel_answers(FAR void **state)
   wct_server_stop(&s->server);
   assert_int_equal(s->server.naccept, 1);
   assert_int_equal(ctx->http_status, 302);
+  assert_string_equal(s->script.headers, "HTTP/1.1 302 Found\n"
+                      "Location: http://b.test/login\n\n");
+
+  /* The empty line comes before the tunnel */
 
   ctx = wct_begin_net(s, chunked, 1);
   strlcpy(strrchr(s->url, '/'), "", 2);
-  ctx->flags             |= WEBCLIENT_FLAG_TUNNEL;
+  ctx->flags             |= WEBCLIENT_FLAG_TUNNEL |
+                            WEBCLIENT_FLAG_ALL_HEADERS |
+                            WEBCLIENT_FLAG_NO_REDIRECT;
   ctx->method             = "CONNECT";
   ctx->proxy              = s->url;
   ctx->tunnel_target_host = "a.test";
@@ -2827,6 +3251,8 @@ static void test_net_tunnel_answers(FAR void **state)
 
   wct_server_stop(&s->server);
   assert_int_equal(ret, 0);
+  assert_string_equal(s->script.headers, "HTTP/1.1 200 OK\n"
+                      "Transfer-Encoding: chunked\nContent-Length: 5\n\n");
 }
 
 /****************************************************************************
@@ -2853,6 +3279,10 @@ int main(int argc, FAR char *argv[])
     WCT_TEST(test_reason),
     WCT_TEST(test_redirect_limit),
     WCT_TEST(test_redirect_long_header),
+    WCT_TEST(test_no_redirect),
+    WCT_TEST(test_all_headers),
+    WCT_TEST(test_redirect_change),
+    WCT_TEST(test_redirect_tls_ctx),
     WCT_TEST(test_errors),
     WCT_TEST(test_connect_later),
     WCT_TEST(test_abort),

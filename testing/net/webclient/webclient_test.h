@@ -158,7 +158,9 @@ struct wct_script_s
 
   int nconnect;
   int nclose;
-  int nmisuse;                /* Calls after an error or close */
+  int nmisuse;                /* Calls after an error or close, or with the
+                               * connection of another script
+                               */
   bool waited;                /* EAGAIN was already returned */
   bool in_callback;           /* The last EAGAIN is from a callback */
   FAR void *pending;          /* The connection that is not ready */
