@@ -168,16 +168,6 @@ static int tftp_rcvack(int sd, FAR uint8_t *packet,
             }
           else
             {
-              /* Get the port being used by the server if that has not yet
-               * been established.
-               */
-
-              if (!*port)
-                {
-                  *port            = from.sin_port;
-                  server->sin_port = from.sin_port;
-                }
-
               /* Verify that the packet was received from the correct host
                * and port.
                */
@@ -188,12 +178,22 @@ static int tftp_rcvack(int sd, FAR uint8_t *packet,
                   continue;
                 }
 
-              if (*port != server->sin_port)
+              /* Get the port being used by the server if that has not yet
+               * been established.
+               */
+
+              if (!*port)
+                {
+                  *port            = from.sin_port;
+                  server->sin_port = from.sin_port;
+                }
+
+              if (*port != from.sin_port)
                 {
                   ninfo("Invalid port in DATA\n");
                   packetlen = tftp_mkerrpacket(packet, TFTP_ERR_UNKID,
                                                TFTP_ERRST_UNKID);
-                  tftp_sendto(sd, packet, packetlen, server);
+                  tftp_sendto(sd, packet, packetlen, &from);
                   continue;
                 }
 
