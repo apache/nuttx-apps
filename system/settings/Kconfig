@@ -68,6 +68,7 @@ config SYSTEM_SETTINGS_MAX_FILENAME
 config SYSTEM_SETTINGS_CACHED_SAVES
 	bool "Cache save operations"
 	default y
+	depends on !DISABLE_POSIX_TIMERS && SIG_EVTHREAD
 	---help---
 		If enabled saving to the storages will be cached.
 		
