@@ -437,6 +437,7 @@ int save_text(FAR char *file)
           case SETTING_IP_ADDR:
             {
               char buffer[20];
+
               inet_ntop(AF_INET, &map[i].val.ip, buffer, 20);
               fprintf(f, "%s=%s\n", map[i].key, buffer);
             }
