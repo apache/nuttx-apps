@@ -44,9 +44,10 @@ static FAR void *test_nuttx_pthread_prio_thread(FAR void *arg)
  *
  * Description:
  *   Create a thread with explicit attributes of the policy and the
- *   priority, and return the result of pthread_create().  A thread that
- *   starts at a priority out of the range gets a normal priority, so that
- *   the join ends.
+ *   priority.  Return the result of pthread_attr_setschedparam() when it
+ *   fails, otherwise the result of pthread_create().  A thread that starts
+ *   at a priority out of the range gets a normal priority, so that the
+ *   join ends.
  *
  ****************************************************************************/
 
@@ -64,7 +65,13 @@ static int test_nuttx_pthread_prio_create(int policy, int priority)
   assert_int_equal(pthread_attr_setinheritsched(&attr,
                                                 PTHREAD_EXPLICIT_SCHED), 0);
   assert_int_equal(pthread_attr_setschedpolicy(&attr, policy), 0);
-  assert_int_equal(pthread_attr_setschedparam(&attr, &param), 0);
+
+  ret = pthread_attr_setschedparam(&attr, &param);
+  if (ret != 0)
+    {
+      pthread_attr_destroy(&attr);
+      return ret;
+    }
 
   ret = pthread_create(&thread, &attr, test_nuttx_pthread_prio_thread,
                        NULL);
