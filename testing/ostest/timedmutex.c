@@ -46,6 +46,7 @@
 struct timedwait_arg_s
 {
   FAR pthread_mutex_t *mutex;
+  FAR const clockid_t *clockid;
   unsigned int timeout_ms;
   int result;
 };
@@ -65,7 +66,7 @@ static void *timedwait_thread(FAR void *parameter)
   FAR struct timedwait_arg_s *arg = parameter;
   struct timespec abstime;
 
-  clock_gettime(CLOCK_REALTIME, &abstime);
+  clock_gettime(arg->clockid ? *arg->clockid : CLOCK_REALTIME, &abstime);
   abstime.tv_sec += arg->timeout_ms / 1000;
   abstime.tv_nsec += (arg->timeout_ms % 1000) * 1000000;
   if (abstime.tv_nsec >= 1000000000)
@@ -74,7 +75,16 @@ static void *timedwait_thread(FAR void *parameter)
       abstime.tv_nsec -= 1000000000;
     }
 
-  arg->result = pthread_mutex_timedlock(arg->mutex, &abstime);
+  if (arg->clockid != NULL)
+    {
+      arg->result = pthread_mutex_clocklock(arg->mutex, *arg->clockid,
+                                            &abstime);
+    }
+  else
+    {
+      arg->result = pthread_mutex_timedlock(arg->mutex, &abstime);
+    }
+
   if (arg->result == 0)
     {
       pthread_mutex_unlock(arg->mutex);
@@ -156,7 +166,7 @@ static void *thread_func(FAR void *parameter)
   return NULL;
 }
 
-static void timedmutex_timeout_regression_test(void)
+static void timedmutex_timeout_regression_test(FAR const clockid_t *clockid)
 {
   struct timedwait_arg_s short_wait;
   struct timedwait_arg_s long_wait;
@@ -175,6 +185,7 @@ static void timedmutex_timeout_regression_test(void)
   status = pthread_mutex_lock(&mutex);
   ASSERT(status == 0);
 
+  short_wait.clockid = clockid;
   short_wait.mutex = &mutex;
   short_wait.timeout_ms = 200;
   short_wait.result = -1;
@@ -206,9 +217,11 @@ static void timedmutex_timeout_regression_test(void)
   status = pthread_mutex_lock(&mutex);
   ASSERT(status == 0);
 
+  short_wait.clockid = clockid;
   short_wait.mutex = &mutex;
   short_wait.timeout_ms = 200;
   short_wait.result = -1;
+  long_wait.clockid = clockid;
   long_wait.mutex = &mutex;
   long_wait.timeout_ms = 2000;
   long_wait.result = -1;
@@ -238,6 +251,38 @@ static void timedmutex_timeout_regression_test(void)
   ASSERT(status == 0);
 
   printf("timedmutex regression test: PASSED\n");
+}
+
+static void clocklock_test(void)
+{
+  const clockid_t realtime = CLOCK_REALTIME;
+  const clockid_t monotonic = CLOCK_MONOTONIC;
+  struct timespec expired;
+  pthread_mutex_t mutex;
+  int status;
+
+  status = pthread_mutex_init(&mutex, NULL);
+  ASSERT(status == 0);
+
+  /* Reject an unsupported clock without acquiring the mutex. */
+
+  expired.tv_sec = 0;
+  expired.tv_nsec = 0;
+  status = pthread_mutex_clocklock(&mutex, (clockid_t)-1, &expired);
+  ASSERT(status == EINVAL);
+
+  /* An expired deadline must still allow an immediate acquisition. */
+
+  status = pthread_mutex_clocklock(&mutex, monotonic, &expired);
+  ASSERT(status == 0);
+  status = pthread_mutex_unlock(&mutex);
+  ASSERT(status == 0);
+  status = pthread_mutex_destroy(&mutex);
+  ASSERT(status == 0);
+
+  timedmutex_timeout_regression_test(&realtime);
+  timedmutex_timeout_regression_test(&monotonic);
+  printf("pthread_mutex_clocklock test: PASSED\n");
 }
 
 /****************************************************************************
@@ -346,5 +391,6 @@ errout_with_lock:
 errout_with_mutex:
   pthread_mutex_destroy(&g_mutex);
 
-  timedmutex_timeout_regression_test();
+  timedmutex_timeout_regression_test(NULL);
+  clocklock_test();
 }
