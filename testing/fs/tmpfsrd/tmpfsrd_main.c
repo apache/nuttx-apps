@@ -46,6 +46,8 @@
  *                 make 50; read to the end
  *   rewind        the change of unlinkunread, then rewinddir() and read
  *                 all: the names that are there, once each
+ *   rewindfirst   20 names; make 5 before the first read; rewinddir(); read
+ *                 all: all 25 names, once each
  *   seekdir       30 names; read 10; telldir(); read to the end (list 1);
  *                 seekdir(); read to the end (list 2): list 2 is list 1
  *   seekunlink    30 names; read 10; telldir(); remove 5 names not read
@@ -677,6 +679,27 @@ static void case_big(FAR struct tmpfsrd_s *t)
   cleanup(t);
 }
 
+static void case_rewindfirst(FAR struct tmpfsrd_s *t)
+{
+  char name[TMPFSRD_NAMELEN];
+  FAR DIR *d;
+  int i;
+
+  setup(t, "rewindfirst", 20);
+  d = opendir_or_die(t);
+  for (i = 0; i < 5; i++)
+    {
+      snprintf(name, sizeof(name), "n%03d", i);
+      mk(t, name, false, true);
+    }
+
+  rewinddir(d);
+  rdall(t, d);
+  verdict(t, "rewindfirst");
+  closedir(d);
+  cleanup(t);
+}
+
 static void case_seekdir(FAR struct tmpfsrd_s *t, bool change)
 {
   char got[TMPFSRD_NAMELEN];
@@ -806,6 +829,7 @@ int main(int argc, FAR char *argv[])
   case_interleave(t);
   case_big(t);
   case_unlinkunread(t, true);
+  case_rewindfirst(t);
   case_seekdir(t, false);
   case_seekdir(t, true);
   rmdir(t->top);
