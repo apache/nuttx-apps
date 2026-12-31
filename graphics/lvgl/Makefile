@@ -78,8 +78,11 @@ _PAT         := $(CONFIG_LVGL_VERSION_PATCH)
 LVGL_VERSION := $(_MAJ).$(_MIN).$(_PAT)
 LVGL_TARBALL := v$(LVGL_VERSION).zip
 
-ifeq ($(LVGL_VERSION),9.2.2)
-LVGL_TARBALL_SHA256 ?= b3d33f7aad1360f588762208d0f563574392debbc28d9187bda86012909f2203
+# Kconfig is generated for one release by gen_kconfig.sh, keep them in sync.
+
+ifeq ($(LVGL_VERSION),9.6.1)
+LVGL_TARBALL_SHA256 ?= 9dcb43a02ff682832a045ed1560407256a58a8cc803dae4241da5fbecefb43fc
+LVGL_PATCHES = $(WD)/0001-nuttx-image_cache-follow-mm-record-options.patch
 endif
 
 LVGL_UNPACKNAME = lvgl
@@ -93,13 +96,6 @@ ifneq ($(LVGL_TARBALL_SHA256),)
 	$(Q) $(CHECKHASH) sha256 $(LVGL_TARBALL_SHA256) $(LVGL_TARBALL)
 endif
 	$(ECHO_END)
-
-# This minimal backport targets the default LVGL 9.2.2 archive.
-
-ifeq ($(LVGL_VERSION),9.2.2)
-LVGL_PATCHES  = $(WD)/0001-nuttx-fbdev-use-virtual-framebuffer-offset.patch
-LVGL_PATCHES += $(WD)/0002-nuttx-image_cache-include-unistd.h.patch
-endif
 
 LVGL_STAMP = $(LVGL_UNPACKNAME)/.nuttx_patched-$(LVGL_VERSION)
 

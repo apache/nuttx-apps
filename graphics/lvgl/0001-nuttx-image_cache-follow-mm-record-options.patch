@@ -1,0 +1,23 @@
+From: Halysson <halysson1007@gmail.com>
+Date: Thu, 31 Dec 2026 12:00:00 -0300
+Subject: [PATCH] nuttx: image_cache: follow the mm record options
+
+NuttX replaced CONFIG_MM_BACKTRACE with CONFIG_MM_RECORD_PID,
+CONFIG_MM_RECORD_SEQNO and CONFIG_MM_RECORD_STACK.  struct malltask now
+carries seqmin and seqmax only with CONFIG_MM_RECORD_SEQNO, so
+"#if CONFIG_MM_BACKTRACE >= 0" is always true: the initializer has excess
+elements and -Wundef warns about the undefined macro.
+
+Signed-off-by: Halysson <halysson1007@gmail.com>
+---
+--- a/src/drivers/nuttx/lv_nuttx_image_cache.c
++++ b/src/drivers/nuttx/lv_nuttx_image_cache.c
+@@ -182,7 +182,7 @@
+ {
+     struct mm_memdump_s dump = {
+         PID_MM_ALLOC,
+-#if CONFIG_MM_BACKTRACE >= 0
++#ifdef CONFIG_MM_RECORD_SEQNO
+         0,
+         ULONG_MAX
+ #endif
