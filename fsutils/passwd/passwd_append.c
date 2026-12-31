@@ -59,6 +59,7 @@ int passwd_append(FAR const char *username, FAR const char *encrypted)
   if (stream == NULL)
     {
       int errcode = errno;
+
       DEBUGASSERT(errcode > 0);
       return -errcode;
     }
@@ -79,6 +80,7 @@ int passwd_append(FAR const char *username, FAR const char *encrypted)
   if (ret < 0)
     {
       int errcode = errno;
+
       DEBUGASSERT(errcode > 0);
       ret = -errcode;
       goto errout_with_stream;

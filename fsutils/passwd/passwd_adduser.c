@@ -55,8 +55,9 @@ int passwd_adduser(FAR const char *username, FAR const char *password)
 {
   struct passwd_s passwd;
   char encrypted[MAX_ENCRYPTED + 1];
-  PASSWD_SEM_DECL(sem);
   int ret;
+
+  PASSWD_SEM_DECL(sem);
 
   /* Get exclusive access to the /etc/passwd file */
 

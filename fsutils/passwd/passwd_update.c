@@ -52,8 +52,9 @@ int passwd_update(FAR const char *username, FAR const char *password)
 {
   struct passwd_s passwd;
   char encrypted[MAX_ENCRYPTED + 1];
-  PASSWD_SEM_DECL(sem);
   int ret;
+
+  PASSWD_SEM_DECL(sem);
 
   /* Encrypt the new password first.  This fails if the password is not
    * acceptable, and the old record must then stay in the file.
