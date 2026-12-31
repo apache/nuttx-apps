@@ -48,6 +48,7 @@
 #define TFTP_PORT    69
 #define TFTP_DATA    3
 #define TFTP_ACK     4
+#define TFTP_ERR     5
 
 #define BLOCKSIZE    512
 #define LASTSIZE     10
@@ -58,6 +59,7 @@
 
 static int g_nerrors;
 static int g_listen;                    /* Socket for the requests */
+static bool g_error_sent;               /* The stray sender got an error */
 static uint8_t g_packet[BLOCKSIZE + 4]; /* Buffer of the server */
 
 /****************************************************************************
@@ -155,11 +157,46 @@ static FAR void *get_server(FAR void *arg)
   return NULL;
 }
 
+/* Another socket sends an ACK for block 1 before the server does */
+
+static FAR void *put_server(FAR void *arg)
+{
+  struct sockaddr_in client;
+  struct sockaddr_in from;
+  int stray;
+  int block;
+  int sd;
+
+  sd    = open_socket(0);
+  stray = open_socket(0);
+  if (receive(g_listen, &client, &block) > 0)
+    {
+      transmit(sd, &client, TFTP_ACK, 0, 0);
+      if (receive(sd, &client, &block) == TFTP_DATA && block == 1)
+        {
+          transmit(stray, &client, TFTP_ACK, 1, 0);
+          g_error_sent = receive(stray, &from, &block) == TFTP_ERR;
+          transmit(sd, &client, TFTP_ACK, 1, 0);
+        }
+    }
+
+  close(stray);
+  close(sd);
+  return NULL;
+}
+
 static ssize_t get_callback(FAR void *ctx, uint32_t offset,
                             FAR uint8_t *buf, size_t len)
 {
   *(FAR size_t *)ctx += len;
   return len;
+}
+
+static ssize_t put_callback(FAR void *ctx, uint32_t offset,
+                            FAR uint8_t *buf, size_t len)
+{
+  memset(buf, 0, LASTSIZE);
+  return offset == 0 ? LASTSIZE : 0;
 }
 
 /****************************************************************************
@@ -172,8 +209,9 @@ int main(int argc, FAR char *argv[])
   size_t total = 0;
   int ret;
 
-  g_nerrors = 0;
-  g_listen  = open_socket(TFTP_PORT);
+  g_nerrors    = 0;
+  g_error_sent = false;
+  g_listen     = open_socket(TFTP_PORT);
   if (g_listen < 0)
     {
       printf("tftpc test: cannot open the server port\n");
@@ -185,6 +223,12 @@ int main(int argc, FAR char *argv[])
                    &total);
   pthread_join(thread, NULL);
   check("get with a lost ACK", ret == 0 && total == BLOCKSIZE + LASTSIZE);
+
+  pthread_create(&thread, NULL, put_server, NULL);
+  ret = tftpput_cb("file", htonl(INADDR_LOOPBACK), true, put_callback, NULL);
+  pthread_join(thread, NULL);
+  check("put", ret == 0);
+  check("ACK from another port is refused", g_error_sent);
 
   close(g_listen);
   printf("tftpc test: %d errors\n", g_nerrors);
