@@ -1183,7 +1183,7 @@ int cmd_dmesg(FAR struct nsh_vtbl_s *vtbl, int argc, FAR char **argv)
   int fd;
   int option;
 
-  if (argc > 1 && (option = getopt(argc, argv, "cC:")) != ERROR)
+  if (argc > 1 && (option = getopt(argc, argv, "cC")) != ERROR)
     {
       switch (option)
         {
