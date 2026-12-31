@@ -25,8 +25,13 @@
  ****************************************************************************/
 
 #include <assert.h>
+#include <errno.h>
 #include <pthread.h>
+#include <semaphore.h>
+#include <signal.h>
 #include <stdio.h>
+#include <string.h>
+#include <time.h>
 #include <unistd.h>
 
 #include "ostest.h"
@@ -43,6 +48,11 @@
 
 static DEFINE_PER_CPU_BSS_BMP(pthread_barrier_t, barrier);
 #define barrier this_cpu_var_bmp(barrier)
+
+#if defined(CONFIG_PIPES) && !defined(CONFIG_DISABLE_ALL_SIGNALS)
+static sem_t g_event;
+static int g_pipe[2];
+#endif
 
 #ifdef CONFIG_CANCELLATION_POINTS
 static pthread_barrier_t cancel_barrier;
@@ -98,6 +108,122 @@ static void *barrier_func(void *parameter)
   FFLUSH();
   return NULL;
 }
+
+#if defined(CONFIG_PIPES) && !defined(CONFIG_DISABLE_ALL_SIGNALS)
+static void barrier_handler(int signo)
+{
+  int saved = errno;
+  char ch;
+
+  sem_post(&g_event);
+  ASSERT(read(g_pipe[0], &ch, 1) == 1);
+  errno = saved;
+}
+
+static FAR void *barrier_waiter(FAR void *arg)
+{
+  sigset_t set;
+
+  sigemptyset(&set);
+  sigaddset(&set, SIGUSR1);
+  ASSERT(pthread_sigmask(SIG_UNBLOCK, &set, NULL) == 0);
+  ASSERT(pthread_barrier_wait(&barrier) == 0);
+  return NULL;
+}
+
+static FAR void *barrier_repeat(FAR void *arg)
+{
+  int status;
+
+  ASSERT(pthread_barrier_wait(&barrier) == PTHREAD_BARRIER_SERIAL_THREAD);
+  sem_post(&g_event);
+  status = pthread_barrier_wait(&barrier);
+  sem_post(&g_event);
+  return (FAR void *)(intptr_t)status;
+}
+
+static void barrier_wait_event(void)
+{
+  struct timespec limit;
+  int ret;
+
+  ASSERT(clock_gettime(CLOCK_REALTIME, &limit) == 0);
+  limit.tv_sec += 2;
+  do
+    {
+      ret = sem_timedwait(&g_event, &limit);
+    }
+  while (ret < 0 && errno == EINTR);
+
+  ASSERT(ret == 0);
+}
+
+static void barrier_reuse_test(void)
+{
+  struct sigaction act;
+  struct sigaction old;
+  pthread_addr_t result;
+  pthread_t waiter;
+  pthread_t repeat;
+  int value;
+  int status;
+  int i;
+  bool early;
+
+  ASSERT(pipe(g_pipe) == 0);
+  ASSERT(sem_init(&g_event, 0, 0) == 0);
+  memset(&act, 0, sizeof(act));
+  act.sa_handler = barrier_handler;
+  sigemptyset(&act.sa_mask);
+  ASSERT(sigaction(SIGUSR1, &act, &old) == 0);
+  ASSERT(pthread_barrier_init(&barrier, NULL, 2) == 0);
+  ASSERT(pthread_create(&waiter, NULL, barrier_waiter, NULL) == 0);
+
+  /* Interrupt the first waiter only after it has blocked. */
+
+  for (i = 0; i < 1000; i++)
+    {
+      ASSERT(sem_getvalue(&barrier.sem, &value) == 0);
+      if (value < 0)
+        {
+          break;
+        }
+
+      usleep(1000);
+    }
+
+  ASSERT(value < 0);
+  ASSERT(pthread_kill(waiter, SIGUSR1) == 0);
+  barrier_wait_event();
+
+  /* Keep the waiter in its handler while the peer reuses the barrier. */
+
+  ASSERT(pthread_create(&repeat, NULL, barrier_repeat, NULL) == 0);
+  barrier_wait_event();
+  usleep(100000);
+  early = sem_trywait(&g_event) == 0;
+  ASSERT(early || errno == EAGAIN);
+
+  /* Release the handler and supply the missing second participant. */
+
+  ASSERT(write(g_pipe[1], "x", 1) == 1);
+  status = pthread_barrier_wait(&barrier);
+  ASSERT(pthread_join(waiter, NULL) == 0);
+  ASSERT(pthread_join(repeat, &result) == 0);
+  ASSERT(sigaction(SIGUSR1, &old, NULL) == 0);
+  close(g_pipe[0]);
+  close(g_pipe[1]);
+  sem_destroy(&g_event);
+  ASSERT(pthread_barrier_destroy(&barrier) == 0);
+
+  printf("barrier_reuse_test: %s\n",
+         early ? "ERROR round two returned early" : "PASSED");
+  FFLUSH();
+  ASSERT(!early);
+  ASSERT(status == 0 || status == PTHREAD_BARRIER_SERIAL_THREAD);
+  ASSERT((intptr_t)result == PTHREAD_BARRIER_SERIAL_THREAD - status);
+}
+#endif
 
 #ifdef CONFIG_CANCELLATION_POINTS
 static void *barrier_cancel_waiter(void *parameter)
@@ -342,6 +468,10 @@ abort_test:
 
 #ifdef CONFIG_CANCELLATION_POINTS
   barrier_cancel_test();
+#endif
+
+#if defined(CONFIG_PIPES) && !defined(CONFIG_DISABLE_ALL_SIGNALS)
+  barrier_reuse_test();
 #endif
 
   FFLUSH();
