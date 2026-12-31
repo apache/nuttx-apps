@@ -222,7 +222,10 @@ static int inifile_read_noncomment_line(FAR struct inifile_state_s *priv)
    * is found.
    */
 
-  do nbytes = inifile_read_line(priv);
+  do
+    {
+      nbytes = inifile_read_line(priv);
+    }
   while (nbytes > 0 && priv->line[0] == ';');
 
   return nbytes;
@@ -461,6 +464,7 @@ static FAR char *inifile_find_variable(FAR struct inifile_state_s *priv,
        */
 
       FAR char *value = inifile_find_section_variable(priv, variable);
+
       iniinfo("variable_value=0x%p\n", value);
 
       if (value && *value)
