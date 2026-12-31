@@ -214,10 +214,10 @@ int main(int argc, FAR char **argv)
   if (debugmode)
     {
       printf("Opening syslog device '%s' to read entries.\n",
-             CONFIG_SYSLOG_DEVPATH);
+             CONFIG_RAMLOG_DEVPATH);
     }
 
-  fd = open(CONFIG_SYSLOG_DEVPATH, O_RDWR);
+  fd = open(CONFIG_RAMLOG_DEVPATH, O_RDWR);
   if (fd < 0)
     {
       fprintf(stderr, "Could not open syslog stream: %d", errno);
