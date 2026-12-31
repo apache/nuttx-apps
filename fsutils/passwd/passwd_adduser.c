@@ -54,6 +54,7 @@
 int passwd_adduser(FAR const char *username, FAR const char *password)
 {
   struct passwd_s passwd;
+  char encrypted[MAX_ENCRYPTED + 1];
   PASSWD_SEM_DECL(sem);
   int ret;
 
@@ -76,9 +77,15 @@ int passwd_adduser(FAR const char *username, FAR const char *password)
       goto errout_with_lock;
     }
 
+  ret = passwd_encrypt(password, encrypted);
+  if (ret < 0)
+    {
+      goto errout_with_lock;
+    }
+
   /* Append the new user to the end of the file */
 
-  ret = passwd_append(username, password);
+  ret = passwd_append(username, encrypted);
   if (ret < 0)
     {
       goto errout_with_lock;

@@ -124,7 +124,7 @@ int passwd_encrypt(FAR const char *password,
  *
  ****************************************************************************/
 
-int passwd_append(FAR const char *username, FAR const char *password);
+int passwd_append(FAR const char *username, FAR const char *encrypted);
 
 /****************************************************************************
  * Name: passwd_delete
