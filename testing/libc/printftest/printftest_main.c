@@ -241,6 +241,25 @@ int main(int argc, FAR char *argv[])
   CHECK("A|str", "%.2ls|%s", g_wae, "str");
   CHECK("A\xc3\xa9|str", "%.3ls|%s", g_wae, "str");
   CHECK("   A|str", "%4.1ls|%s", g_wa, "str");
+
+  /* XSI: %C is %lc and %S is %ls */
+
+  CHECK("\xc3\xa9|A\xc3\xa9|str", "%C|%.3S|%s", 0xe9, g_wae, "str");
+  CHECK("  \xc3\xa9|   A|str", "%4C|%4.2S|%s", 0xe9, g_wae, "str");
+  CHECK(LJT("A  | A", "  A| A") "|str", "%-3C|%2.*S|%s", L'A', 1, g_wa,
+        "str");
+  CHECK("(null)|str", "%S|%s", NULL, "str");
+  errno = 0;
+  CHECKLEN(-1, "%C|%s", -1, "str");
+  ASSERT(errno == EILSEQ);
+  errno = 0;
+  CHECKLEN(-1, "%S|%s", g_wsur, "str");
+  ASSERT(errno == EILSEQ);
+#else
+  /* %C and %S take narrow characters, as %lc and %ls */
+
+  CHECK("A|abc|str", "%lc|%ls|%s", 'A', "abc", "str");
+  CHECK("A|abc|str", "%C|%S|%s", 'A', "abc", "str");
 #endif
 
 #ifdef CONFIG_LIBC_PRINTF_INT_PRECISION
@@ -361,6 +380,11 @@ int main(int argc, FAR char *argv[])
   CHECK("[", "[%3$s %1$d]", 1, 2, "str");
   CHECK("[", "[%99999999999$d]", 1);
   ASSERT(n == PCN(3, 77));
+#ifdef CONFIG_LIBC_LOCALE
+  CHECK("str A\xc3\xa9 \xc3\xa9", "%3$s %2$.3S %1$C", 0xe9, g_wae, "str");
+#else
+  CHECK("str abc A", "%3$s %2$S %1$C", 'A', "abc", "str");
+#endif
 #endif
 
   printf("printftest: PASS\n");
