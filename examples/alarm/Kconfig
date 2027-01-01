@@ -27,7 +27,7 @@
 config EXAMPLES_ALARM
 	tristate "RTC alarm driver example"
 	default n
-	depends on RTC_DRIVER && RTC_ALARM
+	depends on RTC_DRIVER && RTC_ALARM && !DISABLE_ALL_SIGNALS
 	---help---
 		Enable the RTC driver alarm test
 

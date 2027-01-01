@@ -35,7 +35,7 @@ SYMTABSRC = test_symtab.c
 SYMTABOBJ = $(SYMTABSRC:.c=$(OBJEXT))
 
 ELFNAME_BASE = errno hello
-ifneq ($(CONFIG_DISABLE_SIGNALS),y)
+ifeq ($(CONFIG_ENABLE_ALL_SIGNALS),y)
   ELFNAME_BASE += signal
 endif
 

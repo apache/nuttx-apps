@@ -136,7 +136,7 @@ const char *dirlist[] =
 {
   "errno",
   "hello",
-#ifndef CONFIG_DISABLE_SIGNALS
+#ifdef CONFIG_ENABLE_ALL_SIGNALS
   "signal",
 #endif
   "struct",
@@ -307,6 +307,7 @@ int main(int argc, FAR char *argv[])
       if (ret < 0)
         {
           int errcode = errno;
+
           if (errcode == ENOENT)
             {
               printf("%s does not exist.  Waiting...\n", devname);
