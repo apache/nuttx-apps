@@ -1,0 +1,35 @@
+--- a/z80.c
++++ b/z80.c
+@@ -675 +675,4 @@
+-    inc_r(z);
++    // In IM 0 exec_opcode increments R for the supplied opcode.
++    if (z->interrupt_mode != 0) {
++      inc_r(z);
++    }
+@@ -679 +682,2 @@
+-      z->cyc += 11;
++      // Interrupt acknowledge extends the opcode fetch by two T-states.
++      z->cyc += 2;
+@@ -694 +698 @@
+-      fprintf(stderr, "unsupported interrupt mode %d\n", z->interrupt_mode);
++      (void)0;
+@@ -1243 +1247 @@
+-  default: fprintf(stderr, "unknown opcode %02X\n", opcode); break;
++  default: (void)0; break;
+@@ -1385,0 +1390,5 @@
++  case 0xDD: case 0xFD:
++    // Repeat the prefix next step instead of recursing on guest bytes.
++    z->pc--;
++    z->r = (z->r & 0x80) | ((z->r - 1) & 0x7f);
++    break;
+@@ -1456 +1465 @@
+-  if (reg == &hl) {
++  if (reg == &hl && x_ != 1) {
+@@ -1493 +1502 @@
+-  default: fprintf(stderr, "unknown XYCB opcode: %02X\n", opcode); break;
++  default: (void)0; break;
+@@ -1659,0 +1669 @@
++      z->cyc += 5;
+@@ -1769 +1779 @@
+-  default: fprintf(stderr, "unknown ED opcode: %02X\n", opcode); break;
++  default: (void)0; break;

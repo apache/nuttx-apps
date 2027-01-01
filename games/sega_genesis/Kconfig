@@ -1,0 +1,164 @@
+############################################################################
+# apps/games/sega_genesis/Kconfig
+#
+# SPDX-License-Identifier: Apache-2.0
+#
+# Licensed to the Apache Software Foundation (ASF) under one or more
+# contributor license agreements.  See the NOTICE file distributed with
+# this work for additional information regarding copyright ownership.  The
+# ASF licenses this file to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance with the
+# License.  You may obtain a copy of the License at
+#
+#   http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS, WITHOUT
+# WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.  See the
+# License for the specific language governing permissions and limitations
+# under the License.
+#
+############################################################################
+
+# @file Kconfig
+# @brief Global launcher, viewport and controller options for NuttX.
+
+menuconfig GAMES_SEGA_GENESIS
+	bool "Sega Genesis"
+	depends on BUILD_FLAT && ARCH_CORTEXM7 && ARCH_HAVE_SETJMP
+	select ARCH_SETJMP_H
+	depends on VIDEO_FB && FB_CMAP && !DISABLE_MOUNTPOINT
+	default n
+	help
+		Run raw Genesis cartridges with the sega command. The launcher
+		uses /dev/fb0 (8-bit indexed color and a writable palette) and
+		scans /mnt/sega. Enable FAT for automatic microSD mounting.
+		A pre-mounted filesystem or an absolute path also works.
+
+		Allow heap space for the entire image plus CPU tables, video
+		memory and caches. External RAM is normally required. The
+		Make build needs a host C compiler, patch and the initialized
+		CPU sources (see README.md). No cartridges or sound output
+		are included.
+
+if GAMES_SEGA_GENESIS
+
+config GAMES_SEGA_GENESIS_PRIORITY
+	int "Task priority"
+	default 100
+	range 1 255
+
+config GAMES_SEGA_GENESIS_STACKSIZE
+	int "Stack size (bytes)"
+	default 16384
+	range 16384 1048576
+
+choice
+	prompt "Startup display resolution"
+	default GAMES_SEGA_GENESIS_DISPLAY_1024X600
+	help
+		Game output size. Center the output, fitting oversized modes proportionally.
+		This does not change board LCD timing.
+
+config GAMES_SEGA_GENESIS_DISPLAY_320X240
+	bool "320x240"
+
+config GAMES_SEGA_GENESIS_DISPLAY_640X480
+	bool "640x480"
+
+config GAMES_SEGA_GENESIS_DISPLAY_800X640
+	bool "800x640"
+
+config GAMES_SEGA_GENESIS_DISPLAY_1024X768
+	bool "1024x768"
+
+config GAMES_SEGA_GENESIS_DISPLAY_1024X600
+	bool "1024x600"
+
+endchoice
+
+config GAMES_SEGA_GENESIS_DMA2D
+	bool "Use DMA2D for STM32H743 L8 display transfers"
+	depends on ARCH_BOARD_MTHCOREH743_V1
+	depends on ARCH_CHIP_STM32H743XI && STM32_LTDC
+	depends on STM32_DMA2D && STM32_DMA2D_L8
+	select STM32_DMA2D_L8_COPY
+	default y
+	help
+		Requires the board-specific DMA2D helper, dedicated LTDC layer
+		and SDRAM layout described in README.md. Other boards use
+		the CPU scaler and the public framebuffer interface instead.
+
+config GAMES_SEGA_GENESIS_ADAPTIVE
+	bool "Adaptive frame rate"
+	default y
+	help
+		Reduce display work under sustained overload. Never suppress
+		guest scanlines, interrupts or controller updates.
+
+config GAMES_SEGA_GENESIS_PROFILE
+	bool "Show performance statistics on exit"
+	depends on ARCH_HAVE_PERF_EVENTS && ARCH_CORTEXM7
+	select ARCH_PERF_EVENTS
+	default y
+	help
+		Use the NuttX DWT counter. Print guest and display rates,
+		phase costs and skipped idle cycles when returning to the menu.
+
+# Internal settings. Keep the CPU renderer available without DMA2D.
+
+config GAMES_SEGA_GENESIS_LIVE_STATS
+	bool
+	depends on GAMES_SEGA_GENESIS_PROFILE
+	default n
+
+config GAMES_SEGA_GENESIS_MIN20
+	bool
+	depends on GAMES_SEGA_GENESIS_ADAPTIVE
+	default n
+
+config GAMES_SEGA_GENESIS_FAST_RENDER
+	bool
+	default y
+
+config GAMES_SEGA_GENESIS_AXI_FRAMES
+	bool
+	depends on GAMES_SEGA_GENESIS_FAST_RENDER && GAMES_SEGA_GENESIS_DMA2D
+	default y
+
+config GAMES_SEGA_GENESIS_PIPELINE
+	bool
+	depends on GAMES_SEGA_GENESIS_FAST_RENDER && GAMES_SEGA_GENESIS_DMA2D
+	default y
+
+config GAMES_SEGA_GENESIS_TCM
+	bool
+	depends on ARCH_ITCM && ARCH_DTCM && !STM32_DTCMEXCLUDE
+	depends on ARCH_BOARD_MTHCOREH743_V1
+	default y
+
+config GAMES_SEGA_GENESIS_DISPATCH
+	bool
+	default y
+
+config GAMES_SEGA_GENESIS_BLOCKS
+	bool
+	depends on GAMES_SEGA_GENESIS_DISPATCH
+	default n
+
+config GAMES_SEGA_GENESIS_IDLE
+	bool
+	default y
+
+config GAMES_SEGA_GENESIS_CACHE_SIZE
+	int
+	range 0 131072
+	default 131072
+
+config GAMES_SEGA_GENESIS_CACHE_START
+	hex
+	depends on GAMES_SEGA_GENESIS_CACHE_SIZE > 0
+	default 0x30020000 if ARCH_BOARD_MTHCOREH743_V1
+	default 0x0
+
+endif # GAMES_SEGA_GENESIS
