@@ -32,42 +32,61 @@ if(CONFIG_GRAPHICS_LVGL)
   )
 
   set(LVGL_STAMP ${LVGL_DIR}/.nuttx_patched-${LVGL_VERSION})
-  set(LVGL_FBDEV_PATCH
-      ${CMAKE_CURRENT_LIST_DIR}/0001-nuttx-fbdev-use-virtual-framebuffer-offset.patch
-  )
-  set(LVGL_IMAGE_CACHE_PATCH
-      ${CMAKE_CURRENT_LIST_DIR}/0002-nuttx-image_cache-include-unistd.h.patch)
+
+  # Kconfig is generated for one release by gen_kconfig.sh, keep them in sync.
+
+  set(LVGL_URL_HASH "")
+  set(LVGL_PATCHES "")
+  if("${LVGL_VERSION}" STREQUAL "9.6.1")
+    set(LVGL_URL_HASH
+        URL_HASH
+        SHA256=9dcb43a02ff682832a045ed1560407256a58a8cc803dae4241da5fbecefb43fc)
+    list(
+      APPEND
+      LVGL_PATCHES
+      ${CMAKE_CURRENT_LIST_DIR}/0001-nuttx-image_cache-follow-mm-record-options.patch
+    )
+  endif()
 
   if(NOT EXISTS ${LVGL_DIR}/.git)
-    if("${LVGL_VERSION}" STREQUAL "9.2.2")
-      set_property(
-        DIRECTORY
+    set_property(
+      DIRECTORY
+      APPEND
+      PROPERTY CMAKE_CONFIGURE_DEPENDS ${LVGL_PATCHES})
+
+    set(LVGL_OUTDATED FALSE)
+    if(NOT EXISTS ${LVGL_STAMP})
+      set(LVGL_OUTDATED TRUE)
+    endif()
+    set(LVGL_PATCH_COMMAND "")
+    foreach(patch ${LVGL_PATCHES})
+      if(${patch} IS_NEWER_THAN ${LVGL_STAMP})
+        set(LVGL_OUTDATED TRUE)
+      endif()
+      list(
         APPEND
-        PROPERTY CMAKE_CONFIGURE_DEPENDS ${LVGL_FBDEV_PATCH}
-                 ${LVGL_IMAGE_CACHE_PATCH})
+        LVGL_PATCH_COMMAND
+        COMMAND
+        patch
+        -s
+        -N
+        -p1
+        -d
+        ${LVGL_DIR}
+        -i
+        ${patch})
+    endforeach()
+    # PATCH_COMMAND starts with the first command, without the keyword.
+    if(LVGL_PATCH_COMMAND)
+      list(REMOVE_AT LVGL_PATCH_COMMAND 0)
     endif()
 
-    if(NOT EXISTS ${LVGL_STAMP}
-       OR ("${LVGL_VERSION}" STREQUAL "9.2.2" AND ${LVGL_FBDEV_PATCH}
-                                                  IS_NEWER_THAN ${LVGL_STAMP})
-       OR ("${LVGL_VERSION}" STREQUAL "9.2.2" AND ${LVGL_IMAGE_CACHE_PATCH}
-                                                  IS_NEWER_THAN ${LVGL_STAMP}))
+    if(LVGL_OUTDATED)
       # Reset download stamps so a failed patch retries from a fresh archive.
       set(LVGL_SUBBUILD_DIR ${CMAKE_CURRENT_BINARY_DIR}/lvgl-subbuild)
       file(REMOVE_RECURSE ${LVGL_SUBBUILD_DIR})
       set(LVGL_URL
           "https://github.com/lvgl/lvgl/archive/refs/tags/v${LVGL_VERSION}.zip")
-      set(LVGL_URL_HASH "")
-      set(LVGL_PATCH_COMMAND "")
-      if("${LVGL_VERSION}" STREQUAL "9.2.2")
-        set(LVGL_URL_HASH
-            URL_HASH
-            SHA256=b3d33f7aad1360f588762208d0f563574392debbc28d9187bda86012909f2203
-        )
-        set(LVGL_PATCH_COMMAND
-            patch -s -N -p1 -d ${LVGL_DIR} -i ${LVGL_FBDEV_PATCH} COMMAND patch
-            -s -N -p1 -d ${LVGL_DIR} -i ${LVGL_IMAGE_CACHE_PATCH})
-      endif()
       FetchContent_Declare(
         lvgl_fetch
         URL ${LVGL_URL}
