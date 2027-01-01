@@ -294,6 +294,22 @@ if(CONFIG_TESTING_DRIVER_TEST)
       drivertest_uart.c)
   endif()
 
+  if(CONFIG_PSEUDOTERM_SUSV1 AND NOT CONFIG_DISABLE_POSIX_TIMERS)
+    nuttx_add_application(
+      NAME
+      cmocka_driver_pty
+      PRIORITY
+      ${CONFIG_TESTING_DRIVER_TEST_PRIORITY}
+      STACKSIZE
+      ${CONFIG_TESTING_DRIVER_TEST_STACKSIZE}
+      MODULE
+      ${CONFIG_TESTING_DRIVER_TEST}
+      DEPENDS
+      cmocka
+      SRCS
+      drivertest_pty.c)
+  endif()
+
   if(CONFIG_AUDIO)
     nuttx_add_application(
       NAME
