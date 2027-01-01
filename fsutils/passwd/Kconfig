@@ -31,6 +31,7 @@ config FSUTILS_PASSWD
 	depends on CRYPTO_CRYPTODEV_SOFTWARE_CRYPTO || CRYPTO_CRYPTODEV_HARDWARE
 	depends on NETUTILS_CODECS
 	depends on CODECS_BASE64
+	select CRYPTO_SW_SHA2 if CRYPTO_CRYPTODEV_SOFTWARE_CRYPTO
 	---help---
 		Enables support for /etc/passwd file access routines.
 
