@@ -639,7 +639,73 @@ int critmon_stop_main(int argc, char **argv)
 
 int critmon_main(int argc, char **argv)
 {
-  return critmon_list_once();
+  /* No argument: dump the current critical-section statistics once. */
+
+  if (argc < 2)
+    {
+      return critmon_list_once();
+    }
+
+  /* "on"/"off", optionally followed by a monitor type name (thread,
+   * wqueue, preemption, irqdisable, busywait, irq, wdog), toggles the
+   * runtime monitor gates through the procfs write interface, the
+   * same channel irqinfo uses.  Without a type name every linked
+   * monitor is toggled.
+   */
+
+  if (strcmp(argv[1], "on") == 0 || strcmp(argv[1], "off") == 0)
+    {
+      char buf[24];
+      int fd;
+      int len;
+      int ret;
+
+      if (argc >= 3)
+        {
+          len = snprintf(buf, sizeof(buf), "%s %s", argv[1], argv[2]);
+        }
+      else
+        {
+          len = snprintf(buf, sizeof(buf), "%s", argv[1]);
+        }
+
+      if (len < 0 || len >= (int)sizeof(buf))
+        {
+          fprintf(stderr, "ERROR: type name too long\n");
+          return EXIT_FAILURE;
+        }
+
+      fd = open(CONFIG_SYSTEM_CRITMONITOR_MOUNTPOINT "/critmon",
+                O_WRONLY);
+      if (fd < 0)
+        {
+          fprintf(stderr, "ERROR: failed to open %s/critmon: %d\n",
+                  CONFIG_SYSTEM_CRITMONITOR_MOUNTPOINT, errno);
+          return EXIT_FAILURE;
+        }
+
+      ret = write(fd, buf, len);
+      if (ret < 0)
+        {
+          int errcode = errno;
+
+          close(fd);
+          fprintf(stderr, "ERROR: write failed: %d\n", errcode);
+          return EXIT_FAILURE;
+        }
+      else if (ret != len)
+        {
+          close(fd);
+          fprintf(stderr, "ERROR: write partial: %d\n", ret);
+          return EXIT_FAILURE;
+        }
+
+      close(fd);
+      return EXIT_SUCCESS;
+    }
+
+  fprintf(stderr, "Usage: critmon [on|off [type]]\n");
+  return EXIT_FAILURE;
 }
 
 #endif /* CONFIG_SYSTEM_CRITMONITOR */
