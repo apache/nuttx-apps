@@ -47,10 +47,6 @@ CSRCS        += nuttx_linit.c
 CFLAGS += -DLUA_MAXINPUT=$(CONFIG_INTERPRETERS_LUA_IOBUFSIZE)
 CFLAGS += -DLUA_PROGNAME=\"$(PROGNAME)\"
 
-ifeq ($(CONFIG_INTERPRETERS_LUA_32BITS),y)
-CFLAGS += -DLUA_32BITS
-endif
-
 ifneq ($(CONFIG_INTERPRETERS_LUA_PATH),"")
 CFLAGS += -DLUA_PATH_DEFAULT=\"$(CONFIG_INTERPRETERS_LUA_PATH)\"
 endif
@@ -62,9 +58,23 @@ endif
 ifeq ($(CONFIG_SYSTEM_READLINE),y)
 CFLAGS += -include "system/readline.h"
 CFLAGS += -D'lua_initreadline(L)=((void)L)'
+# Lua 5.5 dropped the lua_State argument and returns the line, or NULL.
+LUA_VERSION_MAJOR = $(word 1,$(subst ., ,$(LUA_VERSION)))
+LUA_VERSION_MINOR = $(word 2,$(subst ., ,$(LUA_VERSION)))
+ifeq ($(LUA_VERSION_MAJOR),5)
+LUA_GE_5_5 = $(filter-out 0 1 2 3 4,$(LUA_VERSION_MINOR))
+else
+LUA_GE_5_5 = $(filter-out 0 1 2 3 4,$(LUA_VERSION_MAJOR))
+endif
+ifneq ($(LUA_GE_5_5),)
+CFLAGS += -D'lua_readline(b,p)=(fputs(p,stdout),fflush(stdout),readline_stream(b,LUA_MAXINPUT,stdin,stdout)>0?(b):NULL)'
+CFLAGS += -D'lua_saveline(line)=((void)(line))'
+CFLAGS += -D'lua_freeline(line)=((void)(line))'
+else
 CFLAGS += -D'lua_readline(L,b,p)=((void)L,fputs(p,stdout),fflush(stdout),readline_stream(b,LUA_MAXINPUT,stdin,stdout))'
 CFLAGS += -D'lua_saveline(L,line)={(void)L;(void)line;}'
 CFLAGS += -D'lua_freeline(L,line)={(void)L;(void)b;}'
+endif
 endif
 
 # Lua download and unpack
