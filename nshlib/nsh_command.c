@@ -205,13 +205,8 @@ static const struct cmdmap_s g_cmdmap[] =
 #endif
 
 #if !defined(CONFIG_DISABLE_MOUNTPOINT) && !defined(CONFIG_NSH_DISABLE_DF)
-#ifdef NSH_HAVE_CATFILE
-#if defined(HAVE_DF_HUMANREADBLE) && defined(HAVE_DF_BLOCKOUTPUT)
-  CMD_MAP("df",       cmd_df,       1, 2, "[-h]"),
-#else
-  CMD_MAP("df",       cmd_df,       1, 1, NULL),
-#endif
-#endif
+  CMD_MAP("df",       cmd_df,       1, CONFIG_NSH_MAXARGUMENTS,
+          "[-h] [<path>...]"),
 #endif
 
 #if defined(CONFIG_RAMLOG_DEVPATH) && !defined(CONFIG_NSH_DISABLE_DMESG)
@@ -444,7 +439,7 @@ static const struct cmdmap_s g_cmdmap[] =
 
 #if !defined(CONFIG_DISABLE_MOUNTPOINT)
 #  ifndef CONFIG_NSH_DISABLE_MOUNT
-#    if defined(NSH_HAVE_CATFILE) && defined(HAVE_MOUNT_LIST)
+#    ifdef HAVE_MOUNT_LIST
   CMD_MAP("mount",    cmd_mount,    1, 7,
     "[-t <fstype> [-o <options>] [<block-device>] <mount-point>]"),
 #    else

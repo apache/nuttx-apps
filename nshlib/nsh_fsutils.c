@@ -139,7 +139,6 @@ static int getpid_callback(FAR struct nsh_vtbl_s *vtbl,
  *
  ****************************************************************************/
 
-#ifdef NSH_HAVE_CATFILE
 int nsh_catfile_oflags(FAR struct nsh_vtbl_s *vtbl, FAR const char *cmd,
                        FAR const char *filepath, int oflags)
 {
@@ -288,7 +287,6 @@ int nsh_catfile(FAR struct nsh_vtbl_s *vtbl, FAR const char *cmd,
 {
   return nsh_catfile_oflags(vtbl, cmd, filepath, O_RDONLY | O_CLOEXEC);
 }
-#endif
 
 /****************************************************************************
  * Name: nsh_readfile
