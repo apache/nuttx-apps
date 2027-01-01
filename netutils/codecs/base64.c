@@ -75,7 +75,7 @@ static FAR const char *base64_tab(bool websafe)
   static FAR const char *_tab =
     "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
   static FAR const char *_tab_w =
-    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789__";
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
 
   return websafe ? _tab_w : _tab;
 }
