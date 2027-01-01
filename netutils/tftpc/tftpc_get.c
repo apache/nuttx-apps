@@ -225,6 +225,17 @@ int tftpget_cb(FAR const char *remote, in_addr_t addr, bool binary,
                       ret = tftp_sendto(sd, packet, len, &from);
                     }
 
+                  /* The server sends the last block again if it did not get
+                   * the ACK.
+                   */
+
+                  else if (opcode == TFTP_DATA && blockno > 1 &&
+                           rblockno == blockno - 1)
+                    {
+                      len = tftp_mkackpacket(packet, rblockno);
+                      ret = tftp_sendto(sd, packet, len, &server);
+                    }
+
                   continue;
                 }
 
