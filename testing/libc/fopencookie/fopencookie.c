@@ -272,6 +272,82 @@ static int fopencookie_flush_test(void)
 #endif
 
 /****************************************************************************
+ * Name: partial_read
+ ****************************************************************************/
+
+static ssize_t partial_read(FAR void *c, FAR char *buf, size_t size)
+{
+  FAR struct my_cookie *cookie = c;
+
+  if (cookie->offset == cookie->endpos)
+    {
+      errno = EAGAIN;
+      return -1;
+    }
+
+  return fopencookie_read_hook(c, buf, size);
+}
+
+/****************************************************************************
+ * Name: fopencookie_partial_read_test
+ ****************************************************************************/
+
+static int fopencookie_partial_read_test(size_t bufsize)
+{
+  char input[] = "ABCD";
+  char output[4];
+  FAR FILE *stream;
+  int ret = -1;
+  cookie_io_functions_t funcs =
+    {
+      .read = partial_read
+    };
+
+  struct my_cookie cookie =
+    {
+      .buf = input,
+      .endpos = 2
+    };
+
+  stream = fopencookie(&cookie, "r", funcs);
+  if (stream == NULL)
+    {
+      return -1;
+    }
+
+#ifndef CONFIG_STDIO_DISABLE_BUFFERING
+  if (setvbuf(stream, NULL, bufsize ? _IOFBF : _IONBF, bufsize) != 0)
+    {
+      fclose(stream);
+      return -1;
+    }
+#endif
+
+  /* Retry after EAGAIN without clearing the error indicator. */
+
+  errno = 0;
+  if (fread(output, 2, 2, stream) == 1 && errno == EAGAIN &&
+      ferror(stream) && !feof(stream))
+    {
+      cookie.endpos = 4;
+      if (fread(output + 2, 1, 2, stream) == 2 &&
+          memcmp(output, input, 4) == 0)
+        {
+          ret = 0;
+        }
+    }
+
+  if (ret < 0)
+    {
+      printf("partial read: bufsize=%zu feof=%d ferror=%d\n",
+             bufsize, feof(stream), ferror(stream));
+    }
+
+  fclose(stream);
+  return ret;
+}
+
+/****************************************************************************
  * Name: fopencookie_write_test
  ****************************************************************************/
 
@@ -533,6 +609,19 @@ int main(int argc, FAR char *argv[])
       goto fopencookie_ret;
     }
 #endif
+
+  ret = fopencookie_partial_read_test(0);
+#ifndef CONFIG_STDIO_DISABLE_BUFFERING
+  /* Exercise direct reads and buffer refills. */
+
+  ret |= fopencookie_partial_read_test(1);
+  ret |= fopencookie_partial_read_test(BUF_SIZE);
+#endif
+
+  if (ret < 0)
+    {
+      goto fopencookie_ret;
+    }
 
   printf("fopencokie tests were successful.\n");
 
