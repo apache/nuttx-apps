@@ -51,8 +51,20 @@
 int passwd_update(FAR const char *username, FAR const char *password)
 {
   struct passwd_s passwd;
-  PASSWD_SEM_DECL(sem);
+  char encrypted[MAX_ENCRYPTED + 1];
   int ret;
+
+  PASSWD_SEM_DECL(sem);
+
+  /* Encrypt the new password first.  This fails if the password is not
+   * acceptable, and the old record must then stay in the file.
+   */
+
+  ret = passwd_encrypt(password, encrypted);
+  if (ret < 0)
+    {
+      return ret;
+    }
 
   /* Get exclusive access to the /etc/passwd file */
 
@@ -82,7 +94,7 @@ int passwd_update(FAR const char *username, FAR const char *password)
 
   /* Then append the new password record to the end of the file */
 
-  ret = passwd_append(username, password);
+  ret = passwd_append(username, encrypted);
 
 errout_with_lock:
   passwd_unlock(sem);

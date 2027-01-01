@@ -48,19 +48,10 @@
  *
  ****************************************************************************/
 
-int passwd_append(FAR const char *username, FAR const char *password)
+int passwd_append(FAR const char *username, FAR const char *encrypted)
 {
-  char encrypted[MAX_ENCRYPTED + 1];
   FILE *stream;
   int ret;
-
-  /* Encrypt the raw password */
-
-  ret = passwd_encrypt(password, encrypted);
-  if (ret < 0)
-    {
-      return ret;
-    }
 
   /* Append the new user record to the end of the password file */
 
@@ -68,6 +59,7 @@ int passwd_append(FAR const char *username, FAR const char *password)
   if (stream == NULL)
     {
       int errcode = errno;
+
       DEBUGASSERT(errcode > 0);
       return -errcode;
     }
@@ -88,6 +80,7 @@ int passwd_append(FAR const char *username, FAR const char *password)
   if (ret < 0)
     {
       int errcode = errno;
+
       DEBUGASSERT(errcode > 0);
       ret = -errcode;
       goto errout_with_stream;
