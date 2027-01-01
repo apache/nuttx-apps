@@ -870,6 +870,14 @@ static int user_main(int argc, char *argv[])
       check_test_memory_usage();
 #endif
 
+#if defined(_POSIX_CPUTIME) && (_POSIX_CPUTIME > 0)
+      /* Verify the CPU-time clocks */
+
+      printf("\nuser_main: CPU-time clock test\n");
+      cputime_test();
+      check_test_memory_usage();
+#endif
+
       /* Compare memory usage at time ostest_main started until
        * user_main exits.  These should not be identical, but should
        * be similar enough that we can detect any serious OS memory
