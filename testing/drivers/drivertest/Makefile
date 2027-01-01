@@ -165,4 +165,9 @@ MAINSRC  += drivertest_pm_runtime.c
 PROGNAME += cmocka_driver_pm_runtime
 endif
 
+ifneq ($(CONFIG_DRIVERS_NOTERAM),)
+MAINSRC  += drivertest_noteram.c
+PROGNAME += cmocka_driver_noteram
+endif
+
 include $(APPDIR)/Application.mk
