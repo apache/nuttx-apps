@@ -59,6 +59,11 @@ MAINSRC  += drivertest_oneshot.c
 PROGNAME += cmocka_driver_oneshot
 endif
 
+ifneq ($(CONFIG_TESTING_ONESHOT_CANCEL_TEST),)
+MAINSRC  += drivertest_oneshot_cancel.c
+PROGNAME += cmocka_driver_oneshot_cancel
+endif
+
 ifneq ($(CONFIG_DISABLE_POSIX_TIMERS),y)
 ifneq ($(CONFIG_SIG_EVTHREAD),)
 MAINSRC  += drivertest_posix_timer.c

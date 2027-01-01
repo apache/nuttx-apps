@@ -45,6 +45,12 @@ config TESTING_DRIVER_TEST_SIMPLE
 	bool "Enable cmocka driver simple test"
 	default n
 
+config TESTING_ONESHOT_CANCEL_TEST
+	bool "Enable cmocka oneshot cancellation test"
+	default n
+	depends on ONESHOT_COUNT && BUILD_KERNEL && !DISABLE_ALL_SIGNALS
+	select ONESHOT_MOCK_TEST
+
 config TESTING_ONESHOT_TEST
 	bool "Enable cmocka oneshot test"
 	default n
