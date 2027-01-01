@@ -67,6 +67,23 @@
 FAR static setting_t *getsetting(char *key);
 
 /****************************************************************************
+ * Name: parse_value
+ *
+ * Description:
+ *    Sets the type and the value of a setting from its text.  A text that
+ *    is not completely a boolean, a number or an IP address is a string.
+ *
+ * Input Parameters:
+ *    setting    - the setting to update
+ *    val        - the text of the value
+ *
+ * Returned Value:    none
+ *
+ ****************************************************************************/
+
+static void parse_value(FAR setting_t *setting, FAR const char *val);
+
+/****************************************************************************
  * Private Data
  ****************************************************************************/
 
@@ -123,6 +140,76 @@ FAR setting_t *getsetting(char *key)
     }
 
   return NULL;
+}
+
+/****************************************************************************
+ * Name: parse_value
+ *
+ * Description:
+ *    Sets the type and the value of a setting from its text.  A text that
+ *    is not completely a boolean, a number or an IP address is a string.
+ *
+ * Input Parameters:
+ *    setting    - the setting to update
+ *    val        - the text of the value
+ *
+ * Returned Value:    none
+ *
+ ****************************************************************************/
+
+static void parse_value(FAR setting_t *setting, FAR const char *val)
+{
+  FAR char *end;
+  struct in_addr ip;
+
+  if (strcasecmp(val, "true") == 0 || strcasecmp(val, "false") == 0)
+    {
+      setting->type = SETTING_BOOL;
+      setting->val.i = (strcasecmp(val, "true") == 0);
+      return;
+    }
+
+  /* strtod() also accepts names like "inf" */
+
+  if (val[0] != '\0' && !isalpha(val[0]))
+    {
+      if (strchr(val, '.') == NULL)
+        {
+          long i = strtol(val, &end, 10);
+
+          if (end != val && end[strspn(end, " \t")] == '\0')
+            {
+              setting->type = SETTING_INT;
+              setting->val.i = i;
+              return;
+            }
+        }
+      else
+        {
+          double d = strtod(val, &end);
+
+          if (end != val && end[strspn(end, " \t")] == '\0')
+            {
+              setting->type = SETTING_FLOAT;
+              setting->val.f = d;
+              return;
+            }
+
+          if (inet_pton(AF_INET, val, &ip) == 1)
+            {
+              setting->type = SETTING_IP_ADDR;
+              setting->val.ip = ip;
+              return;
+            }
+        }
+    }
+
+  if (strnlen(val, CONFIG_SYSTEM_SETTINGS_VALUE_SIZE) <
+      CONFIG_SYSTEM_SETTINGS_VALUE_SIZE)
+    {
+      setting->type = SETTING_STRING;
+      strlcpy(setting->val.s, val, CONFIG_SYSTEM_SETTINGS_VALUE_SIZE);
+    }
 }
 
 /****************************************************************************
@@ -249,75 +336,7 @@ int load_text(FAR char *file)
 
       /* Parse the value */
 
-      if (isalpha(val[0]))
-        {
-          if (strcasecmp(val, "true") == 0)
-            {
-              /* It's a boolean */
-
-              setting->type = SETTING_BOOL;
-              setting->val.i = 1;
-            }
-          else if (strcasecmp(val, "false") == 0)
-            {
-              /* It's a boolean */
-
-              setting->type = SETTING_BOOL;
-              setting->val.i = 0;
-            }
-          else
-            {
-              /* It's a string */
-
-              if (strnlen(val, CONFIG_SYSTEM_SETTINGS_VALUE_SIZE) >=
-                  CONFIG_SYSTEM_SETTINGS_VALUE_SIZE)
-                {
-                  continue;
-                }
-
-              setting->type = SETTING_STRING;
-              strlcpy(setting->val.s, val,
-                      CONFIG_SYSTEM_SETTINGS_VALUE_SIZE);
-            }
-        }
-      else
-        {
-          if (strchr(val, '.') != NULL)
-            {
-              FAR char *s = val;
-              i = 0;
-              while (s[i]) s[i] == '.' ? i++ : *s++;
-              if (i == 1)
-                {
-                  /* It's a float */
-
-                  double d = 0;
-                  if (sscanf(val, "%lf", &d) == 1)
-                    {
-                      setting->type = SETTING_FLOAT;
-                      setting->val.f = d;
-                    }
-                }
-              else if (i == 3)
-                {
-                  /* It's an IP address */
-
-                  setting->type = SETTING_IP_ADDR;
-                  inet_pton(AF_INET, val, &setting->val.ip);
-                }
-            }
-          else
-            {
-              /* It's an integer */
-
-              i = 0;
-              if (sscanf(val, "%d", &i) == 1)
-                {
-                  setting->type = SETTING_INT;
-                  setting->val.i = i;
-                }
-            }
-        }
+      parse_value(setting, val);
 
       /* Handle parse errors */
 
@@ -418,6 +437,7 @@ int save_text(FAR char *file)
           case SETTING_IP_ADDR:
             {
               char buffer[20];
+
               inet_ntop(AF_INET, &map[i].val.ip, buffer, 20);
               fprintf(f, "%s=%s\n", map[i].key, buffer);
             }
