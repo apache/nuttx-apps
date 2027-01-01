@@ -1,0 +1,6 @@
+/src/musashi-build/
+/.downloads/
+/.cores.*/
+/musashi/
+/z80/
+/.cores-ready

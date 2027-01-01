@@ -1,0 +1,50 @@
+--- a/m68k_in.c
++++ b/m68k_in.c
+@@ -115,2 +115,3 @@
+-extern void (*m68ki_instruction_jump_table[0x10000])(void); /* opcode handler jump table */
+-extern unsigned char m68ki_cycles[][0x10000];
++extern void (**m68ki_instruction_jump_table)(void);
++extern unsigned char (*m68ki_cycles)[0x10000];
++extern const unsigned m68ki_cycle_rows;
+@@ -139,2 +140,3 @@
+-void  (*m68ki_instruction_jump_table[0x10000])(void); /* opcode handler jump table */
+-unsigned char m68ki_cycles[NUM_CPU_TYPES][0x10000]; /* Cycles used by CPU type */
++void (**m68ki_instruction_jump_table)(void);
++unsigned char (*m68ki_cycles)[0x10000];
++const unsigned m68ki_cycle_rows = NUM_CPU_TYPES;
+--- a/m68kcpu.c
++++ b/m68kcpu.c
+@@ -44,3 +43,0 @@
+-extern unsigned char m68ki_cycles[][0x10000];
+-extern void (*m68ki_instruction_jump_table[0x10000])(void); /* opcode handler jump table */
+-extern void m68ki_build_opcode_table(void);
+@@ -80,0 +78,3 @@
++#ifdef GENESIS_LOCAL
++GENESIS_LOCAL
++#endif
+@@ -955,0 +956,6 @@
++#ifdef GENESIS_FAST_DISPATCH
++#include "genesis_dispatch.h"
++#endif
++#ifdef GENESIS_HOT
++GENESIS_HOT
++#endif
+@@ -998,0 +1005,7 @@
++#ifdef GENESIS_FAST_DISPATCH
++			if (genesis_dispatch_rom())
++			{
++				m68ki_exception_if_trace();
++				continue;
++			}
++#endif
+--- a/m68kcpu.h
++++ b/m68kcpu.h
+@@ -45,0 +46,8 @@
++
++/* Pull in NuttX IRQ definitions before Musashi names its registers. */
++#ifdef __NuttX__
++#include <nuttx/irq.h>
++#undef REG_PC
++#undef REG_SP
++#undef REG_FP
++#endif
