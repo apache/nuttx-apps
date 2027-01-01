@@ -108,43 +108,43 @@ int main(int argc, FAR char **argv)
     {
       switch (c)
         {
-        case 'v':
+          case 'v':
 
-          /* Print version and exit */
+            /* Print version and exit */
 
-          printf("%s " SYSLOGD_VERSION " (NuttX)\n", argv[0]);
-          return EXIT_SUCCESS;
+            printf("%s " SYSLOGD_VERSION " (NuttX)\n", argv[0]);
+            return EXIT_SUCCESS;
 
-        case 'd':
+          case 'd':
 
-          /* Enable debug mode and stay in foreground */
+            /* Enable debug mode and stay in foreground */
 
-          debugmode = true;
-          printf("Enabling debug mode.\n");
+            debugmode = true;
+            printf("Enabling debug mode.\n");
 #ifdef CONFIG_LIBC_EXECFUNCS
-          background = false;
+            background = false;
 #endif
-          break;
+            break;
 
-        case 'n':
+          case 'n':
 
-          /* Stay in foreground */
+            /* Stay in foreground */
 
 #ifdef CONFIG_LIBC_EXECFUNCS
-          background = false;
+            background = false;
 #endif
-          break;
+            break;
 
-        case '?':
-          print_usage();
-          exit(EXIT_FAILURE);
-          break;
+          case '?':
+            print_usage();
+            exit(EXIT_FAILURE);
+            break;
         }
     }
 
-    /* Run this program in the background as a spawned task if the background
-     * option was selected.
-     */
+  /* Run this program in the background as a spawned task if the background
+   * option was selected.
+   */
 
 #ifdef CONFIG_LIBC_EXECFUNCS
   if (background)
@@ -214,10 +214,10 @@ int main(int argc, FAR char **argv)
   if (debugmode)
     {
       printf("Opening syslog device '%s' to read entries.\n",
-             CONFIG_SYSLOG_DEVPATH);
+             CONFIG_RAMLOG_DEVPATH);
     }
 
-  fd = open(CONFIG_SYSLOG_DEVPATH, O_RDWR);
+  fd = open(CONFIG_RAMLOG_DEVPATH, O_RDWR);
   if (fd < 0)
     {
       fprintf(stderr, "Could not open syslog stream: %d", errno);
