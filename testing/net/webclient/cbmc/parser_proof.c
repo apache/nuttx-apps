@@ -222,16 +222,17 @@ static bool valid_event(FAR const struct webclient_parser_s *p,
   switch (ev->type)
     {
       case WEBCLIENT_EVENT_STATUS:
-        if (!SAME_OBJECT(ev->data, p) || ev->data < p->line)
+        if (!SAME_OBJECT(ev->value, p) || ev->value < p->line)
           {
             return false;
           }
 
-        begin = ev->data - p->line;
+        begin = ev->value - p->line;
         return ev->status >= 100 && ev->status <= 999 &&
-               p->state == PARSER_HEADER && begin < LINE_SIZE &&
-               ev->len < LINE_SIZE - begin &&
-               p->line[begin + ev->len] == '\0';
+               p->state == PARSER_HEADER && line_empty(p) &&
+               ev->data == p->line && ev->len < LINE_SIZE &&
+               p->line[ev->len] == '\0' &&
+               begin <= ev->len && ev->valuelen == ev->len - begin;
 
       case WEBCLIENT_EVENT_HEADER:
         if (!SAME_OBJECT(ev->value, p) || ev->value < p->line)
@@ -552,10 +553,6 @@ void proof_split(void)
     {
       assert(SAME_OBJECT(ev.data, &p) && SAME_OBJECT(first.data, &q));
       assert(ev.data - p.line == first.data - q.line);
-    }
-
-  if (ev.type == WEBCLIENT_EVENT_HEADER)
-    {
       assert(SAME_OBJECT(ev.value, &p) && SAME_OBJECT(first.value, &q));
       assert(ev.value - p.line == first.value - q.line);
     }

@@ -59,6 +59,8 @@
  *   first one counts.  A 300 without Location is a normal answer.
  *   If they lead to another server, the Authorization, Cookie and
  *   Proxy-Authorization headers of the application are not sent.
+ *   With WEBCLIENT_FLAG_ALL_HEADERS, header_callback decides what the next
+ *   request is.  If it changes nothing, a 303 repeats the request too.
  * - https through a proxy: proxy_headers are only for the proxy, headers are
  *   only for the server.
  * - The buffer can be changed in the sink callback if the request is
@@ -188,16 +190,49 @@ static bool is_redirection(unsigned int http_status)
  * Name: wget_follows
  *
  * Description:
- *   Does the request go on with another URL after this answer?  There is
- *   none after CONNECT: the application or the request with the tunnel get
- *   the status.
+ *   Does the request go on with another URL after this answer?  Not if the
+ *   application does not want it.  And there is none after CONNECT: the
+ *   application or the request with the tunnel get the status.
  *
  ****************************************************************************/
 
 static bool wget_follows(FAR const struct webclient_context *ctx)
 {
-  return (ctx->flags & WEBCLIENT_FLAG_TUNNEL) == 0 &&
+  return (ctx->flags &
+          (WEBCLIENT_FLAG_TUNNEL | WEBCLIENT_FLAG_NO_REDIRECT)) == 0 &&
          is_redirection(ctx->http_status);
+}
+
+/****************************************************************************
+ * Name: wget_all_headers
+ *
+ * Description:
+ *   Does the application get the complete header?  Then it also decides what
+ *   the request after a redirection is.
+ *
+ ****************************************************************************/
+
+static bool wget_all_headers(FAR const struct webclient_context *ctx)
+{
+  return (ctx->flags & WEBCLIENT_FLAG_ALL_HEADERS) != 0 &&
+         ctx->header_callback != NULL;
+}
+
+/****************************************************************************
+ * Name: wget_call_header
+ *
+ * Description:
+ *   Give a line of the header to the application.  Only a negative result is
+ *   an error.
+ *
+ ****************************************************************************/
+
+static int wget_call_header(FAR struct webclient_context *ctx,
+                            FAR const char *line, bool truncated)
+{
+  int ret = ctx->header_callback(line, truncated, ctx->header_callback_arg);
+
+  return ret < 0 ? ret : 0;
 }
 
 /****************************************************************************
@@ -215,10 +250,11 @@ static int wget_status(FAR struct webclient_context *ctx,
   ctx->http_status = ws->event.status;
   if (ctx->http_reason != NULL)
     {
-      strlcpy(ctx->http_reason, ws->event.data, ctx->http_reason_len);
+      strlcpy(ctx->http_reason, ws->event.value, ctx->http_reason_len);
     }
 
-  return 0;
+  return wget_all_headers(ctx) ?
+         wget_call_header(ctx, ws->event.data, false) : 0;
 }
 
 /****************************************************************************
@@ -362,8 +398,7 @@ static int wget_header(FAR struct webclient_context *ctx,
 
   if (ctx->header_callback)
     {
-      ret = ctx->header_callback(ev->data, ev->truncated,
-                                 ctx->header_callback_arg);
+      ret = wget_call_header(ctx, ev->data, ev->truncated);
       if (ret < 0)
         {
           return ret;
@@ -387,6 +422,17 @@ static int wget_header(FAR struct webclient_context *ctx,
 static int wget_headers_end(FAR struct webclient_context *ctx,
                             FAR struct wget_s *ws)
 {
+  int ret;
+
+  if (wget_all_headers(ctx))
+    {
+      ret = wget_call_header(ctx, "", false);
+      if (ret < 0)
+        {
+          return ret;
+        }
+    }
+
   if ((ctx->flags & WEBCLIENT_FLAG_TUNNEL) != 0)
     {
       if (ctx->http_status / 100 == 2)
@@ -583,6 +629,28 @@ static int wget_recv(FAR struct webclient_context *ctx,
 }
 
 /****************************************************************************
+ * Name: wget_check_body
+ *
+ * Description:
+ *   Is a request with this body possible?  The application can also change
+ *   the body for the request after a redirection.
+ *
+ ****************************************************************************/
+
+static int wget_check_body(FAR const struct webclient_context *ctx)
+{
+#ifndef CONFIG_WEBCLIENT_UPLOAD
+  if (ctx->bodylen > 0)
+    {
+      nerr("ERROR: CONFIG_WEBCLIENT_UPLOAD is not set\n");
+      return -ENOTSUP;
+    }
+#endif
+
+  return 0;
+}
+
+/****************************************************************************
  * Name: wget_init
  *
  * Description:
@@ -622,13 +690,11 @@ static int wget_init(FAR struct webclient_context *ctx)
     }
 #endif
 
-#ifndef CONFIG_WEBCLIENT_UPLOAD
-  if (ctx->bodylen > 0)
+  ret = wget_check_body(ctx);
+  if (ret < 0)
     {
-      nerr("ERROR: CONFIG_WEBCLIENT_UPLOAD is not set\n");
-      return -ENOTSUP;
+      return ret;
     }
-#endif
 
   ws = calloc(1, sizeof(struct wget_s) +
                  nservers * sizeof(struct wget_server_s));
@@ -1007,9 +1073,12 @@ static int state_redirect(FAR struct webclient_context *ctx,
       return -ELOOP;
     }
 
-  /* 303 (see other): another document, to get with GET (RFC 9110 15.4.4) */
+  /* 303 (see other): another document, to get with GET (RFC 9110 15.4.4),
+   * if the application does not decide it.
+   */
 
-  if (ctx->http_status == 303 && strcmp(ctx->method, "HEAD") != 0)
+  if (ctx->http_status == 303 && !wget_all_headers(ctx) &&
+      strcmp(ctx->method, "HEAD") != 0)
     {
       ws->use_get = true;
     }
@@ -1018,7 +1087,7 @@ static int state_redirect(FAR struct webclient_context *ctx,
   ws->need_conn_close = false;
   ws->got_location    = false;
   ws->state           = WEBCLIENT_STATE_START;
-  return 0;
+  return wget_check_body(ctx);
 }
 #else
 #  define state_redirect(ctx, ws) (-ELOOP)
@@ -1279,7 +1348,10 @@ int webclient_get_poll_info(FAR struct webclient_context *ctx,
   conn = ws->conn;
   if (WGET_TLS(conn))
     {
-      ret = ctx->tls_ops->get_poll_info(ctx->tls_ctx, conn->tls_conn, info);
+      /* ctx->tls_ctx can already be the one of the next connection */
+
+      ret = conn->tls_ops->get_poll_info(conn->tls_ctx, conn->tls_conn,
+                                         info);
     }
   else
     {

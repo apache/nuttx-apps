@@ -875,9 +875,11 @@ static void wct_trace_event(FAR struct wct_trace_s *t,
         assert_int_equal(t->last, 0);
         assert_in_range(ev->status, 100, 999);
         assert_int_equal(strlen(ev->data), ev->len);
+        assert_int_equal(strncmp(ev->data, "HTTP/1.", 7), 0);
+        assert_ptr_equal(ev->value + ev->valuelen, ev->data + ev->len);
         snprintf(status, sizeof(status), "S %u ", ev->status);
         wct_trace_add(t, status, strlen(status));
-        wct_trace_add(t, ev->data, ev->len);
+        wct_trace_add(t, ev->value, ev->valuelen);
         wct_trace_add(t, "\n", 1);
         t->last = 'S';
         break;

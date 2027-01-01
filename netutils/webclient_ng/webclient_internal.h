@@ -138,12 +138,14 @@ struct webclient_event_s
   enum webclient_event_e type;
   unsigned int status;         /* STATUS: from 100 to 999 */
 
-  /* STATUS: the reason, HEADER: the complete line, BODY: the bytes */
+  /* STATUS and HEADER: the complete line, BODY: the bytes */
 
   FAR const char *data;
   size_t len;
 
-  /* HEADER: the line begins with the name.  The value has no spaces around
+  /* STATUS: the value is the reason, until the end of the line.
+   *
+   * HEADER: the line begins with the name.  The value has no spaces around
    * it.  It is a part of the line, so 'valuelen' tells where it ends.
    */
 
