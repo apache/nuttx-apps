@@ -75,6 +75,17 @@
     }
 
 /****************************************************************************
+ * WIFI Scan DFX Error Codes (for DIAG_NET_WIFI_SCAN_FAIL)
+ ****************************************************************************/
+
+#define DIAG_SCAN_ERR_IOCTL_INIT       1  /* SIOCSIWSCAN ioctl failed */
+#define DIAG_SCAN_ERR_IOCTL_STAT       2  /* SIOCGIWSCAN poll status failed */
+#define DIAG_SCAN_ERR_TIMEOUT          3  /* Scan timeout (sleeptries exhausted) */
+#define DIAG_SCAN_ERR_IOCTL_COLL       4  /* SIOCGIWSCAN get results failed */
+#define DIAG_SCAN_ERR_PARSE            5  /* Result parse failed */
+#define DIAG_SCAN_ERR_NOMEM            6  /* Memory allocation failed */
+
+/****************************************************************************
  *  Public Function Prototypes
  ****************************************************************************/
 
