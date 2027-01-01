@@ -779,6 +779,14 @@ static int user_main(int argc, char *argv[])
       check_test_memory_usage();
 #endif
 
+#if !defined(CONFIG_DISABLE_POSIX_TIMERS) && !defined(CONFIG_DISABLE_PTHREAD)
+      /* Verify that several threads can use one posix timer */
+
+      printf("\nuser_main: POSIX timer threads test\n");
+      timer_threads_test();
+      check_test_memory_usage();
+#endif
+
 #if !defined(CONFIG_DISABLE_PTHREAD) && CONFIG_RR_INTERVAL > 0
       /* Verify round robin scheduling */
 

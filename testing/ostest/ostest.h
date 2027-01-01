@@ -274,6 +274,10 @@ void hrtimer_test(void);
 void timer_test(void);
 void sigev_thread_test(void);
 
+/* posixtimer_threads.c *****************************************************/
+
+void timer_threads_test(void);
+
 /* roundrobin.c *************************************************************/
 
 void rr_test(void);

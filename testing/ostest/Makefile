@@ -189,6 +189,9 @@ CSRCS += posixtimer.c
 ifeq ($(CONFIG_SIG_EVTHREAD),y)
 CSRCS += sigev_thread.c
 endif
+ifneq ($(CONFIG_DISABLE_PTHREAD),y)
+CSRCS += posixtimer_threads.c
+endif
 endif
 
 # Each test is built where the primitive it tests exists.
