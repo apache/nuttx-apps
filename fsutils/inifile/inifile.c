@@ -222,7 +222,10 @@ static int inifile_read_noncomment_line(FAR struct inifile_state_s *priv)
    * is found.
    */
 
-  do nbytes = inifile_read_line(priv);
+  do
+    {
+      nbytes = inifile_read_line(priv);
+    }
   while (nbytes > 0 && priv->line[0] == ';');
 
   return nbytes;
@@ -338,11 +341,21 @@ static bool inifile_read_variable(FAR struct inifile_state_s *priv,
 
       int nbytes = inifile_read_noncomment_line(priv);
 
-      /* Make sure that the line is non-NULL and that this is not the
-       * beginning of a new section
-       */
+      /* A blank line does not end the section, the end of the file does */
 
-      if (!nbytes || priv->line[0] == '[')
+      if (nbytes == 0)
+        {
+          if (priv->nextch == EOF)
+            {
+              return false;
+            }
+
+          continue;
+        }
+
+      /* Make sure that this is not the beginning of a new section */
+
+      if (priv->line[0] == '[')
         {
           return false;
         }
@@ -451,6 +464,7 @@ static FAR char *inifile_find_variable(FAR struct inifile_state_s *priv,
        */
 
       FAR char *value = inifile_find_section_variable(priv, variable);
+
       iniinfo("variable_value=0x%p\n", value);
 
       if (value && *value)
