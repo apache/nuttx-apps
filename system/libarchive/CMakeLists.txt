@@ -68,6 +68,17 @@ if(CONFIG_UTILS_LIBARCHIVE)
       -DZIP_UNCOMPRESSED_BUFFER_SIZE=${CONFIG_UTILS_LIBARCHIVE_ZIP_DEFLATE_BUFSIZE}
   )
 
+  # Namespace bundled BLAKE2s to avoid link clash with kernel crypto BLAKE2s.
+  list(
+    APPEND
+    CFLAGS
+    -Dblake2s_init=__la_blake2s_init
+    -Dblake2s_init_key=__la_blake2s_init_key
+    -Dblake2s_init_param=__la_blake2s_init_param
+    -Dblake2s_update=__la_blake2s_update
+    -Dblake2s_final=__la_blake2s_final
+    -Dblake2s=__la_blake2s)
+
   # ############################################################################
   # Sources
   # ############################################################################
