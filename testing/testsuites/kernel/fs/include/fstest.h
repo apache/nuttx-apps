@@ -128,6 +128,8 @@ void test_nuttx_fs_mkdir01(FAR void **state);
 
 void test_nuttx_fs_open01(FAR void **state);
 void test_nuttx_fs_open02(FAR void **state);
+void test_nuttx_fs_open03(FAR void **state);
+void test_nuttx_fs_open04(FAR void **state);
 
 /* cases/fs_opendir_test.c
  * ************************************************/
