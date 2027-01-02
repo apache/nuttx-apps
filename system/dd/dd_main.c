@@ -516,15 +516,21 @@ int main(int argc, FAR char **argv)
   elapsed -= (ts0.tv_sec * NSEC_PER_SEC) + ts0.tv_nsec;
   elapsed /= NSEC_PER_USEC; /* usec */
 
-  fprintf(stderr, "%" PRIu64 " bytes (%" PRIu32 " blocks) copied, %u usec, ",
+  fprintf(stderr, "%" PRIu64 " bytes (%" PRIu32 " blocks) copied, %u usec",
          total, sector, (unsigned int)elapsed);
 
   /* KB/s in integer arithmetic: the doubles pull the whole floating
-   * point library into the image.
+   * point library into the image.  A copy that is shorter than the
+   * resolution of the clock takes 0 usec and has no speed.
    */
 
-  fprintf(stderr, "%" PRIu64 " KB/s\n",
-         (total * USEC_PER_SEC / 1024) / elapsed);
+  if (elapsed > 0)
+    {
+      fprintf(stderr, ", %" PRIu64 " KB/s",
+             (total * USEC_PER_SEC / 1024) / elapsed);
+    }
+
+  fprintf(stderr, "\n");
 #endif
 
   if (ret == 0 && (dd.oflags & O_ACCMODE) == O_RDWR)
