@@ -67,8 +67,9 @@ config TESTING_NET_UDP
 		of IPv4 and IPv6 datagrams, EADDRINUSE from bind(), the
 		EPOLLOUT | EPOLLET events of a socket, getsockname() and
 		getpeername() into a short buffer, getsockname() of a connected
-		socket that is not bound, and a thread that binds a bound socket
-		again and again while another thread sends on it
+		socket that is not bound, a send to an address that no device
+		leads to, and a thread that binds a bound socket again and again
+		while another thread sends on it
 		(cmocka_net_udp).
 
 config TESTING_NET_LOCAL

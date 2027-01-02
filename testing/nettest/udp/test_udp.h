@@ -196,6 +196,24 @@ void test_udp_name_source4(FAR void **state);
 void test_udp_name_source6(FAR void **state);
 
 /****************************************************************************
+ * Name: test_udp_noroute_*
+ *
+ * Description:
+ *   A send to an address that no device leads to fails with ENETUNREACH:
+ *   sendto() on IPv4 and IPv6 sockets, and send() on a connected socket.
+ *   A datagram to 0.0.0.0 goes to the loopback device, also when another
+ *   device is up.
+ *
+ ****************************************************************************/
+
+void test_udp_noroute_sendto4(FAR void **state);
+void test_udp_noroute_sendto6(FAR void **state);
+void test_udp_noroute_connect4(FAR void **state);
+#ifdef CONFIG_NET_TUN
+void test_udp_noroute_any4(FAR void **state);
+#endif
+
+/****************************************************************************
  * Name: test_udp_procfs_columns
  *
  * Description:

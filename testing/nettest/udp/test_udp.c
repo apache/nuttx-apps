@@ -82,6 +82,12 @@ int main(int argc, FAR char *argv[])
       TEST_UDP(test_udp_name_short6),
       TEST_UDP(test_udp_name_source4),
       TEST_UDP(test_udp_name_source6),
+      TEST_UDP(test_udp_noroute_sendto4),
+      TEST_UDP(test_udp_noroute_sendto6),
+      TEST_UDP(test_udp_noroute_connect4),
+#ifdef CONFIG_NET_TUN
+      TEST_UDP(test_udp_noroute_any4),
+#endif
       TEST_UDP(test_udp_procfs_columns),
 #ifndef CONFIG_DISABLE_PTHREAD
       TEST_UDP(test_udp_rebind_race),
