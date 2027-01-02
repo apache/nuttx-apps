@@ -29,6 +29,7 @@
 #include <signal.h>
 #include <fcntl.h>
 #include <syslog.h>
+#include <sys/sysinfo.h>
 #include <errno.h>
 #include <stdint.h>
 #include <stdarg.h>
@@ -97,4 +98,44 @@ void test_nuttx_syscall_pipe02(FAR void **state)
 
   assert_int_equal(close(fd[0]), 0);
   assert_int_equal(close(fd[1]), 0);
+}
+
+/****************************************************************************
+ * Name: test_nuttx_syscall_pipe03
+ *
+ * Description:
+ *   A pipe keeps its content when its size changes, and close() frees all
+ *   of its memory.  sysinfo() also counts the memory of the kernel.
+ *
+ ****************************************************************************/
+
+void test_nuttx_syscall_pipe03(FAR void **state)
+{
+  struct sysinfo before;
+  struct sysinfo after;
+  char buf[8];
+  int fd[2];
+  int i;
+
+  assert_int_equal(sysinfo(&before), 0);
+
+  for (i = 0; i < 8; i++)
+    {
+      assert_int_equal(pipe(fd), 0);
+      assert_int_equal(write(fd[1], "abc", 3), 3);
+      assert_return_code(fcntl(fd[1], F_SETPIPE_SZ, 4096), errno);
+      assert_return_code(fcntl(fd[1], F_SETPIPE_SZ, 8192), errno);
+      assert_int_equal(fcntl(fd[0], F_GETPIPE_SZ), 8192);
+      assert_int_equal(read(fd[0], buf, sizeof(buf)), 3);
+      assert_memory_equal(buf, "abc", 3);
+      assert_int_equal(close(fd[0]), 0);
+      assert_int_equal(close(fd[1]), 0);
+    }
+
+  /* Other threads can allocate some memory meanwhile, but less than half of
+   * the buffers.
+   */
+
+  assert_int_equal(sysinfo(&after), 0);
+  assert_true(after.freeram + 4 * 8192 > before.freeram);
 }

@@ -318,6 +318,7 @@ void test_nuttx_syscall_pathconf01(FAR void **state);
 
 void test_nuttx_syscall_pipe01(FAR void **state);
 void test_nuttx_syscall_pipe02(FAR void **state);
+void test_nuttx_syscall_pipe03(FAR void **state);
 
 /* cases/pread_test.c
  * ************************************************/
