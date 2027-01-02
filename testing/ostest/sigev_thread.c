@@ -26,10 +26,14 @@
 
 #include <assert.h>
 #include <errno.h>
+#include <fcntl.h>
+#include <pthread.h>
 #include <sched.h>
 #include <semaphore.h>
 #include <signal.h>
 #include <stdio.h>
+#include <string.h>
+#include <time.h>
 #include <unistd.h>
 
 #include "ostest.h"
@@ -40,6 +44,23 @@
 
 #define MY_TIMER_SIGNAL SIGRTMIN
 #define SIGVALUE_INT    42
+
+#if !defined(CONFIG_DISABLE_PTHREAD) && !defined(CONFIG_FDPIC) && \
+    !defined(CONFIG_BUILD_KERNEL)
+#  define TEST_SIGEV_CONTEXT 1
+
+struct sigev_context_s
+{
+  sem_t entered;
+  sem_t release;
+  sem_t done;
+  timer_t timer;
+  pid_t pid;
+#ifdef CONFIG_DEV_NULL
+  int fd;
+#endif
+};
+#endif
 
 /****************************************************************************
  * Private Data
@@ -63,6 +84,110 @@ static void sigev_thread_callback(union sigval value)
   g_value_received = sival_int;
   sem_post(&g_sigev_thread_sem);
 }
+
+#ifdef TEST_SIGEV_CONTEXT
+static void sigev_wait(FAR sem_t *sem)
+{
+  struct timespec limit;
+  int ret;
+
+  ASSERT(clock_gettime(CLOCK_MONOTONIC, &limit) == 0);
+  limit.tv_sec += 5;
+  do
+    {
+      ret = sem_clockwait(sem, CLOCK_MONOTONIC, &limit);
+    }
+  while (ret < 0 && errno == EINTR);
+
+  ASSERT(ret == 0);
+}
+
+static void sigev_first(union sigval value)
+{
+  FAR struct sigev_context_s *ctx = value.sival_ptr;
+
+  ASSERT(getpid() == ctx->pid);
+#ifdef CONFIG_DEV_NULL
+  ASSERT(fcntl(ctx->fd, F_GETFD) >= 0);
+#endif
+
+  ASSERT(sem_post(&ctx->entered) == 0);
+  sigev_wait(&ctx->release);
+  ASSERT(sem_post(&ctx->done) == 0);
+}
+
+static void sigev_second(union sigval value)
+{
+  FAR struct sigev_context_s *ctx = value.sival_ptr;
+
+  ASSERT(getpid() == ctx->pid);
+  ASSERT(sem_post(&ctx->release) == 0);
+  ASSERT(sem_post(&ctx->done) == 0);
+}
+
+static FAR void *sigev_register(FAR void *arg)
+{
+  FAR struct sigev_context_s *ctx = arg;
+  struct sigevent event;
+
+  memset(&event, 0, sizeof(event));
+  event.sigev_notify = SIGEV_THREAD;
+  event.sigev_value.sival_ptr = ctx;
+  event.sigev_notify_function = sigev_first;
+  ASSERT(timer_create(CLOCK_MONOTONIC, &event, &ctx->timer) == 0);
+  return NULL;
+}
+
+static void sigev_context_test(void)
+{
+  struct sigev_context_s ctx;
+  struct sigevent event;
+  struct itimerspec delay;
+  pthread_t thread;
+  timer_t second;
+
+  ctx.pid = getpid();
+#ifdef CONFIG_DEV_NULL
+  ctx.fd = open("/dev/null", O_RDONLY);
+  ASSERT(ctx.fd >= 0);
+#endif
+
+  ASSERT(sem_init(&ctx.entered, 0, 0) == 0);
+  ASSERT(sem_init(&ctx.release, 0, 0) == 0);
+  ASSERT(sem_init(&ctx.done, 0, 0) == 0);
+
+  /* Arm the timer only after its registering thread has exited. */
+
+  ASSERT(pthread_create(&thread, NULL, sigev_register, &ctx) == 0);
+  ASSERT(pthread_join(thread, NULL) == 0);
+  memset(&delay, 0, sizeof(delay));
+  delay.it_value.tv_nsec = 10000000;
+  ASSERT(timer_settime(ctx.timer, 0, &delay, NULL) == 0);
+  sigev_wait(&ctx.entered);
+
+  /* The second callback must run while the first is blocked. */
+
+  memset(&event, 0, sizeof(event));
+  event.sigev_notify = SIGEV_THREAD;
+  event.sigev_value.sival_ptr = &ctx;
+  event.sigev_notify_function = sigev_second;
+  ASSERT(timer_create(CLOCK_MONOTONIC, &event, &second) == 0);
+  ASSERT(timer_settime(second, 0, &delay, NULL) == 0);
+  sigev_wait(&ctx.done);
+  sigev_wait(&ctx.done);
+
+  ASSERT(timer_delete(second) == 0);
+  ASSERT(timer_delete(ctx.timer) == 0);
+  sem_destroy(&ctx.done);
+  sem_destroy(&ctx.release);
+  sem_destroy(&ctx.entered);
+#ifdef CONFIG_DEV_NULL
+  close(ctx.fd);
+#endif
+
+  printf("sigev_thread_test: Callback context and overlap passed\n");
+}
+#endif
 
 /****************************************************************************
  * Public Functions
@@ -169,6 +294,10 @@ errorout:
              "ERROR timer_create failed, errno=%d\n", errno);
       ASSERT(false);
     }
+
+#ifdef TEST_SIGEV_CONTEXT
+  sigev_context_test();
+#endif
 
   printf("sigev_thread_test: Done\n");
 }
