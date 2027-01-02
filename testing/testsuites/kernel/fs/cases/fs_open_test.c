@@ -70,6 +70,7 @@ void test_nuttx_fs_open01(FAR void **state)
   /* do write */
 
   int ret2 = write(fd, s, sizeof(s));
+
   close(fd);
   assert_int_in_range(ret2, 1, sizeof(s));
 
@@ -104,9 +105,9 @@ void test_nuttx_fs_open02(FAR void **state)
    */
 
 #if 0
-    fd = open(TESTDIR, O_RDONLY);
-    assert_true(fd > 0);
-    close(fd);
+  fd = open(TESTDIR, O_RDONLY);
+  assert_true(fd > 0);
+  close(fd);
 #endif
   /* open file with RDWR */
 
