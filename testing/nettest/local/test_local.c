@@ -66,6 +66,14 @@ int main(int argc, FAR char *argv[])
       TEST_LOCAL_RECV(test_local_recv_dontwait_iov),
       TEST_LOCAL_RECV(test_local_recv_peek_length),
       TEST_LOCAL_RECV(test_local_recv_nonblock_peek),
+      cmocka_unit_test(test_local_scm_lost_descriptor),
+      cmocka_unit_test(test_local_scm_lost_buffer),
+      cmocka_unit_test(test_local_scm_lost_socket),
+      cmocka_unit_test(test_local_scm_lost_peek),
+      cmocka_unit_test(test_local_scm_lost_close),
+      cmocka_unit_test(test_local_scm_lost_accept),
+      cmocka_unit_test(test_local_scm_lost_nested),
+      cmocka_unit_test(test_local_scm_lost_send),
 #endif
 #ifdef CONFIG_TESTING_NET_LOCAL_PEERCRED
       cmocka_unit_test(test_local_peercred_pair),

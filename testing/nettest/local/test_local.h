@@ -95,4 +95,17 @@ void test_local_peercred_listen(FAR void **state);
 void test_local_peercred_fork(FAR void **state);
 void test_local_peercred_accept(FAR void **state);
 
+/****************************************************************************
+ * Name: test_local_scm_lost_*
+ ****************************************************************************/
+
+void test_local_scm_lost_descriptor(FAR void **state);
+void test_local_scm_lost_buffer(FAR void **state);
+void test_local_scm_lost_socket(FAR void **state);
+void test_local_scm_lost_peek(FAR void **state);
+void test_local_scm_lost_close(FAR void **state);
+void test_local_scm_lost_accept(FAR void **state);
+void test_local_scm_lost_nested(FAR void **state);
+void test_local_scm_lost_send(FAR void **state);
+
 #endif /* __APPS_TESTING_NETTEST_LOCAL_TEST_LOCAL_H */
